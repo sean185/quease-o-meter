@@ -103,18 +103,22 @@
         <div class="placement-box">
           <div class="placement-row">
             <label for="selPlacement" class="placement-lbl">Placement</label>
-            <select id="selPlacement" class="placement-select" aria-label="Phone placement">
-              <option value="console_rigid">Center Console / Flatbed (Rigid)</option>
-              <option value="dash_vent">Dashboard / Vent Mount</option>
-              <option value="front_seat_cushion">Front Passenger Seat (Cushion)</option>
-              <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
-              <option value="handheld">Handheld / Pocket</option>
-            </select>
+            <div class="placement-select-wrap">
+              <select id="selPlacement" class="placement-select" aria-label="Phone placement">
+                <option value="console_rigid">Center Console / Flatbed</option>
+                <option value="dash_vent">Dashboard / Vent Mount</option>
+                <option value="front_seat_cushion">Front Seat (Cushion)</option>
+                <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
+                <option value="handheld">Handheld / Pocket</option>
+              </select>
+              <svg class="placement-chev" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
           </div>
           <p id="mountTip" class="placement-tip">Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.</p>
           <label class="placement-check">
-            <input type="checkbox" id="chkMount" checked />
             <span>Rigid flat mount confirmed</span>
+            <span class="tile-switch" aria-hidden="true"></span>
+            <input type="checkbox" id="chkMount" checked />
           </label>
         </div>
 
@@ -124,10 +128,7 @@
               <div class="sensor-title">IMU <span class="tag">Core</span></div>
               <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <div>
-              <div id="subImu" class="sensor-sub hidden"></div>
-              <span id="pfImu" class="sensor-status">Checking</span>
-            </div>
+            <span id="pfImu" class="sensor-status">Checking</span>
             <input type="checkbox" id="chkImu" checked />
           </label>
 
@@ -136,10 +137,7 @@
               <div class="sensor-title">GPS</div>
               <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <div>
-              <div id="subGps" class="sensor-sub hidden">No coords stored</div>
-              <span id="pfGps" class="sensor-status">Ready</span>
-            </div>
+            <span id="pfGps" class="sensor-status">Ready</span>
             <input type="checkbox" id="chkGps" checked />
           </label>
 
@@ -148,10 +146,7 @@
               <div class="sensor-title">Mic dBFS</div>
               <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <div>
-              <div id="subMic" class="sensor-sub hidden">Proxy ≠ dBA · triggers BT</div>
-              <span id="pfMic" class="sensor-status status-muted">Off</span>
-            </div>
+            <span id="pfMic" class="sensor-status status-muted">Off</span>
             <input type="checkbox" id="chkMic" />
           </label>
 
@@ -160,10 +155,7 @@
               <div class="sensor-title">Wake Lock</div>
               <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <div>
-              <div id="subWake" class="sensor-sub hidden">Screen may sleep</div>
-              <span id="pfWake" class="sensor-status">Checking</span>
-            </div>
+            <span id="pfWake" class="sensor-status">Checking</span>
             <input type="checkbox" id="chkWake" checked />
           </label>
         </div>

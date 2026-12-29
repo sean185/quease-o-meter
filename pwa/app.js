@@ -626,64 +626,47 @@ async function releaseWakeLock() {
   setWakeBadge('off');
 }
 
-// Inline preflight readiness inside each sensor card
+// Inline preflight readiness inside each sensor card (strictly 2-line tiles)
 function updatePreflight() {
   const hasGeneric = 'LinearAccelerationSensor' in window;
   const hasDeviceMotion = 'DeviceMotionEvent' in window;
   const imuOn = $('chkImu') ? $('chkImu').checked : true;
   const imuEl = $('pfImu');
-  const subImu = $('subImu');
   if (imuEl) {
     if (!imuOn) {
-      imuEl.textContent = 'Off';
+      imuEl.textContent = 'No motion scoring';
       imuEl.className = 'sensor-status status-muted';
-      if (subImu) { subImu.textContent = 'No motion scoring'; subImu.classList.remove('hidden'); }
     } else if (hasGeneric || hasDeviceMotion) {
-      imuEl.textContent = 'Ready';
+      const hz = savedCalibration?.hz;
+      imuEl.textContent = hz ? `${hz} Hz detected` : 'Ready';
       imuEl.className = 'sensor-status status-ok';
       imuEl.title = hasGeneric ? 'W3C Generic Sensor API' : 'DeviceMotion API';
-      if (subImu) {
-        const hz = savedCalibration?.hz;
-        if (hz) {
-          subImu.textContent = `${hz} Hz detected`;
-          subImu.classList.remove('hidden');
-        } else {
-          subImu.classList.add('hidden');
-        }
-      }
     } else {
       imuEl.textContent = 'Simulator only';
       imuEl.className = 'sensor-status status-warn';
-      if (subImu) { subImu.textContent = 'No browser IMU'; subImu.classList.remove('hidden'); }
     }
   }
 
   const gpsEl = $('pfGps');
-  const subGps = $('subGps');
   const gpsOn = $('chkGps').checked;
-  if (subGps) subGps.classList.toggle('hidden', gpsOn);
   if (gpsEl) {
-    gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'Ready' : 'Unsupported') : 'Off';
+    gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'Ready' : 'Unsupported') : 'No coords stored';
     gpsEl.className = gpsOn ? (('geolocation' in navigator) ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
   }
 
   const micEl = $('pfMic');
-  const subMic = $('subMic');
   const micOn = $('chkMic').checked;
   const hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  if (subMic) subMic.classList.toggle('hidden', !micOn);
   if (micEl) {
-    micEl.textContent = micOn ? (hasMic ? 'Ready' : 'Unsupported') : 'Off';
+    micEl.textContent = micOn ? (hasMic ? 'Proxy ≠ dBA · BT' : 'Unsupported') : 'Off';
     micEl.className = micOn ? (hasMic ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
   }
 
   const wkEl = $('pfWake');
-  const subWake = $('subWake');
   const wkOn = $('chkWake').checked;
   const hasWk = 'wakeLock' in navigator;
-  if (subWake) subWake.classList.toggle('hidden', wkOn);
   if (wkEl) {
-    wkEl.textContent = wkOn ? (hasWk ? 'Ready' : 'Unsupported') : 'Off';
+    wkEl.textContent = wkOn ? (hasWk ? 'Ready' : 'Unsupported') : 'Screen may sleep';
     wkEl.className = wkOn ? (hasWk ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
   }
 }
