@@ -1,4 +1,4 @@
-const CACHE_NAME = 'queaseometer-pwa-v38';
+const CACHE_NAME = 'queaseometer-pwa-v39';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   './zip-export.js',
   './sg-infra.json',
   './manifest.webmanifest',
+  './manifest-dev.webmanifest',
   './icon.jpg'
 ];
 

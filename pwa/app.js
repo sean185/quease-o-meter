@@ -16,7 +16,7 @@ import {
   saveRawChunk,
   updateJourneyFields
 } from './storage.js';
-import { buildSensorLoggerZip, triggerDownload } from './zip-export.js';
+import { buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=39';
 
 const ARC_LEN = 270.18;
 const CHUNK_INTERVAL_MS = 10000;
@@ -3224,6 +3224,148 @@ $('btnToggleSelect').addEventListener('click', async () => {
   await renderSavedList();
 });
 
+async function importSingleZip(file) {
+  const buf = await file.arrayBuffer();
+  const { meta, streams, annotations } = await parseJourneyZip(buf, file.name);
+  const cfg = { ...DEFAULT_METER_CONFIG, ...(meta.meter_config || meterConfig) };
+  const timeline = replayTimelineFromRaw(streams.accel, streams.gravity, [], cfg) || [];
+
+  // Attach nearest GPS speed (km/h) and Mic dBFS without inventing 0 for missing data
+  const loc = streams.loc || [];
+  const mic = streams.mic || [];
+  let li = 0;
+  let mi = 0;
+  for (const pt of timeline) {
+    if (loc.length > 0) {
+      while (li + 1 < loc.length && Math.abs(loc[li + 1].t - pt.t) <= Math.abs(loc[li].t - pt.t)) li++;
+      const l = loc[li];
+      pt.speed_kmh = (Math.abs(l.t - pt.t) <= 5.0 && l.speed !== null && l.speed >= 0)
+        ? Number((l.speed * 3.6).toFixed(1))
+        : null;
+    } else {
+      pt.speed_kmh = null;
+    }
+    if (mic.length > 0) {
+      while (mi + 1 < mic.length && Math.abs(mic[mi + 1].t - pt.t) <= Math.abs(mic[mi].t - pt.t)) mi++;
+      const m = mic[mi];
+      pt.dbfs = (Math.abs(m.t - pt.t) <= 2.0 && m.dbfs !== null)
+        ? Number(m.dbfs.toFixed(1))
+        : null;
+    } else {
+      pt.dbfs = null;
+    }
+  }
+
+  // Derive started_at_iso from Metadata.json or filename timestamp (queaseometer_YYYY-MM-DD_HH-MM-SS.zip)
+  let startedAtIso = meta.recordingTime || null;
+  if (!startedAtIso) {
+    const m = file.name.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})/);
+    if (m) {
+      const dt = new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}`);
+      if (!Number.isNaN(dt.getTime())) startedAtIso = dt.toISOString();
+    }
+  }
+  if (!startedAtIso) startedAtIso = new Date().toISOString();
+
+  const maxT = Math.max(
+    streams.accel.length ? streams.accel[streams.accel.length - 1].t : 0,
+    timeline.length ? timeline[timeline.length - 1].t : 0
+  );
+  const durationS = Math.max(1, Math.round(maxT));
+  const startedMs = new Date(startedAtIso).getTime() || Date.now();
+  const journeyId = `imp_${startedMs}_${durationS}`;
+
+  // Persist raw streams in 500-row chunks so playback, map, and calibration work identically
+  const CHUNK_SIZE = 500;
+  for (const name of ['accel', 'gravity', 'gyro', 'loc', 'mic']) {
+    const arr = streams[name] || [];
+    for (let i = 0, cIdx = 0; i < arr.length; i += CHUNK_SIZE, cIdx++) {
+      await saveRawChunk(journeyId, name, cIdx, arr.slice(i, i + CHUNK_SIZE));
+    }
+  }
+
+  const scores = timeline.map((p) => p.nausea_proxy);
+  const calmCount = timeline.filter((p) => p.band === 'calm').length;
+  const calmPct = timeline.length ? Math.round((calmCount / timeline.length) * 100) : 0;
+  const gapsLogged = annotations.filter((a) => /pause|background|gap/i.test(a.text)).length;
+
+  const journey = {
+    journey_id: journeyId,
+    source: 'pwa_import',
+    mode: meta.mode || 'car',
+    started_at_iso: startedAtIso,
+    ended_at_iso: new Date(startedMs + durationS * 1000).toISOString(),
+    duration_s: durationS,
+    timezone: meta.recordingTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    mount_confirmed: Boolean(meta.mount_confirmed),
+    sensors_enabled: meta.sensors_enabled || {
+      imu: streams.accel.length > 0,
+      gps: streams.loc.length > 0,
+      mic: streams.mic.length > 0,
+      wake: true
+    },
+    meter_config: cfg,
+    loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
+    vehicle_name: garageState?.vehicle_name || 'BYD M6',
+    stream_stats: {
+      accel: computeStreamStats(streams.accel.map((r) => r.t)),
+      gravity: computeStreamStats(streams.gravity.map((r) => r.t)),
+      gyro: computeStreamStats(streams.gyro.map((r) => r.t)),
+      loc: computeStreamStats(streams.loc.map((r) => r.t)),
+      mic: computeStreamStats(streams.mic.map((r) => r.t))
+    },
+    summary: {
+      samples_emitted: timeline.length,
+      calm_pct: calmPct,
+      p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
+      p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
+      max_score: Number((scores.length ? Math.max(...scores) : 0).toFixed(1)),
+      gaps_logged: gapsLogged
+    },
+    annotations,
+    passenger_rating: meta.passenger_rating || null,
+    notes: meta.notes || ''
+  };
+
+  await saveJourney(journey, timeline);
+  return journey;
+}
+
+$('btnImportZip').addEventListener('click', () => {
+  $('importZipInput').value = '';
+  $('importZipInput').click();
+});
+
+$('importZipInput').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  const statusEl = $('importStatus');
+  const btn = $('btnImportZip');
+  btn.disabled = true;
+  statusEl.classList.remove('hidden', 'text-calm', 'text-rough');
+  let ok = 0;
+  const errs = [];
+  for (let i = 0; i < files.length; i++) {
+    statusEl.textContent = `Importing ${i + 1}/${files.length}: ${files[i].name}…`;
+    try {
+      await importSingleZip(files[i]);
+      ok++;
+    } catch (err) {
+      errs.push(`${files[i].name}: ${err.message || err}`);
+    }
+  }
+  btn.disabled = false;
+  await renderSavedList();
+  await refreshStorageInfo();
+  if (errs.length === 0) {
+    statusEl.textContent = `Imported ${ok} journey${ok === 1 ? '' : 's'} into IndexedDB.`;
+    statusEl.classList.add('text-calm');
+  } else {
+    statusEl.textContent = `Imported ${ok}/${files.length}. Failed: ${errs.join('; ')}`;
+    statusEl.classList.add('text-rough');
+  }
+});
+
 $('btnSelectAll').addEventListener('click', async () => {
   const list = await listJourneys();
   selectedIds = new Set(list.map((j) => j.journey_id));
@@ -3299,6 +3441,18 @@ $('btnDeleteRide').addEventListener('click', async () => {
   driverStyleEnabled = savedDs !== false;
   const savedTheme = await getPref('theme', 'dark');
   applyTheme(savedTheme);
+
+  // Distinguish active local dev/test PWA from production GitHub Pages PWA
+  const isDevHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.local');
+  if (isDevHost) {
+    document.title = 'Quease-o-meter (Test)';
+    document.querySelectorAll('.brand-title').forEach((el) => {
+      if (!el.textContent.includes('(Test)')) el.textContent = `${el.textContent.trim()} (Test)`;
+    });
+    const railBrand = document.querySelector('.rail-brand');
+    if (railBrand) railBrand.title = 'Quease-o-meter (Test)';
+  }
+
   garageState = await getGarageState();
   updatePreflight();
   await refreshStorageInfo();

@@ -211,3 +211,272 @@ export function triggerDownload(blob, filename) {
     URL.revokeObjectURL(url);
   }, 1500);
 }
+
+async function inflateRaw(bytes) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser does not support compressed ZIP import (DecompressionStream missing).');
+  }
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const chunks = [];
+  const reader = ds.readable.getReader();
+  let total = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.length;
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
+/**
+ * Zero-dependency ZIP reader supporting STORE (0) and DEFLATE (8) entries.
+ * Returns a Map of lowercase basename -> UTF-8 string content.
+ */
+export async function readZipTextEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const dv = new DataView(arrayBuffer);
+  const dec = new TextDecoder('utf-8');
+
+  // Locate End of Central Directory (EOCD: 0x06054b50)
+  let eocdOff = -1;
+  const minOff = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= minOff; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocdOff = i;
+      break;
+    }
+  }
+  if (eocdOff < 0) throw new Error('Not a valid ZIP file (missing EOCD signature).');
+
+  const totalEntries = dv.getUint16(eocdOff + 10, true);
+  const cdOffset = dv.getUint32(eocdOff + 16, true);
+  const entries = new Map();
+  let ptr = cdOffset;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (ptr + 46 > bytes.length || dv.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = dv.getUint16(ptr + 10, true);
+    const compSize = dv.getUint32(ptr + 20, true);
+    const nameLen = dv.getUint16(ptr + 28, true);
+    const extraLen = dv.getUint16(ptr + 30, true);
+    const commentLen = dv.getUint16(ptr + 32, true);
+    const localOff = dv.getUint32(ptr + 42, true);
+
+    const fullName = dec.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+    ptr += 46 + nameLen + extraLen + commentLen;
+
+    if (fullName.endsWith('/')) continue;
+    const base = fullName.split('/').pop().toLowerCase();
+    if (!base.endsWith('.csv') && !base.endsWith('.json')) continue;
+
+    if (localOff + 30 > bytes.length || dv.getUint32(localOff, true) !== 0x04034b50) continue;
+    const lhNameLen = dv.getUint16(localOff + 26, true);
+    const lhExtraLen = dv.getUint16(localOff + 28, true);
+    const dataOff = localOff + 30 + lhNameLen + lhExtraLen;
+    if (dataOff + compSize > bytes.length) continue;
+
+    const rawSlice = bytes.subarray(dataOff, dataOff + compSize);
+    let plain;
+    if (method === 0) {
+      plain = rawSlice;
+    } else if (method === 8) {
+      plain = await inflateRaw(rawSlice);
+    } else {
+      continue;
+    }
+    entries.set(base, dec.decode(plain));
+  }
+  return entries;
+}
+
+function parseCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQ = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === ',') {
+      out.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+function numOrNull(s) {
+  if (s === undefined || s === null) return null;
+  const trimmed = String(s).trim();
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseCsvTable(text) {
+  if (!text) return { headers: [], rows: [] };
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  let headerIdx = 0;
+  while (headerIdx < lines.length && !lines[headerIdx].trim()) headerIdx++;
+  if (headerIdx >= lines.length) return { headers: [], rows: [] };
+  const headers = parseCsvLine(lines[headerIdx]).map((h) => h.trim().toLowerCase());
+  const rows = [];
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const ln = lines[i];
+    if (!ln || !ln.trim()) continue;
+    rows.push(parseCsvLine(ln));
+  }
+  return { headers, rows };
+}
+
+function parseXyzCsv(text) {
+  const { headers, rows } = parseCsvTable(text);
+  const iTime = headers.indexOf('time');
+  const iSec = headers.indexOf('seconds_elapsed');
+  const iX = headers.indexOf('x');
+  const iY = headers.indexOf('y');
+  const iZ = headers.indexOf('z');
+  if (iSec < 0 || iX < 0 || iY < 0 || iZ < 0) return [];
+  const out = [];
+  for (const r of rows) {
+    const t = numOrNull(r[iSec]);
+    const x = numOrNull(r[iX]);
+    const y = numOrNull(r[iY]);
+    const z = numOrNull(r[iZ]);
+    if (t === null || x === null || y === null || z === null) continue;
+    out.push({
+      time_ns: iTime >= 0 ? (r[iTime] || '') : '',
+      t,
+      x,
+      y,
+      z
+    });
+  }
+  return out;
+}
+
+function parseLocationCsv(text) {
+  const { headers, rows } = parseCsvTable(text);
+  const iTime = headers.indexOf('time');
+  const iSec = headers.indexOf('seconds_elapsed');
+  const iLat = headers.indexOf('latitude');
+  const iLon = headers.indexOf('longitude');
+  const iSpd = headers.indexOf('speed');
+  const iBrg = headers.indexOf('bearing');
+  const iAlt = headers.indexOf('altitude');
+  const iAcc = headers.indexOf('horizontalaccuracy');
+  if (iSec < 0 || iLat < 0 || iLon < 0) return [];
+  const out = [];
+  for (const r of rows) {
+    const t = numOrNull(r[iSec]);
+    const lat = numOrNull(r[iLat]);
+    const lon = numOrNull(r[iLon]);
+    if (t === null || lat === null || lon === null) continue;
+    out.push({
+      time_ns: iTime >= 0 ? (r[iTime] || '') : '',
+      t,
+      lat,
+      lon,
+      speed: iSpd >= 0 ? numOrNull(r[iSpd]) : null,
+      bearing: iBrg >= 0 ? numOrNull(r[iBrg]) : null,
+      altitude: iAlt >= 0 ? numOrNull(r[iAlt]) : null,
+      accuracy: iAcc >= 0 ? numOrNull(r[iAcc]) : null
+    });
+  }
+  return out;
+}
+
+function parseMicCsv(text) {
+  const { headers, rows } = parseCsvTable(text);
+  const iTime = headers.indexOf('time');
+  const iSec = headers.indexOf('seconds_elapsed');
+  const iDb = headers.indexOf('dbfs');
+  if (iSec < 0 || iDb < 0) return [];
+  const out = [];
+  for (const r of rows) {
+    const t = numOrNull(r[iSec]);
+    if (t === null) continue;
+    // Preserve missing readings as null — never coerce to 0.
+    const dbfs = numOrNull(r[iDb]);
+    out.push({
+      time_ns: iTime >= 0 ? (r[iTime] || '') : '',
+      t,
+      dbfs
+    });
+  }
+  return out;
+}
+
+function parseAnnotationCsv(text) {
+  const { headers, rows } = parseCsvTable(text);
+  const iTime = headers.indexOf('time');
+  const iSec = headers.indexOf('seconds_elapsed');
+  const iText = headers.indexOf('text');
+  if (iSec < 0 || iText < 0) return [];
+  const out = [];
+  for (const r of rows) {
+    const t = numOrNull(r[iSec]);
+    const txt = (r[iText] || '').trim();
+    if (t === null || !txt) continue;
+    out.push({
+      time_ns: iTime >= 0 ? (r[iTime] || '') : '',
+      t,
+      text: txt
+    });
+  }
+  return out;
+}
+
+/**
+ * Parse an exported Quease-o-meter ZIP back into metadata + raw streams + annotations.
+ */
+export async function parseJourneyZip(arrayBuffer, filename = '') {
+  const entries = await readZipTextEntries(arrayBuffer);
+  let meta = {};
+  if (entries.has('metadata.json')) {
+    try {
+      meta = JSON.parse(entries.get('metadata.json')) || {};
+    } catch {
+      meta = {};
+    }
+  }
+
+  const accel = parseXyzCsv(entries.get('accelerometer.csv') || entries.get('totalacceleration.csv') || '');
+  const gravity = parseXyzCsv(entries.get('gravity.csv') || '');
+  const gyro = parseXyzCsv(entries.get('gyroscope.csv') || '');
+  const loc = parseLocationCsv(entries.get('location.csv') || '');
+  const mic = parseMicCsv(entries.get('microphone.csv') || '');
+  const annotations = parseAnnotationCsv(entries.get('annotation.csv') || '');
+
+  if (accel.length < 10) {
+    throw new Error(`No usable Accelerometer.csv found in ${filename || 'ZIP'}.`);
+  }
+
+  return {
+    meta,
+    streams: { accel, gravity, gyro, loc, mic },
+    annotations
+  };
+}
