@@ -8,12 +8,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from queaseometer.audio import a_weight_power
+from queaseometer.audio import a_weight_power, _fft_radix2
 from queaseometer.events import Biquad
+from queaseometer.fingerprint import compute_tilt_compliance, detect_quantization
 from queaseometer.geodata import SpatialGrid, wgs84_to_svy21
 from queaseometer.handling import detect_handling_windows_from_series
 from queaseometer.segments import detect_epoch_shift, unlock_tier
 from queaseometer.studio import build_studio_html
+from queaseometer.vibration import audit_sampling, resample_uniform
 
 
 class TestQueaseOMeterMath(unittest.TestCase):
@@ -160,6 +162,57 @@ class TestQueaseOMeterMath(unittest.TestCase):
             main_start = html.index('<main class="main"')
             drawer_pos = html.index('id="navDrawer"')
             self.assertLess(drawer_pos, main_start)
+
+    def test_irregular_dt_uniform_resample_prevents_freq_stretch(self) -> None:
+        # Simulate a 60 Hz browser stream that drops every 3rd frame (~40 Hz effective mean)
+        ts, vs = [], []
+        for i in range(60 * 30):
+            if i % 3 == 2:
+                continue
+            t = i / 60.0
+            ts.append(t)
+            vs.append(math.sin(2.0 * math.pi * 1.5 * t) + 0.8 * math.sin(2.0 * math.pi * 11.0 * t))
+        samp = audit_sampling(ts)
+        self.assertAlmostEqual(samp["median_hz"], 60.0, delta=0.5)
+        self.assertLess(samp["mean_hz"], 45.0)
+        self.assertGreater(samp["frame_drop_pct"], 25.0)
+
+        uts, uvs = resample_uniform(ts, vs, target_fs=40.0)
+        n = 512
+        seg = uvs[:n]
+        buf = [complex(seg[k], 0.0) for k in range(n)]
+        spec = _fft_radix2(buf)
+        mags = [spec[k].real ** 2 + spec[k].imag ** 2 for k in range(n // 2 + 1)]
+        bin_hz = 40.0 / n
+        # Low-band peak must stay at ~1.5 Hz (not stretched to ~2.25 Hz)
+        k_lo = max(range(int(0.5 / bin_hz), int(3.0 / bin_hz)), key=lambda k: mags[k])
+        self.assertAlmostEqual(k_lo * bin_hz, 1.5, delta=0.15)
+        # High-band peak must stay at ~11.0 Hz (not stretched to ~16.5 Hz)
+        k_hi = max(range(int(8.0 / bin_hz), int(18.0 / bin_hz)), key=lambda k: mags[k])
+        self.assertAlmostEqual(k_hi * bin_hz, 11.0, delta=0.15)
+
+    def test_quantization_and_mount_agnostic_tilt_compliance(self) -> None:
+        q_coarse = detect_quantization([round(0.3 * math.sin(i * 0.1), 1) for i in range(200)])
+        self.assertAlmostEqual(q_coarse["min_nonzero_step_ms2"], 0.1, places=4)
+        q_fine = detect_quantization([round(0.3 * math.sin(i * 0.1), 4) for i in range(200)])
+        self.assertLess(q_fine["min_nonzero_step_ms2"], 0.01)
+
+        # Synthetic steady cornering with phone tilted 45 deg around X:
+        # g_hat = (0, sin45, cos45); yaw = 10 deg/s along g_hat; roll = 4 deg/s along X; a_h = 2.0 m/s^2 along X
+        s45 = math.sin(math.radians(45.0))
+        c45 = math.cos(math.radians(45.0))
+        yaw_r = math.radians(10.0)
+        roll_r = math.radians(4.0)
+        n = 200
+        ts = [i * 0.1 for i in range(n)]
+        res = compute_tilt_compliance(
+            ts, [roll_r] * n, [yaw_r * s45] * n, [yaw_r * c45] * n,
+            ts, [0.0] * n, [9.81 * s45] * n, [9.81 * c45] * n,
+            ts, [2.0] * n, [0.0] * n, [0.0] * n,
+            ts, [10.0] * n,
+        )
+        self.assertTrue(res["available"])
+        self.assertAlmostEqual(res["corner_roll_dps_per_ms2"], 2.0, delta=0.05)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from typing import Any, Dict, List
 from .audio import analyze_audio_bands
 from .datamall import match_trip_to_datamall, sync_datamall_context
 from .events import AnalysisConfig, analyze_imu_and_events, extract_regimes
+from .fingerprint import analyze_vehicle_fingerprint
 from .geodata import annotate_trip_infra
 from .heading import analyze_driver_profile
 from .loader import format_mmss, load_recording
@@ -359,6 +360,44 @@ def cmd_segments(args: argparse.Namespace) -> None:
         print(f"  {s['segment_id']} | ~{s['approx_length_m']:>4} m | N={s['n_trips']} | {u['tier']}")
 
 
+def cmd_fingerprint(args: argparse.Namespace) -> None:
+    results = [analyze_vehicle_fingerprint(z, target_fs=args.target_fs) for z in args.zips]
+    payload: Dict[str, Any] = {"count": len(results), "target_fs_hz": args.target_fs, "recordings": results}
+    if args.out:
+        p = Path(args.out)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(f"Wrote fingerprint report to {p}")
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return
+    print(f"=== Vehicle Fingerprint (uniform {args.target_fs:.0f} Hz grid, proxies only) ===")
+    hdr = (
+        f"{'File':36s} {'Src':6s} {'Hz':5s} {'Drop%':5s} {'Step':5s} "
+        f"{'Roll':5s} {'Urb12/24':8s} {'HwyPk':6s} {'Hwy10-20':8s} {'Idle10-20':9s}"
+    )
+    print(hdr)
+    print("-" * len(hdr))
+    for r in results:
+        q = r["quality"]
+        u = r["psd_uniform"].get("urban_20_55", {})
+        h = r["psd_uniform"].get("highway_70p", {})
+        s = r["psd_uniform"].get("stopped", {})
+        c = r["body_compliance"]
+        roll = f"{c['corner_roll_dps_per_ms2']:.2f}" if c.get("corner_roll_dps_per_ms2") is not None else "n/a"
+        r1224 = f"{u['ratio_1_2_to_2_4']:.3f}" if u.get("ratio_1_2_to_2_4") is not None else "n/a"
+        hwypk = f"{h['sprung_peak_hz']:.2f}" if h.get("sprung_peak_hz") is not None else "n/a"
+        hwy10 = f"{h['rms_10_20']:.4f}" if h.get("rms_10_20") is not None else "n/a"
+        idl10 = f"{s['rms_10_20']:.4f}" if s.get("rms_10_20") is not None else "n/a"
+        step = f"{q['quantization_step_ms2']:.2f}" if q.get("quantization_step_ms2") is not None else "n/a"
+        print(
+            f"{r['file'][:36]:36s} {q['source']:6s} {q['mean_hz']:5.1f} {q['frame_drop_pct']:5.1f} {step:5s} "
+            f"{roll:>5s} {r1224:>8s} {hwypk:>6s} {hwy10:>8s} {idl10:>9s}"
+        )
+        if r.get("aliasing_note"):
+            print(f"  Note ({r['file']}): {r['aliasing_note']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="queaseometer", description="Query Sensor Logger ZIP dumps locally.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -462,6 +501,13 @@ def build_parser() -> argparse.ArgumentParser:
     pseg.add_argument("--json", action="store_true")
     pseg.add_argument("--out")
     pseg.set_defaults(func=cmd_segments)
+
+    pfp = sub.add_parser("fingerprint", help="Vehicle-characteristic suspension, roll compliance & idle fingerprint")
+    pfp.add_argument("zips", nargs="+")
+    pfp.add_argument("--target-fs", type=float, default=40.0, help="Uniform resampling grid Hz (default 40)")
+    pfp.add_argument("--json", action="store_true")
+    pfp.add_argument("--out")
+    pfp.set_defaults(func=cmd_fingerprint)
 
     return p
 

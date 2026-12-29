@@ -119,29 +119,48 @@ function csvRow(vals) {
 }
 
 /**
- * Build a local ZIP export respecting sensor privacy toggles.
+ * Build a local ZIP export respecting granular stream & privacy toggles.
  * Missing mic/GPS readings are left empty — never filled with 0.
+ *
+ * options:
+ *   includeImu: boolean (default true)
+ *   gpsMode: 'full' | 'speed_only' | 'none' (falls back to includeGps boolean)
+ *   includeMic: boolean (default true)
+ *   includeAnnotations: boolean (default true)
+ *   fingerprint: optional car fingerprint summary object
  */
-export function buildSensorLoggerZip(journey, streams, annotations = [], options = { includeGps: true }) {
+export function buildSensorLoggerZip(journey, streams, annotations = [], options = {}) {
+  const includeImu = options.includeImu !== false;
+  const includeMic = options.includeMic !== false;
+  const includeAnnotations = options.includeAnnotations !== false;
+  const gpsMode = options.gpsMode || (options.includeGps === false ? 'none' : 'full');
+
   const files = [];
   const meta = {
     source: 'quease-o-meter-pwa',
-    schema_version: '1.0',
+    schema_version: '1.1',
     recordingTime: journey.started_at_iso,
     recordingTimezone: journey.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     mode: journey.mode,
+    vehicle_name: journey.vehicle_name || '',
+    powertrain: journey.powertrain || '',
+    mount_placement: journey.mount_placement || 'console_rigid',
     mount_confirmed: !!journey.mount_confirmed,
+    tyre_size: journey.tyre_size || '',
+    tyre_pressure_kpa: journey.tyre_pressure_kpa ?? null,
     sensors_enabled: journey.sensors_enabled,
+    export_options: { includeImu, gpsMode, includeMic, includeAnnotations },
     meter_config: journey.meter_config,
     passenger_rating: journey.passenger_rating || null,
     notes: journey.notes || '',
     stream_stats: journey.stream_stats,
+    car_fingerprint: options.fingerprint?.available ? options.fingerprint : null,
     disclaimer: 'Phone dBFS is uncalibrated relative digital level (not dBA). Motion scores are uncalibrated proxies.'
   };
   files.push({ name: 'Metadata.json', content: JSON.stringify(meta, null, 2) });
 
   // Accelerometer.csv (linear acceleration)
-  if (streams.accel && streams.accel.length > 0) {
+  if (includeImu && streams.accel && streams.accel.length > 0) {
     const lines = ['time,seconds_elapsed,z,y,x'];
     for (const r of streams.accel) {
       lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
@@ -150,7 +169,7 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
   }
 
   // Gravity.csv
-  if (streams.gravity && streams.gravity.length > 0) {
+  if (includeImu && streams.gravity && streams.gravity.length > 0) {
     const lines = ['time,seconds_elapsed,z,y,x'];
     for (const r of streams.gravity) {
       lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
@@ -159,7 +178,7 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
   }
 
   // Gyroscope.csv
-  if (streams.gyro && streams.gyro.length > 0) {
+  if (includeImu && streams.gyro && streams.gyro.length > 0) {
     const lines = ['time,seconds_elapsed,z,y,x'];
     for (const r of streams.gyro) {
       lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
@@ -167,21 +186,26 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
     files.push({ name: 'Gyroscope.csv', content: lines.join('\n') + '\n' });
   }
 
-  // Location.csv (strictly omitted if GPS disabled or stripped)
-  if (options.includeGps && journey.sensors_enabled?.gps && streams.loc && streams.loc.length > 0) {
+  // Location.csv (full, speed-only without lat/lon, or strictly omitted)
+  if (gpsMode !== 'none' && journey.sensors_enabled?.gps && streams.loc && streams.loc.length > 0) {
     const lines = ['time,seconds_elapsed,bearingAccuracy,speedAccuracy,verticalAccuracy,horizontalAccuracy,speed,bearing,altitude,longitude,latitude'];
+    const stripCoords = gpsMode === 'speed_only';
     for (const r of streams.loc) {
       lines.push(csvRow([
         r.time_ns, r.t.toFixed(6), '', '', '',
-        r.accuracy ?? '', r.speed ?? '', r.bearing ?? '', r.altitude ?? '',
-        r.lon, r.lat
+        stripCoords ? '' : (r.accuracy ?? ''),
+        r.speed ?? '',
+        stripCoords ? '' : (r.bearing ?? ''),
+        stripCoords ? '' : (r.altitude ?? ''),
+        stripCoords ? '' : r.lon,
+        stripCoords ? '' : r.lat
       ]));
     }
     files.push({ name: 'Location.csv', content: lines.join('\n') + '\n' });
   }
 
-  // Microphone.csv (strictly omitted if Mic disabled; nulls stay empty)
-  if (journey.sensors_enabled?.mic && streams.mic && streams.mic.length > 0) {
+  // Microphone.csv (strictly omitted if Mic disabled or unchecked; nulls stay empty)
+  if (includeMic && journey.sensors_enabled?.mic && streams.mic && streams.mic.length > 0) {
     const lines = ['time,seconds_elapsed,dBFS'];
     for (const r of streams.mic) {
       lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.dbfs === null ? '' : r.dbfs.toFixed(2)]));
@@ -190,13 +214,41 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
   }
 
   // Annotation.csv (marks + explicit pause/background gap events)
-  const annLines = ['time,seconds_elapsed,text'];
-  for (const a of annotations) {
-    annLines.push(csvRow([a.time_ns ?? '', a.t.toFixed(3), a.text]));
+  if (includeAnnotations) {
+    const annLines = ['time,seconds_elapsed,text'];
+    for (const a of annotations) {
+      annLines.push(csvRow([a.time_ns ?? '', a.t.toFixed(3), a.text]));
+    }
+    files.push({ name: 'Annotation.csv', content: annLines.join('\n') + '\n' });
   }
-  files.push({ name: 'Annotation.csv', content: annLines.join('\n') + '\n' });
 
   return buildZipBlob(files);
+}
+
+/**
+ * Build a tiny privacy-safe JSON summary (zero GPS coordinates, zero raw CSV rows)
+ * suitable for sharing car fingerprints & ride verdicts with friends.
+ */
+export function buildPrivacySafeSummary(journey, fingerprint, verdict) {
+  return {
+    schema: 'quease-o-meter-summary-v1',
+    privacy_note: 'Zero GPS coordinates and zero raw sensor rows included.',
+    disclaimer: 'Phone-derived IMU/dBFS proxies only (NOT seat/floor ISO 2631-1 or dBA).',
+    recorded_at_date: (journey.started_at_iso || '').slice(0, 10),
+    duration_s: journey.duration_s,
+    mode: journey.mode,
+    vehicle: {
+      name: journey.vehicle_name || '',
+      powertrain: journey.powertrain || '',
+      mount_placement: journey.mount_placement || 'console_rigid',
+      tyre_size: journey.tyre_size || '',
+      tyre_pressure_kpa: journey.tyre_pressure_kpa ?? null
+    },
+    ride_summary: journey.summary,
+    passenger_rating: journey.passenger_rating || null,
+    verdict: verdict || null,
+    car_fingerprint: fingerprint?.available ? fingerprint : null
+  };
 }
 
 export function triggerDownload(blob, filename) {

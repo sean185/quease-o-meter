@@ -1,4 +1,4 @@
-import { annotateEventsWithInfra, compareJourneys, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=35';
+import { annotateEventsWithInfra, buildJourneyVerdict, compareJourneys, computeCarFingerprint, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=36';
 import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=36';
 import {
   clearAllData,
@@ -16,13 +16,29 @@ import {
   saveRawChunk,
   updateJourneyFields
 } from './storage.js';
-import { buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=39';
+import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=40';
 
 const ARC_LEN = 270.18;
 const CHUNK_INTERVAL_MS = 10000;
 
+const PLACEMENT_LABELS = {
+  console_rigid: 'Center Console / Flatbed (Rigid)',
+  dash_vent: 'Dashboard / Vent Mount',
+  front_seat_cushion: 'Front Passenger Seat (Cushion)',
+  rear_seat_cushion: 'Rear Seat (Cushion)',
+  handheld: 'Handheld / Pocket'
+};
+
+const PLACEMENT_HINTS = {
+  console_rigid: '<strong>Rigid flatbed:</strong> Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.',
+  dash_vent: '<strong>Dash / vent mount:</strong> Good for roll &amp; 1–4 Hz ride; vent clips can buzz at 10–20 Hz.',
+  front_seat_cushion: '<strong>Front seat cushion:</strong> Foam softens 10–20 Hz tyre harshness (~30–60%), while roll &amp; 1–2 Hz body float stay comparable.',
+  rear_seat_cushion: '<strong>Rear seat cushion:</strong> Foam softens 10–20 Hz; rear-axle position amplifies vertical heave &amp; motion sickness.',
+  handheld: '<strong>Handheld / pocket:</strong> Body movement adds noise; gravity-aligned vertical proxy still works.'
+};
+
 const MOUNT_HINTS = {
-  car: '<strong>Car mount:</strong> Place phone <strong>flat, screen-up, top pointing forward</strong> on a rigid surface.',
+  car: PLACEMENT_HINTS.console_rigid,
   bus: '<strong>Bus passenger:</strong> Hold or place securely; IMU logs braking &amp; sway proxies.',
   train: '<strong>Train passenger:</strong> Underground GPS gaps are expected; IMU stays continuous.'
 };
@@ -1309,6 +1325,10 @@ async function finishRecording() {
     duration_s: durationS,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     mount_confirmed: s.mountConfirmed,
+    mount_placement: $('selPlacement')?.value || garageState?.mount_placement || 'console_rigid',
+    powertrain: garageState?.powertrain || 'EV',
+    tyre_size: garageState?.tyre_size || '',
+    tyre_pressure_kpa: garageState?.tyre_pressure_kpa ?? null,
     sensors_enabled: s.sensorsEnabled,
     meter_config: { ...meterConfig },
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
@@ -1868,8 +1888,9 @@ async function openReview(journeyId) {
     trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
   }
   const vib = computeVibBands(accel, gravity);
+  let ds = { available: false, label: 'OFF' };
   if (driverStyleEnabled) {
-    const ds = computeDriverStyle(accel, gravity);
+    ds = computeDriverStyle(accel, gravity);
     $('revDriverStyle').textContent = ds.label;
     $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
   } else {
@@ -1887,10 +1908,80 @@ async function openReview(journeyId) {
   pbState.buildup = recomputeBuildup(activeTimeline, meterConfig);
   $('pbFollowBtn').classList.add('active-pill');
   $('revMapProvider').value = defaultMapProvider;
-  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows };
+
+  const placement = journey.mount_placement || 'console_rigid';
+  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement });
+  const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, pbState.buildup);
+  renderReviewVerdict(verdict);
+  renderReviewFingerprint(fingerprint);
+
+  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict };
   renderPlaybackFrame();
   renderReviewEvents(events);
   renderReviewVib(vib);
+}
+
+function renderReviewVerdict(verdict) {
+  const card = $('revVerdictCard');
+  if (!card || !verdict) return;
+  card.className = `verdict-card verdict-${verdict.tone || 'calm'}`;
+  $('revVerdictHeadline').textContent = verdict.headline;
+  const badge = $('revVerdictBadge');
+  badge.textContent = verdict.badge;
+  badge.className = `pill ${verdict.tone === 'rough' ? 'pill-rough' : verdict.tone === 'watch' ? 'pill-watch' : ''}`;
+  const ul = $('revVerdictBullets');
+  ul.innerHTML = '';
+  for (const b of verdict.bullets || []) {
+    const li = document.createElement('li');
+    li.textContent = b;
+    ul.appendChild(li);
+  }
+}
+
+function renderReviewFingerprint(fp) {
+  const box = $('revFpBox');
+  if (!box) return;
+  if (!fp || !fp.available) {
+    $('revFpQuality').textContent = 'Short ride';
+    $('revFpTraits').innerHTML = '';
+    $('revFpRoll').textContent = '--';
+    $('revFpRide').textContent = '--';
+    $('revFpHwy').textContent = '--';
+    $('revFpIdle').textContent = '--';
+    $('revFpMeta').textContent = fp?.reason || '--';
+    $('revFpNote').classList.add('hidden');
+    return;
+  }
+  const q = fp.quality;
+  $('revFpQuality').textContent = `${q.grade} · ${q.mean_hz} Hz (${q.frame_drop_pct}% drop)`;
+  const traitsEl = $('revFpTraits');
+  traitsEl.innerHTML = '';
+  for (const t of fp.traits || []) {
+    const span = document.createElement('span');
+    span.className = 'trait-chip';
+    span.textContent = t;
+    traitsEl.appendChild(span);
+  }
+  const roll = fp.body_compliance?.corner_roll_dps_per_ms2;
+  $('revFpRoll').textContent = roll != null ? `${roll} °/s per m/s² (n=${fp.body_compliance.corner_n})` : 'Need corners ≥15 km/h';
+  const urb = fp.psd?.urban || fp.psd?.all;
+  const hwy = fp.psd?.highway;
+  const r1224 = urb?.ratio_1_2_to_2_4 != null ? `${urb.ratio_1_2_to_2_4}` : '--';
+  const hwyPk = hwy?.sprung_peak_hz != null ? `${hwy.sprung_peak_hz} Hz` : (urb?.sprung_peak_hz != null ? `${urb.sprung_peak_hz} Hz (urb)` : '--');
+  $('revFpRide').textContent = `${r1224} · ${hwyPk}`;
+  $('revFpHwy').textContent = hwy?.rms_10_20 != null ? `${hwy.rms_10_20} m/s²` : (urb?.rms_10_20 != null ? `${urb.rms_10_20} m/s² (urb)` : '--');
+  const stp = fp.psd?.stopped;
+  $('revFpIdle').textContent = stp?.rms_10_20 != null ? `${stp.rms_10_20} m/s²` : 'No stopped windows';
+  const plLabel = PLACEMENT_LABELS[fp.mount_placement] || fp.mount_placement;
+  $('revFpMeta').textContent = `${plLabel.split(' (')[0]} · ±${q.quantization_step_ms2 ?? '?'} m/s²`;
+  const notes = [fp.placement_note, fp.aliasing_note].filter(Boolean);
+  const noteEl = $('revFpNote');
+  if (notes.length) {
+    noteEl.textContent = notes.join(' ');
+    noteEl.classList.remove('hidden');
+  } else {
+    noteEl.classList.add('hidden');
+  }
 }
 
 // Stationary Noise-Floor Calibration Panel
@@ -2587,6 +2678,8 @@ async function renderLabView(selectedId = null) {
 async function openGarageView(push = true) {
   garageState = await getGarageState();
   $('garVehicle').value = garageState.vehicle_name || '';
+  if ($('garPowertrain')) $('garPowertrain').value = garageState.powertrain || 'EV';
+  if ($('garPlacement')) $('garPlacement').value = garageState.mount_placement || 'console_rigid';
   $('garTyreSize').value = garageState.tyre_size || '';
   $('garPressure').value = garageState.tyre_pressure_kpa ?? '';
   $('garLoad').value = garageState.load_note || '';
@@ -2661,29 +2754,74 @@ async function openSettingsView(push = true) {
   showView('settings', { push });
 }
 
-async function exportActiveReviewZip({ includeGps }) {
+async function exportActiveReviewZip(opts = {}) {
   if (!activeReviewId) return;
   const { journey } = await getJourney(activeReviewId);
   if (!journey) return;
+  const includeImu = opts.includeImu !== false;
+  const gpsMode = opts.gpsMode || (opts.includeGps === false ? 'none' : 'full');
+  const includeMic = opts.includeMic !== false;
+  const includeAnnotations = opts.includeAnnotations !== false;
+
   const [accel, gravity, gyro, loc, mic] = await Promise.all([
-    getRawStreamRows(activeReviewId, 'accel'),
-    getRawStreamRows(activeReviewId, 'gravity'),
-    getRawStreamRows(activeReviewId, 'gyro'),
-    includeGps ? getRawStreamRows(activeReviewId, 'loc') : Promise.resolve([]),
-    getRawStreamRows(activeReviewId, 'mic')
+    includeImu ? getRawStreamRows(activeReviewId, 'accel') : Promise.resolve([]),
+    includeImu ? getRawStreamRows(activeReviewId, 'gravity') : Promise.resolve([]),
+    includeImu ? getRawStreamRows(activeReviewId, 'gyro') : Promise.resolve([]),
+    gpsMode !== 'none' ? getRawStreamRows(activeReviewId, 'loc') : Promise.resolve([]),
+    includeMic ? getRawStreamRows(activeReviewId, 'mic') : Promise.resolve([])
   ]);
   const blob = buildSensorLoggerZip(
     journey,
     { accel, gravity, gyro, loc, mic },
     journey.annotations || [],
-    { includeGps }
+    {
+      includeImu,
+      gpsMode,
+      includeMic,
+      includeAnnotations,
+      fingerprint: lastReviewData?.fingerprint || null
+    }
   );
   const stamp = localFilenameStamp(journey.started_at_iso);
-  const suffix = includeGps ? '' : '_no-gps';
+  const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
   const filename = `queaseometer_${stamp}${suffix}.zip`;
   triggerDownload(blob, filename);
   const msg = $('exportMsg');
   msg.textContent = `Exported ${filename} (${formatBytes(blob.size)})`;
+  msg.classList.remove('hidden');
+}
+
+async function exportActiveReviewSummary() {
+  if (!activeReviewId || !lastReviewData) return;
+  const summary = buildPrivacySafeSummary(
+    lastReviewData.journey,
+    lastReviewData.fingerprint,
+    lastReviewData.verdict
+  );
+  const text = JSON.stringify(summary, null, 2);
+  const stamp = localFilenameStamp(lastReviewData.journey.started_at_iso);
+  const filename = `queaseometer_summary_${stamp}.json`;
+  const blob = new Blob([text], { type: 'application/json' });
+  const msg = $('exportMsg');
+  if (navigator.canShare && typeof File !== 'undefined') {
+    const file = new File([blob], filename, { type: 'application/json' });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          title: `Quease-o-meter Ride Summary (${summary.vehicle.name || 'Car'})`,
+          text: summary.verdict?.headline || 'Privacy-safe ride & car fingerprint summary (zero GPS)',
+          files: [file]
+        });
+        msg.textContent = `Shared ${filename} (zero GPS coords)`;
+        msg.classList.remove('hidden');
+        return;
+      } catch {
+        // User cancelled or share failed; fall back to download
+      }
+    }
+  }
+  triggerDownload(blob, filename);
+  msg.textContent = `Saved ${filename} (${formatBytes(blob.size)}, zero GPS coords)`;
   msg.classList.remove('hidden');
 }
 
@@ -2721,6 +2859,25 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
 $('btnStart').addEventListener('click', () => beginRecording({ simulator: false }));
 $('btnStartSim').addEventListener('click', () => beginRecording({ simulator: true }));
 $('btnMark').addEventListener('click', () => { if (activeSession) logAnnotation(activeSession, 'user_mark'); });
+document.querySelectorAll('#hudFeelRow .feel-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (!activeSession) return;
+    logAnnotation(activeSession, btn.dataset.feel || 'user_mark');
+    btn.classList.add('pulsed');
+    setTimeout(() => btn.classList.remove('pulsed'), 260);
+  });
+});
+$('selPlacement')?.addEventListener('change', async () => {
+  const pl = $('selPlacement').value;
+  if (selectedMode === 'car' && PLACEMENT_HINTS[pl]) {
+    $('mountTip').innerHTML = PLACEMENT_HINTS[pl];
+  }
+  const isRigid = pl === 'console_rigid' || pl === 'dash_vent';
+  $('chkMount').checked = isRigid;
+  if (!garageState) garageState = await getGarageState();
+  garageState.mount_placement = pl;
+  await saveGarageState(garageState);
+});
 $('btnPause').addEventListener('click', () => {
   if (!activeSession) return;
   if (activeSession.paused) resumeRecording();
@@ -2759,8 +2916,13 @@ $('revNote').addEventListener('change', async () => {
   await updateJourneyFields(activeReviewId, { notes: $('revNote').value.trim() });
 });
 
-$('btnExportZip').addEventListener('click', () => exportActiveReviewZip({ includeGps: true }));
-$('btnExportNoGps').addEventListener('click', () => exportActiveReviewZip({ includeGps: false }));
+$('btnExportZip').addEventListener('click', () => exportActiveReviewZip({
+  includeImu: $('expChkImu') ? $('expChkImu').checked : true,
+  gpsMode: $('expGpsMode') ? $('expGpsMode').value : 'full',
+  includeMic: $('expChkMic') ? $('expChkMic').checked : true,
+  includeAnnotations: $('expChkAnn') ? $('expChkAnn').checked : true
+}));
+$('btnExportSummary')?.addEventListener('click', () => exportActiveReviewSummary());
 $('btnBackHome').addEventListener('click', () => { showView('journeys'); renderSavedList(); });
 $('topBackBtn').addEventListener('click', () => {
   if (window.history.length > 1) window.history.back();
@@ -2850,10 +3012,18 @@ document.querySelectorAll('#navDrawer .drawer-btn[data-drawer]').forEach((btn) =
 $('btnSaveGarage').addEventListener('click', async () => {
   if (!garageState) garageState = await getGarageState();
   garageState.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
+  garageState.powertrain = $('garPowertrain')?.value || 'EV';
+  garageState.mount_placement = $('garPlacement')?.value || 'console_rigid';
   garageState.tyre_size = $('garTyreSize').value.trim();
   garageState.tyre_pressure_kpa = Number($('garPressure').value) || null;
   garageState.load_note = $('garLoad').value.trim();
   await saveGarageState(garageState);
+  if ($('selPlacement')) {
+    $('selPlacement').value = garageState.mount_placement;
+    if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {
+      $('mountTip').innerHTML = PLACEMENT_HINTS[garageState.mount_placement];
+    }
+  }
   const m = $('garMsg');
   m.textContent = 'Vehicle profile saved locally.';
   m.classList.remove('hidden');
@@ -3352,6 +3522,10 @@ async function importSingleZip(file) {
     duration_s: durationS,
     timezone: meta.recordingTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     mount_confirmed: Boolean(meta.mount_confirmed),
+    mount_placement: meta.mount_placement || 'console_rigid',
+    powertrain: meta.powertrain || '',
+    tyre_size: meta.tyre_size || '',
+    tyre_pressure_kpa: meta.tyre_pressure_kpa ?? null,
     sensors_enabled: meta.sensors_enabled || {
       imu: streams.accel.length > 0,
       gps: streams.loc.length > 0,
@@ -3508,6 +3682,14 @@ $('btnDeleteRide').addEventListener('click', async () => {
   }
 
   garageState = await getGarageState();
+  if ($('selPlacement') && garageState?.mount_placement) {
+    $('selPlacement').value = garageState.mount_placement;
+    if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {
+      $('mountTip').innerHTML = PLACEMENT_HINTS[garageState.mount_placement];
+    }
+    const isRigid = garageState.mount_placement === 'console_rigid' || garageState.mount_placement === 'dash_vent';
+    $('chkMount').checked = isRigid;
+  }
   updatePreflight();
   await refreshStorageInfo();
   await renderSavedList();

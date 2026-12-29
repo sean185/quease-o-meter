@@ -94,3 +94,15 @@ Audited two full-length real drives captured directly on `SM-S938B` Android Chro
   - `fast_score` drops cleanly to `0.5–0.9` (P50), but `slow_score` (`45 s` EMA) remains `26.9–29.8` (P50) from the braking wave preceding the stop, holding stationary QScore at `13.1–14.3` (native Dec 19 comparison: `slow_score 19.8`, `QScore 10.2`).
   - **Chrome Generic Sensor quantization (`0.1000 m/s²` step):** Android Chrome rounds `LinearAccelerationSensor` to `0.1 m/s²` (`70.7–80.3%` exact consecutive duplicate rows vs. `0.0001 m/s²` and `0.0%` duplicates on native Sensor Logger). This elevates deep-stop `|a|` P95 (`0.33–0.45 m/s²` vs. `0.23 m/s²` native) and inflates overall `Rough %`.
 - **Mitigation:** Added an 8-second Stationary Sensor Calibration panel in `pwa/` to measure per-device/browser quantization step, stationary `|a_h|` P50/P90 floor, idle mic `dBFS`, and optional `noise_deadband_ms2` subtraction.
+
+## Cross-Car Fingerprint Validation — BYD M6 vs. Mercedes W177 A200 (`2026-12-29`, `verified`)
+
+Compared `18` native + `4` PWA BYD M6 dumps against the first external tester PWA dump (`Mercedes W177 A200`, 1.33L turbo 4-cyl + 7G-DCT, `26.0 min`, `0` handling events, `0.1 m/s²` Chrome quantization) using `queaseometer fingerprint` on a uniform `40 Hz` resampled grid:
+
+- **Multi-phone frame-drop bug caught & fixed:** External phone reported `59.9 Hz` median `dt` but dropped `32.5%` of frames (`45.3 Hz` effective mean), which stretched raw-index FFT frequencies by `+32%`. Added automatic uniform-time resampling to `src/queaseometer/vibration.py` and `src/queaseometer/fingerprint.py`.
+- **Verified cross-car separators (uniform `40 Hz` PWA vs. PWA):**
+  - **Corner roll compliance (`|ω_tilt| / |a_h|`, mount-agnostic):** BYD M6 median **`1.88`** (`1.61–2.34`) vs. W177 A200 **`1.39`** (`−26%` less roll per lateral g).
+  - **Highway sprung peak (`≥70 km/h`):** BYD M6 **`1.24 Hz`** (`1.11–1.33`) vs. W177 A200 **`1.71–1.73 Hz`** (firmer primary ride).
+  - **Highway `10–20 Hz` RMS:** BYD M6 **`0.251–0.280`** vs. W177 A200 **`0.155 m/s²`** (`−42%` calmer expressway isolation; mount damping caveat applies).
+  - **Stopped idle `10–20 Hz` RMS:** BYD M6 EV **`0.026–0.030`** vs. W177 A200 ICE **`0.054–0.057 m/s²`** (`+80%` higher), with a `15.4 Hz` peak matching 4-cyl ~900 RPM firing (`30.0 Hz`) aliased against the `45.3 Hz` effective rate (`45.3 − 30.0 = 15.3 Hz`).
+- **PWA quantization caveat:** Chrome `0.1 m/s²` step inflates `4–20 Hz` RMS by `+58–66%` vs. native Sensor Logger on the same car; compare high-frequency RMS only within the same capture tier.

@@ -1102,3 +1102,87 @@ html[data-theme="light"] .bottom-nav {
   border-color: var(--accent);
   background: rgba(56, 189, 248, 0.08);
 }
+
+/* Post-ride Verdict Hero */
+.verdict-card {
+  border-radius: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.verdict-card.verdict-calm {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.08);
+}
+.verdict-card.verdict-watch {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.08);
+}
+.verdict-card.verdict-rough {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.08);
+}
+.verdict-headline { font-size: 15px; line-height: 1.25; }
+.verdict-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+/* Live HUD Quick Feel Tags */
+.hud-feel-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.feel-btn {
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.feel-btn:active,
+.feel-btn.pulsed {
+  transform: scale(0.96);
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.18);
+}
+
+/* Car Fingerprint trait chips & selective export */
+.trait-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.trait-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+}
+.export-opts-box {
+  padding: 10px 12px;
+}
+.export-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 4px;
+}

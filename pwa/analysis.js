@@ -162,7 +162,92 @@ const VIB_BANDS = [
 ];
 
 /**
+ * Audit IMU timestamp regularity (median rate vs effective mean rate) to catch
+ * browser frame drops that otherwise warp raw-index FFT frequencies upward.
+ */
+export function auditSampling(rows) {
+  const n = rows ? rows.length : 0;
+  if (n < 2) return { mean_hz: 0, median_hz: 0, frame_drop_pct: 0, rate_ratio: 1 };
+  const span = Math.max(rows[n - 1].t - rows[0].t, 1e-6);
+  const meanHz = (n - 1) / span;
+  const dts = [];
+  for (let i = 1; i < n; i++) {
+    const dt = rows[i].t - rows[i - 1].t;
+    if (dt > 0) dts.push(dt);
+  }
+  if (!dts.length) return { mean_hz: Number(meanHz.toFixed(2)), median_hz: 0, frame_drop_pct: 0, rate_ratio: 1 };
+  const sorted = dts.slice().sort((a, b) => a - b);
+  const medDt = sorted[sorted.length >> 1];
+  const medHz = medDt > 0 ? 1 / medDt : meanHz;
+  let drops = 0;
+  for (let i = 0; i < dts.length; i++) {
+    if (dts[i] > 1.5 * medDt) drops++;
+  }
+  const dropPct = (drops / dts.length) * 100;
+  const ratio = meanHz > 1e-6 ? medHz / meanHz : 1;
+  return {
+    mean_hz: Number(meanHz.toFixed(2)),
+    median_hz: Number(medHz.toFixed(2)),
+    frame_drop_pct: Number(dropPct.toFixed(1)),
+    rate_ratio: Number(ratio.toFixed(3))
+  };
+}
+
+/**
+ * Linearly resample a sorted (ts, vs) stream onto a uniform time grid at targetFs Hz.
+ */
+export function resampleUniform(ts, vs, targetFs, maxGapS = 0.25) {
+  const n = ts.length;
+  if (n < 2 || targetFs <= 0) return { ts: Float64Array.from(ts), vs: Float32Array.from(vs) };
+  const t0 = ts[0], t1 = ts[n - 1];
+  const dt = 1 / targetFs;
+  const outN = Math.floor((t1 - t0) / dt) + 1;
+  const outT = new Float64Array(outN);
+  const outV = new Float32Array(outN);
+  let j = 0;
+  for (let i = 0; i < outN; i++) {
+    const t = t0 + i * dt;
+    outT[i] = t;
+    while (j + 1 < n && ts[j + 1] < t) j++;
+    if (j + 1 >= n) {
+      outV[i] = Math.abs(t - ts[n - 1]) <= maxGapS ? vs[n - 1] : 0;
+    } else {
+      const a = ts[j], b = ts[j + 1];
+      if (b - a > maxGapS) {
+        outV[i] = 0;
+      } else if (b === a) {
+        outV[i] = vs[j];
+      } else {
+        const alpha = (t - a) / (b - a);
+        outV[i] = vs[j] + alpha * (vs[j + 1] - vs[j]);
+      }
+    }
+  }
+  return { ts: outT, vs: outV };
+}
+
+/**
+ * Estimate sensor quantization step (e.g. 0.1 m/s^2 on Android Chrome Generic Sensor).
+ */
+export function detectQuantizationStep(accelRows) {
+  const n = Math.min(accelRows ? accelRows.length : 0, 4000);
+  if (n < 10) return { step_ms2: null, exact_dup_pct: null };
+  let dups = 0;
+  let minNz = Infinity;
+  for (let i = 1; i < n; i++) {
+    const d = Math.abs(accelRows[i].z - accelRows[i - 1].z);
+    if (d === 0) dups++;
+    else if (d > 1e-9 && d < minNz) minNz = d;
+  }
+  return {
+    step_ms2: Number.isFinite(minNz) ? Number(minNz.toFixed(4)) : 0,
+    exact_dup_pct: Number(((dups / (n - 1)) * 100).toFixed(1))
+  };
+}
+
+/**
  * Welch-averaged Hann-windowed FFT band RMS on vertical acceleration.
+ * Automatically resamples irregular-dt streams onto a uniform grid before FFT.
  * Honestly flags bands exceeding Nyquist (~fs / 2).
  */
 export function computeVibBands(accelRows, gravityRows) {
@@ -177,12 +262,26 @@ export function computeVibBands(accelRows, gravityRows) {
     };
   }
 
-  const n = accelRows.length;
-  const span = Math.max(accelRows[n - 1].t - accelRows[0].t, 0.001);
-  const fs = (n - 1) / span;
+  const samp = auditSampling(accelRows);
+  const { vert: rawVert } = splitVertHoriz(accelRows, gravityRows);
+  let fs = samp.median_hz || samp.mean_hz;
+  let vert = rawVert;
+  let resampled = false;
+
+  const irregular = Math.abs(samp.rate_ratio - 1) > 0.02 || samp.frame_drop_pct > 5;
+  if (irregular && samp.mean_hz >= 20) {
+    fs = Math.max(20, Math.min(samp.median_hz, Math.floor(samp.mean_hz)));
+    const rawTs = new Float64Array(accelRows.length);
+    for (let i = 0; i < accelRows.length; i++) rawTs[i] = accelRows[i].t;
+    vert = resampleUniform(rawTs, rawVert, fs).vs;
+    resampled = true;
+  } else {
+    fs = samp.mean_hz;
+  }
+
+  const n = vert.length;
   const nyquist = fs / 2;
 
-  const { vert } = splitVertHoriz(accelRows, gravityRows);
   // Choose largest power-of-2 window <= 512 that fits sample count
   let winSize = 512;
   while (winSize > n && winSize > 128) winSize >>= 1;
@@ -251,6 +350,8 @@ export function computeVibBands(accelRows, gravityRows) {
     available: true,
     fs_hz: Number(fs.toFixed(1)),
     nyquist_hz: Number(nyquist.toFixed(1)),
+    resampled,
+    sampling_audit: samp,
     windows,
     win_size: winSize,
     bands
@@ -510,4 +611,315 @@ export function detectHandlingWindows(gravityRows, gyroRows, opts = {}) {
   }
   windows.push({ start_s: Number(Math.max(0, s - 1.0).toFixed(1)), end_s: Number((e + 1.0).toFixed(1)) });
   return windows;
+}
+
+function medianOf(arr) {
+  if (!arr || !arr.length) return null;
+  const s = arr.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function lookupSpeedMs(locRows, t, maxGapS = 5.0) {
+  if (!locRows || !locRows.length) return null;
+  let lo = 0, hi = locRows.length - 1;
+  if (t < locRows[0].t - maxGapS || t > locRows[hi].t + maxGapS) return null;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (locRows[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  const i1 = lo;
+  const i0 = Math.max(0, i1 - 1);
+  const r0 = locRows[i0], r1 = locRows[i1];
+  if (Math.abs(r1.t - r0.t) > maxGapS) {
+    if (Math.abs(t - r0.t) <= maxGapS && r0.speed != null) return Math.max(0, r0.speed);
+    if (Math.abs(t - r1.t) <= maxGapS && r1.speed != null) return Math.max(0, r1.speed);
+    return null;
+  }
+  if (r0.speed == null && r1.speed == null) return null;
+  if (r0.speed == null) return Math.max(0, r1.speed);
+  if (r1.speed == null) return Math.max(0, r0.speed);
+  const span = r1.t - r0.t;
+  if (span <= 1e-6) return Math.max(0, r0.speed);
+  const alpha = Math.max(0, Math.min(1, (t - r0.t) / span));
+  return Math.max(0, r0.speed + alpha * (r1.speed - r0.speed));
+}
+
+/**
+ * Compute mount-agnostic, uniform-40 Hz Car Fingerprint proxies for cross-car comparison.
+ * All metrics are uncalibrated phone proxies (NOT ISO 2631-1 seat/floor compliance).
+ */
+export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows, opts = {}) {
+  const targetFs = opts.targetFs ?? 40;
+  const placement = opts.mountPlacement || 'console_rigid';
+  if (!accelRows || accelRows.length < 256) {
+    return { available: false, reason: 'Need at least ~15 s of IMU data for a car fingerprint.' };
+  }
+
+  const samp = auditSampling(accelRows);
+  const quant = detectQuantizationStep(accelRows);
+  const { vert } = splitVertHoriz(accelRows, gravityRows);
+
+  const rawTs = new Float64Array(accelRows.length);
+  for (let i = 0; i < accelRows.length; i++) rawTs[i] = accelRows[i].t;
+  const { ts: uts, vs: uav } = resampleUniform(rawTs, vert, targetFs);
+
+  const fftSize = 512; // 12.8 s @ 40 Hz -> 0.078 Hz bin
+  const hop = fftSize >> 1;
+  const hann = new Float32Array(fftSize);
+  let winPow = 0;
+  for (let i = 0; i < fftSize; i++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+    hann[i] = w;
+    winPow += w * w;
+  }
+  const norm = 2 / (fftSize * winPow);
+  const binHz = targetFs / fftSize;
+  const nBins = (fftSize >> 1) + 1;
+  const hasLoc = locRows && locRows.length >= 5;
+
+  const buckets = { stopped: new Float64Array(nBins), urban: new Float64Array(nBins), highway: new Float64Array(nBins), all: new Float64Array(nBins) };
+  const counts = { stopped: 0, urban: 0, highway: 0, all: 0 };
+  const re = new Float64Array(fftSize);
+  const im = new Float64Array(fftSize);
+
+  for (let s = 0; s + fftSize <= uav.length; s += hop) {
+    let mean = 0;
+    for (let k = 0; k < fftSize; k++) mean += uav[s + k];
+    mean /= fftSize;
+    for (let k = 0; k < fftSize; k++) {
+      re[k] = (uav[s + k] - mean) * hann[k];
+      im[k] = 0;
+    }
+    fftRadix2(re, im);
+
+    const centerT = uts[s + (fftSize >> 1)];
+    const spMs = hasLoc ? lookupSpeedMs(locRows, centerT, 5.0) : null;
+    const kmh = spMs != null ? spMs * 3.6 : null;
+    let b = null;
+    if (kmh != null) {
+      if (kmh < 1.5) b = 'stopped';
+      else if (kmh >= 20 && kmh < 55) b = 'urban';
+      else if (kmh >= 70) b = 'highway';
+    }
+    counts.all++;
+    const allArr = buckets.all;
+    const bArr = b ? buckets[b] : null;
+    if (b) counts[b]++;
+    for (let k = 0; k < nBins; k++) {
+      const p = (re[k] * re[k] + im[k] * im[k]) * norm;
+      allArr[k] += p;
+      if (bArr) bArr[k] += p;
+    }
+  }
+
+  function summarizeBucket(name) {
+    const cnt = counts[name];
+    if (!cnt) return null;
+    const arr = buckets[name];
+    const ms = new Float64Array(nBins);
+    for (let k = 0; k < nBins; k++) ms[k] = arr[k] / cnt;
+
+    function bandStats(fLo, fHi) {
+      const k0 = Math.max(1, Math.floor(fLo / binHz));
+      const k1 = Math.min(nBins - 1, Math.ceil(fHi / binHz));
+      if (k1 <= k0) return { pk: null, rms: null };
+      let sum = 0, bk = k0;
+      for (let k = k0; k <= k1; k++) {
+        sum += ms[k];
+        if (ms[k] > ms[bk]) bk = k;
+      }
+      let pk = bk * binHz;
+      if (bk > k0 && bk < k1) {
+        const y0 = ms[bk - 1], y1 = ms[bk], y2 = ms[bk + 1];
+        const den = y0 - 2 * y1 + y2;
+        if (Math.abs(den) > 1e-12) {
+          const delta = (0.5 * (y0 - y2)) / den;
+          if (delta >= -0.5 && delta <= 0.5) pk = (bk + delta) * binHz;
+        }
+      }
+      return { pk: Number(pk.toFixed(2)), rms: Number(Math.sqrt(Math.max(0, sum)).toFixed(4)) };
+    }
+
+    const sp = bandStats(0.7, 2.5);
+    const wh = bandStats(9.0, 18.0);
+    const b12 = bandStats(1.0, 2.0);
+    const b24 = bandStats(2.0, 4.0);
+    const b48 = bandStats(4.0, 8.0);
+    const b1020 = bandStats(10.0, 19.5);
+    return {
+      windows: cnt,
+      sprung_peak_hz: sp.pk,
+      wheel_hop_peak_hz: wh.pk,
+      rms_1_2: b12.rms,
+      rms_2_4: b24.rms,
+      rms_4_8: b48.rms,
+      rms_10_20: b1020.rms,
+      ratio_1_2_to_2_4: b12.rms != null && b24.rms > 1e-6 ? Number((b12.rms / b24.rms).toFixed(2)) : null,
+      ratio_4_8_to_10_20: b48.rms != null && b1020.rms > 1e-6 ? Number((b48.rms / b1020.rms).toFixed(2)) : null
+    };
+  }
+
+  const psd = {
+    stopped: summarizeBucket('stopped'),
+    urban: summarizeBucket('urban'),
+    highway: summarizeBucket('highway'),
+    all: summarizeBucket('all')
+  };
+
+  // Mount-orientation-agnostic roll & pitch compliance: |omega_tilt| / |a_h|
+  let cornerRoll = null;
+  let straightPitch = null;
+  let cornerN = 0;
+  let straightN = 0;
+  if (gyroRows && gyroRows.length >= 50 && gravityRows && gravityRows.length >= 50) {
+    const tStart = Math.max(gyroRows[0].t, gravityRows[0].t, accelRows[0].t);
+    const tEnd = Math.min(gyroRows[gyroRows.length - 1].t, gravityRows[gravityRows.length - 1].t, accelRows[accelRows.length - 1].t);
+    if (tEnd - tStart >= 10) {
+      let iw = 0, ig = 0, ia = 0;
+      const nw = gyroRows.length, ng = gravityRows.length, na = accelRows.length;
+      const cRat = [], sRat = [];
+      for (let t = tStart; t <= tEnd; t += 0.1) {
+        if (hasLoc) {
+          const sp = lookupSpeedMs(locRows, t, 5.0);
+          if (sp == null || sp * 3.6 < 15) continue;
+        }
+        while (iw + 1 < nw && Math.abs(gyroRows[iw + 1].t - t) <= Math.abs(gyroRows[iw].t - t)) iw++;
+        while (ig + 1 < ng && Math.abs(gravityRows[ig + 1].t - t) <= Math.abs(gravityRows[ig].t - t)) ig++;
+        while (ia + 1 < na && Math.abs(accelRows[ia + 1].t - t) <= Math.abs(accelRows[ia].t - t)) ia++;
+
+        const g = gravityRows[ig];
+        const gn = mag3(g.x, g.y, g.z);
+        if (gn < 1e-6) continue;
+        const ux = g.x / gn, uy = g.y / gn, uz = g.z / gn;
+
+        const a = accelRows[ia];
+        const av = a.x * ux + a.y * uy + a.z * uz;
+        const ah = Math.sqrt(Math.max(0, (a.x - av * ux) ** 2 + (a.y - av * uy) ** 2 + (a.z - av * uz) ** 2));
+        if (ah < 1.2) continue;
+
+        const w = gyroRows[iw];
+        const wyaw = w.x * ux + w.y * uy + w.z * uz;
+        const wtilt = Math.sqrt(Math.max(0, (w.x - wyaw * ux) ** 2 + (w.y - wyaw * uy) ** 2 + (w.z - wyaw * uz) ** 2));
+        const yawDps = Math.abs((wyaw * 180) / Math.PI);
+        const tiltDps = (wtilt * 180) / Math.PI;
+        if (yawDps >= 6) cRat.push(tiltDps / ah);
+        else if (yawDps <= 2) sRat.push(tiltDps / ah);
+      }
+      cornerN = cRat.length;
+      straightN = sRat.length;
+      if (cRat.length >= 10) cornerRoll = Number(medianOf(cRat).toFixed(2));
+      if (sRat.length >= 10) straightPitch = Number(medianOf(sRat).toFixed(2));
+    }
+  }
+
+  // Quality grade & honest caveats
+  const qualityGrade = samp.frame_drop_pct > 25 || samp.mean_hz < 35
+    ? 'Fair (frame drops)'
+    : (samp.frame_drop_pct > 10 ? 'Good (minor drops)' : 'Clean');
+  const aliasingNote = samp.mean_hz < 55
+    ? `Effective IMU ${samp.mean_hz} Hz (Nyquist ~${(samp.mean_hz / 2).toFixed(0)} Hz): 4-cyl ICE idle (23–30 Hz) aliases into 15–22 Hz.`
+    : null;
+  const isSeatCushion = placement === 'front_seat_cushion' || placement === 'rear_seat_cushion';
+  const placementNote = isSeatCushion
+    ? 'Seat cushion absorbs 10–20 Hz tyre harshness (~30–60%); corner roll & 1–2 Hz ride remain comparable.'
+    : null;
+
+  // Plain-English trait tags
+  const traits = [];
+  if (cornerRoll != null) {
+    if (cornerRoll <= 1.55) traits.push('Flat cornering');
+    else if (cornerRoll >= 1.85) traits.push('Tall-body roll');
+    else traits.push('Balanced roll');
+  }
+  const primary = psd.urban || psd.all;
+  if (primary?.ratio_1_2_to_2_4 != null) {
+    if (primary.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
+    else if (primary.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
+  }
+  if (psd.stopped?.rms_10_20 != null) {
+    if (psd.stopped.rms_10_20 <= 0.036) traits.push('Quiet EV-like idle');
+    else if (psd.stopped.rms_10_20 >= 0.048) traits.push('Active ICE-like idle');
+  }
+  if (isSeatCushion) traits.push('Seat-cushioned');
+
+  return {
+    available: true,
+    target_fs_hz: targetFs,
+    mount_placement: placement,
+    quality: {
+      grade: qualityGrade,
+      mean_hz: samp.mean_hz,
+      median_hz: samp.median_hz,
+      frame_drop_pct: samp.frame_drop_pct,
+      quantization_step_ms2: quant.step_ms2,
+      exact_dup_pct: quant.exact_dup_pct
+    },
+    psd,
+    body_compliance: {
+      corner_roll_dps_per_ms2: cornerRoll,
+      corner_n: cornerN,
+      straight_pitch_dps_per_ms2: straightPitch,
+      straight_n: straightN
+    },
+    traits,
+    aliasing_note: aliasingNote,
+    placement_note: placementNote
+  };
+}
+
+/**
+ * Generate a clear, validating plain-English verdict card for the post-ride Review screen.
+ */
+export function buildJourneyVerdict(journey, timeline, events, fingerprint, driverStyle, buildupSeries) {
+  const calmPct = journey?.summary?.calm_pct ?? 0;
+  const peakBuild = buildupSeries && buildupSeries.length ? Math.round(Math.max(...buildupSeries)) : 0;
+  const bumps = (events || []).filter((e) => e.type === 'bump').length;
+  const surges = (events || []).filter((e) => e.type === 'surge').length;
+
+  let tone = 'calm';
+  let badge = 'Smooth Ride';
+  let headline = `Smooth sailing — ${calmPct}% calm`;
+  if (calmPct >= 75 && peakBuild < 35) {
+    tone = 'calm';
+    badge = 'Smooth Ride';
+    headline = `Smooth sailing — ${calmPct}% calm`;
+  } else if (calmPct >= 55 && peakBuild < 60) {
+    tone = 'calm';
+    badge = 'Steady Trip';
+    headline = `Steady trip — ${calmPct}% calm overall`;
+  } else if (calmPct >= 35) {
+    tone = 'watch';
+    badge = 'Mixed Comfort';
+    headline = `Mixed comfort — ${calmPct}% calm`;
+  } else {
+    tone = 'rough';
+    badge = 'Motion-Heavy';
+    headline = `Motion-heavy drive — ${calmPct}% calm`;
+  }
+
+  const bullets = [];
+  if (peakBuild < 25) {
+    bullets.push(`Motion buildup stayed low (peak ${peakBuild}%) — well below the queasy zone.`);
+  } else if (peakBuild < 60) {
+    bullets.push(`Moderate motion buildup (peak ${peakBuild}%) — noticeable sway/braking stretches.`);
+  } else {
+    bullets.push(`High motion buildup (peak ${peakBuild}%) — sustained sway or repeated surges.`);
+  }
+
+  if (driverStyle?.available) {
+    bullets.push(`Driving inputs rated ${driverStyle.label} (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³; ${bumps} bump${bumps === 1 ? '' : 's'}, ${surges} surge${surges === 1 ? '' : 's'}).`);
+  } else {
+    bullets.push(`Detected ${bumps} notable bump${bumps === 1 ? '' : 's'} and ${surges} horizontal surge${surges === 1 ? '' : 's'}.`);
+  }
+
+  if (fingerprint?.available && fingerprint.traits?.length) {
+    const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
+      ? ` · roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
+      : '';
+    bullets.push(`Car feel: ${fingerprint.traits.slice(0, 3).join(' · ')}${rollStr}.`);
+  }
+
+  return { tone, badge, headline, bullets };
 }

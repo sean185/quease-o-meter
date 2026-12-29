@@ -16,6 +16,8 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - Do not claim true ISO 2631-1 seat/floor compliance from phone IMU data; label phone-derived `Wf`/`Wd`/`Wk` metrics as proxies.
    - Separate vertical vs. horizontal via `Gravity.csv` when possible; require fixed-mount confirmation (or validated heading alignment) before interpreting longitudinal/lateral axes or body roll/pitch.
    - Never treat missing microphone readings (gaps) as silence.
+   - Always resample irregular-`dt` IMU streams onto a uniform time grid before FFT (dropped browser frames stretch raw-index frequencies by `median_hz / mean_hz`).
+   - Never use `Gravity.csv` tilt angle as static car body roll (sensor fusion leans ~45°/g toward apparent gravity); use gravity-projected gyro tilt-rate compliance (`|ω_tilt| / |a_h|`) instead.
 3. **Separate verified evidence from exploratory research.** Label claims accurately (`verified`, `working`, `research`, `unconfirmed`). Do not silently invent outside specs or vendor quotes.
 
 ## Source-of-Truth Hierarchy
