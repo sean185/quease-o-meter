@@ -236,3 +236,43 @@ export function recomputeBuildup(timeline, cfg = DEFAULT_METER_CONFIG) {
     return Number(load.toFixed(1));
   });
 }
+
+/**
+ * Fast on-demand in-memory replay of raw accel + gravity chunks with any MeterConfig
+ * (e.g. applying a newly calibrated noise_deadband_ms2 retrospectively without mutating stored data).
+ */
+export function replayTimelineFromRaw(accelRows, gravityRows, origTimeline, cfg = DEFAULT_METER_CONFIG) {
+  if (!accelRows || accelRows.length < 10) return null;
+  const n = accelRows.length;
+  const span = Math.max(accelRows[n - 1].t - accelRows[0].t, 0.001);
+  const fs = Math.max(10, Math.min(250, (n - 1) / span));
+  const meter = new LiveMeter(cfg, fs);
+  const ng = gravityRows ? gravityRows.length : 0;
+  const ot = origTimeline || [];
+  let gi = 0;
+  let oi = 0;
+  let nextEmit = accelRows[0].t + 1.0;
+  const out = [];
+
+  for (let i = 0; i < n; i++) {
+    const a = accelRows[i];
+    let gx = null, gy = null, gz = null;
+    if (ng > 0) {
+      while (gi + 1 < ng && Math.abs(gravityRows[gi + 1].t - a.t) <= Math.abs(gravityRows[gi].t - a.t)) gi++;
+      gx = gravityRows[gi].x;
+      gy = gravityRows[gi].y;
+      gz = gravityRows[gi].z;
+    }
+    meter.pushSample(a.t, a.x, a.y, a.z, gx, gy, gz);
+    if (a.t >= nextEmit) {
+      nextEmit += 1.0;
+      const snap = meter.snapshot(a.t, 1.0);
+      while (oi + 1 < ot.length && Math.abs(ot[oi + 1].t - a.t) <= Math.abs(ot[oi].t - a.t)) oi++;
+      const ref = (ot.length > 0 && Math.abs(ot[oi].t - a.t) <= 1.5) ? ot[oi] : null;
+      snap.speed_kmh = ref ? (ref.speed_kmh ?? null) : null;
+      snap.dbfs = ref ? (ref.dbfs ?? null) : null;
+      out.push(snap);
+    }
+  }
+  return out;
+}

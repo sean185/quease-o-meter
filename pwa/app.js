@@ -1,5 +1,5 @@
 import { annotateEventsWithInfra, compareJourneys, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=35';
-import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup } from './dsp.js';
+import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=36';
 import {
   clearAllData,
   deleteJourney,
@@ -1567,7 +1567,16 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     ctx.strokeStyle = cssVar('--bg');
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Auto-scroll zoomed viewport gently during active playback
+    if (pbState.playing && zFactor > 1) {
+      const targetScroll = Math.max(0, px - vp.clientWidth * 0.5);
+      if (Math.abs(vp.scrollLeft - targetScroll) > vp.clientWidth * 0.35) {
+        vp.scrollLeft = targetScroll;
+      }
+    }
   }
+  c.style.touchAction = zFactor > 1 ? 'pan-x' : 'none';
 }
 
 function renderReviewTimeline(timeline, annotations, events, durationS, playheadT = null, handlingWindows = []) {
@@ -1778,9 +1787,27 @@ async function openReview(journeyId) {
     getRawStreamRows(journeyId, 'loc'),
     loadSgInfra()
   ]);
+  // Apply active calibrated deadband / DSP config on demand in memory (non-destructive)
+  const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
+  const curDb = meterConfig.noise_deadband_ms2 ?? 0;
+  let activeTimeline = timeline;
+  if (Math.abs(curDb - recDb) > 1e-4 && accel.length >= 10) {
+    const recomputed = replayTimelineFromRaw(accel, gravity, timeline, meterConfig);
+    if (recomputed && recomputed.length > 0) {
+      activeTimeline = recomputed;
+      const sc = activeTimeline.map((p) => p.nausea_proxy);
+      const calmN = activeTimeline.filter((p) => p.band === 'calm').length;
+      const calmPct = Math.round((calmN / activeTimeline.length) * 100);
+      const p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
+      $('revCalm').textContent = `${calmPct}%`;
+      $('revP50').textContent = `${p50}`;
+      $('revSub').textContent = `${new Date(journey.started_at_iso).toLocaleString()} · deadband ${curDb.toFixed(2)} m/s²`;
+    }
+  }
+
   const handlingWindows = detectHandlingWindows(gravity, gyro);
   const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
-  const rawEvents = detectEvents(accel, gravity, timeline);
+  const rawEvents = detectEvents(accel, gravity, activeTimeline);
   const allEvents = annotateEventsWithInfra(rawEvents, loc, infra, 35);
   const events = pbState.showTrimmed && handlingWindows.length
     ? allEvents.filter((e) => !isHandled(e.t))
@@ -1808,10 +1835,10 @@ async function openReview(journeyId) {
   pbState.camLon = null;
   pbState.camZ = null;
   pbState.follow = true;
-  pbState.buildup = recomputeBuildup(timeline, meterConfig);
+  pbState.buildup = recomputeBuildup(activeTimeline, meterConfig);
   $('pbFollowBtn').classList.add('active-pill');
   $('revMapProvider').value = defaultMapProvider;
-  lastReviewData = { journey, loc, timeline, events, allEvents, infra, handlingWindows };
+  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows };
   renderPlaybackFrame();
   renderReviewEvents(events);
   renderReviewVib(vib);
@@ -2893,34 +2920,44 @@ $('pbSpeedSel').addEventListener('change', () => { pbState.speed = Number($('pbS
 $('pbPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
 $('pbNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
 
-// Integrated pointer tap & drag scrubbing directly on the multi-metric timeline canvas
-(() => {
-  const c = $('revTimelineCanvas');
+// Smart timeline interaction: drag-scrub at 1x; native smooth scroll + tap-to-seek when zoomed (>1x)
+function attachSmartTimelineScrub(c, isFs = false) {
   if (!c) return;
-  let dragging = false;
-  const scrubToClientX = (clientX) => {
+  let downX = 0, downY = 0, moved = false, dragging1x = false;
+  const seekAtClientX = (clientX) => {
     if (!lastReviewData || !lastReviewData.timeline.length) return;
     const rect = c.getBoundingClientRect();
-    const padL = 30;
-    const padR = 34;
-    const pw = Math.max(1, rect.width - padL - padR);
-    const frac = Math.max(0, Math.min(1, (clientX - rect.left - padL) / pw));
+    const pw = Math.max(1, rect.width - 64);
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left - 30) / pw));
     pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
     renderPlaybackFrame();
   };
+  const isZoomed = () => (isFs ? Math.max(2, pbState.tlZoom || 1) : (pbState.tlZoom || 1)) > 1;
+
   c.addEventListener('pointerdown', (ev) => {
-    dragging = true;
-    if (c.setPointerCapture) { try { c.setPointerCapture(ev.pointerId); } catch {} }
-    scrubToClientX(ev.clientX);
+    downX = ev.clientX;
+    downY = ev.clientY;
+    moved = false;
+    if (!isZoomed()) {
+      dragging1x = true;
+      if (c.setPointerCapture) { try { c.setPointerCapture(ev.pointerId); } catch {} }
+      seekAtClientX(ev.clientX);
+    } else {
+      dragging1x = false;
+    }
   });
   c.addEventListener('pointermove', (ev) => {
-    if (!dragging) return;
-    scrubToClientX(ev.clientX);
+    if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 8) moved = true;
+    if (dragging1x) seekAtClientX(ev.clientX);
   });
-  const endDrag = () => { dragging = false; };
-  c.addEventListener('pointerup', endDrag);
-  c.addEventListener('pointercancel', endDrag);
-})();
+  c.addEventListener('pointerup', (ev) => {
+    if (!dragging1x && !moved) seekAtClientX(ev.clientX);
+    dragging1x = false;
+  });
+  c.addEventListener('pointercancel', () => { dragging1x = false; });
+}
+
+attachSmartTimelineScrub($('revTimelineCanvas'), false);
 
 $('tlOverlaySel').addEventListener('change', () => {
   pbState.tlOverlay = $('tlOverlaySel').value;
@@ -2970,27 +3007,7 @@ $('fsFwd10').addEventListener('click', () => {
 $('fsPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
 $('fsNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
 
-(() => {
-  const c = $('fsTimelineCanvas');
-  if (!c) return;
-  let dragging = false;
-  const scrub = (clientX) => {
-    if (!lastReviewData || !lastReviewData.timeline.length) return;
-    const rect = c.getBoundingClientRect();
-    const pw = Math.max(1, rect.width - 64);
-    const frac = Math.max(0, Math.min(1, (clientX - rect.left - 30) / pw));
-    pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
-    renderPlaybackFrame();
-  };
-  c.addEventListener('pointerdown', (ev) => {
-    dragging = true;
-    if (c.setPointerCapture) { try { c.setPointerCapture(ev.pointerId); } catch {} }
-    scrub(ev.clientX);
-  });
-  c.addEventListener('pointermove', (ev) => { if (dragging) scrub(ev.clientX); });
-  c.addEventListener('pointerup', () => { dragging = false; });
-  c.addEventListener('pointercancel', () => { dragging = false; });
-})();
+attachSmartTimelineScrub($('fsTimelineCanvas'), true);
 
 $('segFitBtn').addEventListener('click', () => {
   segMapState.selectedId = null;
