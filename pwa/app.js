@@ -150,23 +150,25 @@ function fitCameraForLocs(locRows, W = 640, H = 360) {
 
 function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', playheadFix = null) {
   const canvas = $('revMapCanvas');
+  const toolbar = $('revMapToolbar');
   const note = $('revMapNote');
   if (!canvas) return;
+
+  if (!locRows || locRows.length < 2) {
+    canvas.classList.add('hidden');
+    if (toolbar) toolbar.classList.add('hidden');
+    note.textContent = 'GPS was off or had fewer than 2 fixes — no route coordinates stored.';
+    return;
+  }
+
+  canvas.classList.remove('hidden');
+  if (toolbar) toolbar.classList.remove('hidden');
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
   ctx.fillRect(0, 0, W, H);
-
-  if (!locRows || locRows.length < 2) {
-    ctx.fillStyle = '#8ea0b5';
-    ctx.font = '20px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('No GPS path recorded for this journey', W / 2, H / 2);
-    note.textContent = 'GPS was OFF or had fewer than 2 fixes — zero coordinates stored.';
-    return;
-  }
 
   const fit = fitCameraForLocs(locRows, W, H);
   const { latMin, latMax, lonMin, lonMax } = fit;
@@ -314,31 +316,71 @@ let stopArmTimer = null;
 
 let currentView = 'setup';
 let suppressHistory = false;
-let drawerOpen = false;
+let themePref = 'system';
 let currentTheme = 'dark';
+let dateFmtPref = 'ymd_24';
+let durFmtPref = 'short';
+let reviewJourneyOrder = [];
+const colorSchemeMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
 
-function applyTheme(theme) {
-  currentTheme = theme === 'light' ? 'light' : 'dark';
+function pad2(n) { return String(Math.floor(Math.max(0, n))).padStart(2, '0'); }
+
+function formatDateTime(iso) {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return String(iso || '--');
+  if (dateFmtPref === 'locale') return d.toLocaleString();
+  const Y = d.getFullYear();
+  const M = pad2(d.getMonth() + 1);
+  const D = pad2(d.getDate());
+  const h = pad2(d.getHours());
+  const m = pad2(d.getMinutes());
+  const s = pad2(d.getSeconds());
+  if (dateFmtPref === 'ymd_short') return `${Y}/${M}/${D} ${h}:${m}`;
+  if (dateFmtPref === 'dmy_24') return `${D}/${M}/${Y} ${h}:${m}:${s}`;
+  if (dateFmtPref === 'dmy_12') {
+    const mon = d.toLocaleString(undefined, { month: 'short' });
+    const hr12 = d.getHours() % 12 || 12;
+    const ampm = d.getHours() >= 12 ? 'PM' : 'AM';
+    return `${D} ${mon} ${Y}, ${hr12}:${m} ${ampm}`;
+  }
+  return `${Y}/${M}/${D} ${h}:${m}:${s}`;
+}
+
+function formatDuration(sec) {
+  const total = Math.max(0, Math.round(Number(sec) || 0));
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  if (durFmtPref === 'mmss') return `${pad2(mins)}:${pad2(rem)}`;
+  if (durFmtPref === 'long') {
+    if (mins === 0) return `${rem} sec`;
+    return `${mins} min ${pad2(rem)} sec`;
+  }
+  // default 'short': 19m 05s (no hours, ok to exceed 60m)
+  if (mins === 0) return `${rem}s`;
+  return `${mins}m ${pad2(rem)}s`;
+}
+
+function resolveTheme(pref) {
+  if (pref === 'light') return 'light';
+  if (pref === 'dark') return 'dark';
+  return (colorSchemeMq && colorSchemeMq.matches) ? 'light' : 'dark';
+}
+
+function applyTheme(pref) {
+  themePref = (pref === 'light' || pref === 'dark' || pref === 'system') ? pref : 'system';
+  currentTheme = resolveTheme(themePref);
   document.documentElement.setAttribute('data-theme', currentTheme);
-  const lbl = $('drawerThemeLabel');
-  if (lbl) lbl.textContent = currentTheme === 'light' ? 'Theme: Light' : 'Theme: Dark';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', currentTheme === 'light' ? '#f4f7fa' : '#0b1117');
 }
 
-function setDrawerOpen(open, { push = true } = {}) {
-  drawerOpen = !!open;
-  $('navDrawer').classList.toggle('open', drawerOpen);
-  $('drawerScrim').classList.toggle('open', drawerOpen);
-  $('navDrawer').setAttribute('aria-hidden', String(!drawerOpen));
-  $('drawerScrim').setAttribute('aria-hidden', String(!drawerOpen));
-  $('menuBtn').setAttribute('aria-expanded', String(drawerOpen));
-  if (drawerOpen && push && window.history?.pushState) {
-    window.history.pushState({ view: currentView, journeyId: activeReviewId, drawer: true }, '', `#${currentView}-menu`);
-  }
+if (colorSchemeMq && colorSchemeMq.addEventListener) {
+  colorSchemeMq.addEventListener('change', () => {
+    if (themePref === 'system') applyTheme('system');
+  });
 }
 
-const SUB_PAGES = new Set(['review', 'compare', 'settings', 'calibrate']);
+const SUB_PAGES = new Set(['review', 'compare', 'garage', 'calibrate']);
 const SUB_TITLES = {
   setup: 'Local-first live journey meter',
   calibrate: 'Stationary sensor calibration',
@@ -356,15 +398,15 @@ function syncBottomNav(name) {
   const nav = $('bottomNav');
   if (!nav) return;
   nav.classList.toggle('hidden', name === 'hud');
-  const activeKey = (name === 'review' || name === 'compare') ? 'journeys' : (name === 'calibrate' ? 'setup' : name);
+  const activeKey = (name === 'review' || name === 'compare')
+    ? 'journeys'
+    : (name === 'calibrate' ? 'setup' : (name === 'garage' ? (currentView === 'setup' ? 'setup' : 'settings') : name));
   nav.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.nav === activeKey));
   document.querySelectorAll('#navRail .rail-btn').forEach((b) => b.classList.toggle('active', b.dataset.rail === activeKey || b.dataset.rail === name));
-  document.querySelectorAll('#navDrawer .drawer-btn[data-drawer]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.drawer === name);
-  });
   const isSub = SUB_PAGES.has(name);
-  $('menuBtn').classList.toggle('hidden', isSub);
-  $('topBackBtn').classList.toggle('hidden', !isSub);
+  const brandIcon = $('topbarBrandIcon');
+  if (brandIcon) brandIcon.classList.toggle('hidden', isSub);
+  $('topBackBtn')?.classList.toggle('hidden', !isSub);
   const sub = $('topbarSub');
   if (sub) sub.textContent = SUB_TITLES[name] || 'Local-first live journey meter';
 }
@@ -404,11 +446,6 @@ function showView(name, { push = true, journeyId = null } = {}) {
 window.addEventListener('popstate', async (ev) => {
   if (pbState.fsOpen) {
     closeFsTimeline();
-    return;
-  }
-  // Always close the slide-over menu drawer first on Back press
-  if (drawerOpen) {
-    setDrawerOpen(false, { push: false });
     return;
   }
   const target = ev.state?.view || 'setup';
@@ -529,48 +566,58 @@ async function releaseWakeLock() {
   setWakeBadge('off');
 }
 
-// Preflight capability pills
+// Inline preflight readiness inside each sensor card
 function updatePreflight() {
   const hasGeneric = 'LinearAccelerationSensor' in window;
   const hasDeviceMotion = 'DeviceMotionEvent' in window;
   const imuEl = $('pfImu');
-  if (hasGeneric) {
-    imuEl.textContent = 'IMU: Generic Sensor';
-    imuEl.className = 'pill pill-ok';
-  } else if (hasDeviceMotion) {
-    imuEl.textContent = 'IMU: DeviceMotion';
-    imuEl.className = 'pill pill-ok';
-  } else {
-    imuEl.textContent = 'IMU: none (use sim)';
-    imuEl.className = 'pill pill-warn';
+  if (imuEl) {
+    if (hasGeneric) {
+      imuEl.textContent = 'Generic Sensor';
+      imuEl.className = 'sensor-status status-ok';
+    } else if (hasDeviceMotion) {
+      imuEl.textContent = 'DeviceMotion';
+      imuEl.className = 'sensor-status status-ok';
+    } else {
+      imuEl.textContent = 'Simulator only';
+      imuEl.className = 'sensor-status status-warn';
+    }
   }
 
   const gpsEl = $('pfGps');
   const gpsOn = $('chkGps').checked;
-  gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'GPS: ready' : 'GPS: unsupported') : 'GPS: off';
-  gpsEl.className = gpsOn ? (('geolocation' in navigator) ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+  if (gpsEl) {
+    gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'Ready' : 'Unsupported') : 'Off';
+    gpsEl.className = gpsOn ? (('geolocation' in navigator) ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
+  }
 
   const micEl = $('pfMic');
   const micOn = $('chkMic').checked;
   const hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  micEl.textContent = micOn ? (hasMic ? 'Mic: ready' : 'Mic: unsupported') : 'Mic: off';
-  micEl.className = micOn ? (hasMic ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+  if (micEl) {
+    micEl.textContent = micOn ? (hasMic ? 'Ready' : 'Unsupported') : 'Off';
+    micEl.className = micOn ? (hasMic ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
+  }
 
   const wkEl = $('pfWake');
   const wkOn = $('chkWake').checked;
   const hasWk = 'wakeLock' in navigator;
-  wkEl.textContent = wkOn ? (hasWk ? 'Wake Lock: ready' : 'Wake Lock: unsupported') : 'Wake Lock: off';
-  wkEl.className = wkOn ? (hasWk ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+  if (wkEl) {
+    wkEl.textContent = wkOn ? (hasWk ? 'Ready' : 'Unsupported') : 'Off';
+    wkEl.className = wkOn ? (hasWk ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
+  }
 }
 
 async function refreshStorageInfo() {
+  const el = $('storageInfo');
+  if (!el) return;
   const est = await getStorageEstimate();
   if (!est.supported) {
-    $('storageInfo').textContent = 'Storage: estimate N/A';
+    el.textContent = 'Storage: estimate N/A';
     return;
   }
   const flag = est.persisted ? 'persisted' : 'temp';
-  $('storageInfo').textContent = `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} (${flag})`;
+  el.textContent = `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} (${flag})`;
 }
 
 function resetDeleteArm() {
@@ -612,18 +659,25 @@ async function renderSavedList() {
   }
   box.innerHTML = '';
   for (const j of list) {
-    const dt = new Date(j.started_at_iso).toLocaleString();
+    const dt = formatDateTime(j.started_at_iso);
+    const dur = formatDuration(j.duration_s);
     const rate = j.passenger_rating ? ` · ${j.passenger_rating}` : '';
-    const calmPct = j.summary?.calm_pct ?? 0;
-    const roughPct = Math.max(0, 100 - calmPct);
-    const roughColor = roughPct === 0 ? 'var(--calm)' : (roughPct <= 25 ? 'var(--watch)' : 'var(--rough)');
-    const roughLabel = roughPct === 0 ? 'Smooth' : (roughPct <= 25 ? `Moderate · ${roughPct}%` : `Rough · ${roughPct}%`);
+    const calmPct = Math.round(j.summary?.calm_pct ?? 0);
+    const calmPillCls = calmPct >= 75 ? 'pill-ok' : (calmPct >= 45 ? 'pill-watch' : 'pill-rough');
+    const calmLabel = `${calmPct}% calm`;
     const inner = `
-      <div class="row-tight" style="flex-wrap:wrap;">
-        <strong>${j.mode.toUpperCase()} · ${formatMmss(j.duration_s)}</strong>
-        <span style="color:${roughColor}; font-weight:700; font-size:12px;">${roughLabel}</span>
-      </div>
-      <div class="saved-meta">${dt} · P50 Q ${j.summary?.p50_score ?? 0}${rate}</div>`;
+      <div class="saved-item-content">
+        <div class="journey-top-row">
+          <span class="journey-ts mono">${dt}</span>
+          <span class="pill ${calmPillCls}">${calmLabel}</span>
+        </div>
+        <div class="journey-meta-row">
+          <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
+          <span class="mono">${dur}</span>
+          <span>·</span>
+          <span>P50 Q <strong class="mono">${j.summary?.p50_score ?? 0}</strong>${rate}</span>
+        </div>
+      </div>`;
 
     if (selectMode) {
       const lbl = document.createElement('label');
@@ -674,7 +728,7 @@ async function renderSavedList() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'saved-item swipe-fg';
-      btn.innerHTML = inner;
+      btn.innerHTML = `${inner}<svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>`;
 
       let startX = 0;
       let deltaX = 0;
@@ -1821,13 +1875,42 @@ function renderReviewVib(vib) {
   }).join('');
 }
 
-async function openReview(journeyId) {
+function syncReviewPager() {
+  const pager = $('revPager');
+  if (!pager) return;
+  const idx = reviewJourneyOrder.indexOf(activeReviewId);
+  if (reviewJourneyOrder.length < 2 || idx === -1) {
+    pager.classList.add('hidden');
+    return;
+  }
+  pager.classList.remove('hidden');
+  const prevBtn = $('btnRevPrev');
+  const nextBtn = $('btnRevNext');
+  const posEl = $('revPagerPos');
+  if (prevBtn) prevBtn.disabled = idx <= 0;
+  if (nextBtn) nextBtn.disabled = idx >= reviewJourneyOrder.length - 1;
+  if (posEl) posEl.innerHTML = `<span class="mono">${idx + 1} / ${reviewJourneyOrder.length}</span> · Swipe`;
+}
+
+async function stepReviewJourney(delta) {
+  if (!activeReviewId || reviewJourneyOrder.length < 2) return;
+  const idx = reviewJourneyOrder.indexOf(activeReviewId);
+  const targetIdx = idx + delta;
+  if (idx === -1 || targetIdx < 0 || targetIdx >= reviewJourneyOrder.length) return;
+  stopPlayback();
+  await openReview(reviewJourneyOrder[targetIdx], { push: false });
+}
+
+async function openReview(journeyId, { push = true } = {}) {
   const { journey, timeline } = await getJourney(journeyId);
   if (!journey) return;
+  const allList = await listJourneys();
+  reviewJourneyOrder = allList.map((j) => j.journey_id);
   activeReviewId = journeyId;
-  $('revSub').textContent = `${new Date(journey.started_at_iso).toLocaleString()} · ${journey.source}`;
+  syncReviewPager();
+  $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · ${journey.source}`;
   $('revModePill').textContent = journey.mode.toUpperCase();
-  $('revDur').textContent = formatMmss(journey.duration_s);
+  $('revDur').textContent = formatDuration(journey.duration_s);
   $('revCalm').textContent = `${journey.summary?.calm_pct ?? 0}%`;
   $('revP50').textContent = `${journey.summary?.p50_score ?? 0}`;
 
@@ -1847,7 +1930,7 @@ async function openReview(journeyId) {
 
   // Show screen immediately, then fill on-device analysis cards
   renderReviewTimeline(timeline, journey.annotations, [], journey.duration_s);
-  showView('review', { journeyId });
+  showView('review', { push, journeyId });
 
   const [accel, gravity, gyro, loc, infra] = await Promise.all([
     getRawStreamRows(journeyId, 'accel'),
@@ -1870,7 +1953,7 @@ async function openReview(journeyId) {
       const p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
       $('revCalm').textContent = `${calmPct}%`;
       $('revP50').textContent = `${p50}`;
-      $('revSub').textContent = `${new Date(journey.started_at_iso).toLocaleString()} · deadband ${curDb.toFixed(2)} m/s²`;
+      $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
     }
   }
 
@@ -1987,17 +2070,28 @@ function renderReviewFingerprint(fp) {
 // Stationary Noise-Floor Calibration Panel
 function updateHomeCalibBadge() {
   const el = $('calBadgeHome');
-  if (!el) return;
+  const setLbl = $('settingsCalibLabel');
+  let txt = 'Noise floor: uncalibrated';
+  let col = 'var(--muted)';
   if (meterConfig.noise_deadband_ms2 > 0) {
-    el.textContent = `Deadband: ${meterConfig.noise_deadband_ms2.toFixed(2)} m/s²`;
-    el.style.color = 'var(--calm)';
+    txt = `Deadband: ${meterConfig.noise_deadband_ms2.toFixed(2)} m/s²`;
+    col = 'var(--calm)';
   } else if (savedCalibration) {
-    el.textContent = `Floor: ${savedCalibration.ah_p90} m/s² (off)`;
-    el.style.color = 'var(--muted)';
-  } else {
-    el.textContent = 'Noise floor: uncalibrated';
-    el.style.color = 'var(--muted)';
+    txt = `Floor: ${savedCalibration.ah_p90} m/s² (off)`;
   }
+  if (el) { el.textContent = txt; el.style.color = col; }
+  if (setLbl) { setLbl.textContent = txt; setLbl.style.color = col; }
+}
+
+function updateGarageSummaries() {
+  if (!garageState) return;
+  const veh = garageState.vehicle_name || 'BYD M6';
+  const ep = (garageState.epochs || []).find((e) => e.epoch_id === garageState.active_epoch_id);
+  const epLbl = ep ? ep.label : 'Baseline Setup';
+  const kpa = garageState.tyre_pressure_kpa ? ` · ${garageState.tyre_pressure_kpa} kPa` : '';
+  const summary = `${veh} · ${epLbl}${kpa}`;
+  if ($('setupGarageLabel')) $('setupGarageLabel').textContent = summary;
+  if ($('settingsGarageLabel')) $('settingsGarageLabel').textContent = summary;
 }
 
 function renderCalibrationResult(res) {
@@ -2208,7 +2302,7 @@ async function openCompareView() {
   if (list.length < 2) return;
   const selA = $('cmpSelA');
   const selB = $('cmpSelB');
-  const optHtml = list.map((j) => `<option value="${j.journey_id}">${new Date(j.started_at_iso).toLocaleString()} · ${j.mode.toUpperCase()} (${formatMmss(j.duration_s)})</option>`).join('');
+  const optHtml = list.map((j) => `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)} · ${j.mode.toUpperCase()} (${formatDuration(j.duration_s)})</option>`).join('');
   selA.innerHTML = optHtml;
   selB.innerHTML = optHtml;
   selA.value = list[1].journey_id;
@@ -2353,12 +2447,25 @@ async function renderSegmentsView() {
     if (loc && loc.length >= 2) withLoc.push({ journey_id: j.journey_id, loc });
   }
   segMapState.withLoc = withLoc;
+  const emptyEl = $('segEmptyState');
+  const emptyTxt = $('segEmptyText');
+  const mapEl = $('segMapCanvas');
+  const noteEl = $('segMapNote');
+  const tbEl = $('segToolbar');
   if (withLoc.length < 2) {
     segMapState.segs = [];
-    drawSegmentsMap();
-    box.innerHTML = `<p class="sub">Found ${withLoc.length} journey(s) with GPS. Record at least 2 journeys with GPS enabled to discover recurring corridors.</p>`;
+    if (emptyEl) emptyEl.classList.remove('hidden');
+    if (emptyTxt) emptyTxt.textContent = `Found ${withLoc.length} journey(s) with GPS. Record at least 2 journeys with GPS enabled to auto-discover recurring corridors.`;
+    if (mapEl) mapEl.classList.add('hidden');
+    if (noteEl) noteEl.classList.add('hidden');
+    if (tbEl) tbEl.classList.add('hidden');
+    box.innerHTML = '';
     return;
   }
+  if (emptyEl) emptyEl.classList.add('hidden');
+  if (mapEl) mapEl.classList.remove('hidden');
+  if (noteEl) noteEl.classList.remove('hidden');
+  if (tbEl) tbEl.classList.remove('hidden');
   const segs = discoverSegments(withLoc);
   segMapState.segs = segs;
   segMapState.camLat = null; segMapState.camLon = null; segMapState.camZ = null;
@@ -2661,7 +2768,7 @@ async function renderLabView(selectedId = null) {
     return;
   }
   const keepId = selectedId || sel.value || list[0].journey_id;
-  sel.innerHTML = list.map((j) => `<option value="${j.journey_id}">${new Date(j.started_at_iso).toLocaleDateString()} · ${j.mode.toUpperCase()} (${formatMmss(j.duration_s)})</option>`).join('');
+  sel.innerHTML = list.map((j) => `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)} · ${j.mode.toUpperCase()} (${formatDuration(j.duration_s)})</option>`).join('');
   sel.value = list.some((j) => j.journey_id === keepId) ? keepId : list[0].journey_id;
 
   const id = sel.value;
@@ -2677,6 +2784,7 @@ async function renderLabView(selectedId = null) {
 
 async function openGarageView(push = true) {
   garageState = await getGarageState();
+  updateGarageSummaries();
   $('garVehicle').value = garageState.vehicle_name || '';
   if ($('garPowertrain')) $('garPowertrain').value = garageState.powertrain || 'EV';
   if ($('garPlacement')) $('garPlacement').value = garageState.mount_placement || 'console_rigid';
@@ -2702,13 +2810,14 @@ function renderGarageEpochs() {
     btn.innerHTML = `
       <div class="row-between">
         <strong>${ep.label}</strong>
-        <span class="mono muted" style="font-size:11px">${ep.epoch_id === activeId ? 'ACTIVE' : 'Select'}</span>
+        <span class="${ep.epoch_id === activeId ? 'pill pill-ok' : 'sub'}" style="margin:0;">${ep.epoch_id === activeId ? 'Active' : 'Select'}</span>
       </div>
-      <div class="saved-meta">Started ${new Date(ep.started_at_iso).toLocaleDateString()}</div>`;
+      <div class="saved-meta">Started <span class="mono">${formatDateTime(ep.started_at_iso)}</span></div>`;
     btn.addEventListener('click', async () => {
       garageState.active_epoch_id = ep.epoch_id;
       await saveGarageState(garageState);
       renderGarageEpochs();
+      updateGarageSummaries();
     });
     box.appendChild(btn);
   }
@@ -2739,7 +2848,11 @@ async function openSettingsView(push = true) {
   syncSensitivitySliderLabels();
 
   $('setMapProvider').value = defaultMapProvider;
-  $('setThemeSel').value = currentTheme;
+  $('setThemeSel').value = themePref;
+  if ($('setDateFmt')) $('setDateFmt').value = dateFmtPref;
+  if ($('setDurFmt')) $('setDurFmt').value = durFmtPref;
+  updateGarageSummaries();
+  updateHomeCalibBadge();
   $('setDriverStyle').checked = driverStyleEnabled;
   $('setFastEma').value = meterConfig.fast_ema_s;
   $('setSlowEma').value = meterConfig.slow_ema_s;
@@ -2923,7 +3036,15 @@ $('btnExportZip').addEventListener('click', () => exportActiveReviewZip({
   includeAnnotations: $('expChkAnn') ? $('expChkAnn').checked : true
 }));
 $('btnExportSummary')?.addEventListener('click', () => exportActiveReviewSummary());
-$('btnBackHome').addEventListener('click', () => { showView('journeys'); renderSavedList(); });
+$('btnBackHome')?.addEventListener('click', () => { showView('journeys'); renderSavedList(); });
+$('btnSetupGarage')?.addEventListener('click', () => openGarageView(true));
+$('btnSettingsGarage')?.addEventListener('click', () => openGarageView(true));
+$('btnSegRecordGps')?.addEventListener('click', () => {
+  if ($('chkGps')) $('chkGps').checked = true;
+  updatePreflight();
+  showView('setup');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 $('topBackBtn').addEventListener('click', () => {
   if (window.history.length > 1) window.history.back();
   else { showView('setup'); renderSavedList(); refreshStorageInfo(); }
@@ -2938,6 +3059,8 @@ document.querySelectorAll('#bottomNav .nav-btn').forEach((btn) => {
     } else if (target === 'lab') {
       showView('lab');
       await renderLabView();
+    } else if (target === 'settings') {
+      await openSettingsView(true);
     } else if (target === 'garage') {
       await openGarageView(true);
     } else if (target === 'calibrate') {
@@ -2955,60 +3078,6 @@ document.querySelectorAll('#bottomNav .nav-btn').forEach((btn) => {
 
 $('btnRefreshSegs').addEventListener('click', renderSegmentsView);
 
-$('menuBtn').addEventListener('click', () => setDrawerOpen(!drawerOpen));
-$('btnCloseDrawer').addEventListener('click', () => {
-  if (drawerOpen && window.history.state?.drawer) window.history.back();
-  else setDrawerOpen(false, { push: false });
-});
-$('drawerScrim').addEventListener('click', () => {
-  if (drawerOpen && window.history.state?.drawer) window.history.back();
-  else setDrawerOpen(false, { push: false });
-});
-$('btnDrawerTheme').addEventListener('click', async () => {
-  const next = currentTheme === 'light' ? 'dark' : 'light';
-  applyTheme(next);
-  await savePref('theme', next);
-});
-document.querySelectorAll('#navDrawer .drawer-btn[data-drawer]').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const target = btn.dataset.drawer;
-    setDrawerOpen(false, { push: false });
-    if (target === 'compare') {
-      await openCompareView();
-    } else if (target === 'calibrate') {
-      openCalibrateView(false);
-    } else if (target === 'journeys') {
-      showView('journeys', { push: false });
-      await renderSavedList();
-    } else if (target === 'segments') {
-      showView('segments');
-      await renderSegmentsView();
-    } else if (target === 'lab') {
-      showView('lab');
-      await renderLabView();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (target === 'disclosure') {
-      showView('lab');
-      await renderLabView();
-      const box = $('labDisclosureBox');
-      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } else if (target === 'garage') {
-      await openGarageView(true);
-    } else if (target === 'settings') {
-      await openSettingsView(true);
-    } else if (target === 'calibrate') {
-      openCalibrateView(false);
-    } else if (target === 'journeys') {
-      showView('journeys');
-      await renderSavedList();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      showView('setup');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
-});
-
 $('btnSaveGarage').addEventListener('click', async () => {
   if (!garageState) garageState = await getGarageState();
   garageState.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
@@ -3018,6 +3087,7 @@ $('btnSaveGarage').addEventListener('click', async () => {
   garageState.tyre_pressure_kpa = Number($('garPressure').value) || null;
   garageState.load_note = $('garLoad').value.trim();
   await saveGarageState(garageState);
+  updateGarageSummaries();
   if ($('selPlacement')) {
     $('selPlacement').value = garageState.mount_placement;
     if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {
@@ -3039,6 +3109,7 @@ $('btnAddEpoch').addEventListener('click', async () => {
   await saveGarageState(garageState);
   $('garNewEpoch').value = '';
   renderGarageEpochs();
+  updateGarageSummaries();
 });
 
 $('setSensitivity').addEventListener('change', () => {
@@ -3059,7 +3130,62 @@ $('setSensitivity').addEventListener('change', () => {
 
 $('setThemeSel').addEventListener('change', async () => {
   applyTheme($('setThemeSel').value);
-  await savePref('theme', currentTheme);
+  await savePref('theme', themePref);
+});
+
+$('setMapProvider')?.addEventListener('change', async () => {
+  defaultMapProvider = $('setMapProvider').value || 'onemap';
+  await savePref('mapProvider', defaultMapProvider);
+});
+
+$('setDateFmt')?.addEventListener('change', async () => {
+  dateFmtPref = $('setDateFmt').value || 'ymd_24';
+  await savePref('dateFmt', dateFmtPref);
+  await renderSavedList();
+});
+
+$('setDurFmt')?.addEventListener('change', async () => {
+  durFmtPref = $('setDurFmt').value || 'short';
+  await savePref('durFmt', durFmtPref);
+  await renderSavedList();
+});
+
+$('btnRevPrev')?.addEventListener('click', () => stepReviewJourney(-1));
+$('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
+
+// Swipe left/right on Review to switch between saved journeys (ignoring timeline/map/inputs)
+(() => {
+  const revEl = $('view-review');
+  if (!revEl) return;
+  let sx = 0;
+  let sy = 0;
+  let tracking = false;
+  revEl.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) { tracking = false; return; }
+    if (ev.target.closest('.tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
+      tracking = false;
+      return;
+    }
+    sx = ev.touches[0].clientX;
+    sy = ev.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+  revEl.addEventListener('touchend', (ev) => {
+    if (!tracking || !ev.changedTouches.length) return;
+    tracking = false;
+    const dx = ev.changedTouches[0].clientX - sx;
+    const dy = ev.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      stepReviewJourney(dx < 0 ? 1 : -1);
+    }
+  }, { passive: true });
+})();
+
+window.addEventListener('keydown', (ev) => {
+  if (currentView !== 'review' || pbState.fsOpen) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (ev.key === 'ArrowLeft') stepReviewJourney(-1);
+  else if (ev.key === 'ArrowRight') stepReviewJourney(1);
 });
 
 $('btnSetOpenCalib').addEventListener('click', () => openCalibrateView(true));
@@ -3138,6 +3264,7 @@ $('btnClearAll').addEventListener('click', async () => {
   if (!window.confirm('Delete ALL saved rides, Garage data, and settings on this device?')) return;
   await clearAllData();
   garageState = await getGarageState();
+  updateGarageSummaries();
   await refreshStorageInfo();
   await renderSavedList();
   showView('setup');
@@ -3667,8 +3794,10 @@ $('btnDeleteRide').addEventListener('click', async () => {
   updateHomeCalibBadge();
   const savedDs = await getPref('driverStyleEnabled', true);
   driverStyleEnabled = savedDs !== false;
-  const savedTheme = await getPref('theme', 'dark');
+  const savedTheme = await getPref('theme', 'system');
   applyTheme(savedTheme);
+  dateFmtPref = await getPref('dateFmt', 'ymd_24');
+  durFmtPref = await getPref('durFmt', 'short');
 
   // Distinguish active local dev/test PWA from production GitHub Pages PWA
   const isDevHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.local');
@@ -3682,6 +3811,7 @@ $('btnDeleteRide').addEventListener('click', async () => {
   }
 
   garageState = await getGarageState();
+  updateGarageSummaries();
   if ($('selPlacement') && garageState?.mount_placement) {
     $('selPlacement').value = garageState.mount_placement;
     if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {

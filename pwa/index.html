@@ -30,98 +30,43 @@
         <img src="./icon.jpg" alt="Quease-o-meter" class="brand-icon" />
       </div>
       <button type="button" class="rail-btn active" data-rail="setup">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
         <span>Record</span>
       </button>
       <button type="button" class="rail-btn" data-rail="journeys">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
         <span>Journeys</span>
       </button>
       <button type="button" class="rail-btn" data-rail="segments">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
-        <span>Segs</span>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+        <span>Segments</span>
       </button>
       <button type="button" class="rail-btn" data-rail="lab">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
         <span>Lab</span>
-      </button>
-      <button type="button" class="rail-btn" data-rail="garage">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
-        <span>Garage</span>
       </button>
       <div class="rail-spacer"></div>
       <button type="button" class="rail-btn" data-rail="settings">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l-.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
         <span>Settings</span>
       </button>
     </nav>
 
   <main class="app">
-    <div id="drawerScrim" class="drawer-scrim" aria-hidden="true"></div>
-    <aside id="navDrawer" class="nav-drawer" aria-label="App menu" aria-hidden="true">
-      <div class="drawer-hdr">
-        <img src="./icon.jpg" alt="" class="brand-icon" />
-        <div>
-          <div class="brand-title">Quease-o-meter</div>
-          <div class="brand-sub">Local-first ride meter</div>
-        </div>
-        <button type="button" id="btnCloseDrawer" class="btn-mini" style="margin-left:auto;">✕</button>
-      </div>
-      <div class="drawer-sub">Views</div>
-      <button type="button" class="drawer-btn" data-drawer="setup">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-        <span>Record</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="journeys">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        <span>Journeys</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="compare">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
-        <span>Compare</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="segments">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
-        <span>Segments</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="lab">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
-        <span>Lab</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="garage">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
-        <span>Garage</span>
-      </button>
-      <div class="drawer-div"></div>
-      <div class="drawer-sub">App</div>
-      <button type="button" class="drawer-btn" data-drawer="settings">
-        <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-        <span>Settings</span>
-      </button>
-      <button type="button" class="drawer-btn" data-drawer="disclosure">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
-        <span>Disclosure</span>
-      </button>
-      <button type="button" id="btnDrawerTheme" class="drawer-btn">
-        <svg class="nav-ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-        <span id="drawerThemeLabel">Theme: Dark</span>
-      </button>
-    </aside>
-
     <header class="topbar">
       <div class="brand">
-        <button type="button" id="menuBtn" class="menu-icon-btn" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer" title="Open menu">
-          <img src="./icon.jpg" alt="Menu" class="brand-icon" />
+        <img id="topbarBrandIcon" src="./icon.jpg" alt="" class="brand-icon mobile-only" />
+        <button type="button" id="topBackBtn" class="icon-btn hidden" aria-label="Go back" title="Go back">
+          <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        <button type="button" id="topBackBtn" class="top-back-btn hidden" aria-label="Go back" title="Go back">
-          <svg class="nav-ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div>
+        <div style="min-width:0;">
           <div class="brand-title">Quease-o-meter</div>
           <div id="topbarSub" class="brand-sub">Local-first live journey meter</div>
         </div>
       </div>
-      <span id="connPill" class="pill pill-muted">Offline-ready</span>
+      <div class="topbar-right">
+        <span id="connPill" class="pill pill-muted">Offline-ready</span>
+      </div>
     </header>
 
     <!-- STATE 1: SETUP (IDLE) -->
@@ -130,7 +75,7 @@
         <div class="row-between">
           <div>
             <h1>Record a New Journey</h1>
-            <p class="sub">Local IndexedDB · zero cloud upload</p>
+            <p class="sub">Saved locally on this device · zero cloud upload</p>
           </div>
           <button type="button" id="btnOpenCalibrate" class="btn-mini">Calibrate</button>
         </div>
@@ -141,17 +86,30 @@
           <button type="button" class="mode-btn" data-mode="train">Train</button>
         </div>
 
-        <div class="callout callout-compact">
-          <div class="row-between" style="gap:8px; margin-bottom:6px; flex-wrap:wrap;">
-            <label for="selPlacement" class="muted" style="font-size:12px;">Placement</label>
-            <select id="selPlacement" class="pb-select" aria-label="Phone placement" style="flex:1; max-width:240px;">
+        <button type="button" id="btnSetupGarage" class="nav-row-btn" aria-label="Edit vehicle and loadout epoch in Garage">
+          <span class="row-tight" style="min-width:0;">
+            <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+            <span class="nav-row-text">
+              <span class="nav-row-title">Vehicle &amp; Setup</span>
+              <span id="setupGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+            </span>
+          </span>
+          <span class="row-tight muted" style="font-size:12px; gap:4px;">
+            <span>Garage</span>
+            <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+          </span>
+        </button>
+
+        <div class="callout">
+          <label class="field-label">Phone Placement
+            <select id="selPlacement" class="field-select" aria-label="Phone placement">
               <option value="console_rigid">Center Console / Flatbed (Rigid)</option>
               <option value="dash_vent">Dashboard / Vent Mount</option>
               <option value="front_seat_cushion">Front Passenger Seat (Cushion)</option>
               <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
               <option value="handheld">Handheld / Pocket</option>
             </select>
-          </div>
+          </label>
           <p id="mountTip"><strong>Car mount:</strong> <strong>Flat, screen-up, top forward</strong> on a rigid surface.</p>
           <label class="check-inline">
             <input type="checkbox" id="chkMount" checked />
@@ -161,45 +119,50 @@
 
         <div class="sensor-grid">
           <label class="sensor-chip">
-            <div class="sensor-title">IMU <span class="tag">Core</span></div>
-            <div class="sensor-sub">~60 Hz cap</div>
+            <div>
+              <div class="sensor-title">IMU <span class="tag">Core</span></div>
+              <div class="sensor-sub">~60 Hz cap</div>
+            </div>
+            <span id="pfImu" class="sensor-status">Checking</span>
             <input type="checkbox" id="chkImu" checked />
           </label>
 
           <label class="sensor-chip">
-            <div class="sensor-title">GPS</div>
-            <div class="sensor-sub">OFF = no coords</div>
+            <div>
+              <div class="sensor-title">GPS</div>
+              <div class="sensor-sub">Off = no coords</div>
+            </div>
+            <span id="pfGps" class="sensor-status">Ready</span>
             <input type="checkbox" id="chkGps" checked />
           </label>
 
           <label class="sensor-chip" title="Browser mic recording can trigger car Bluetooth hands-free call mode">
-            <div class="sensor-title">Mic dBFS</div>
-            <div class="sensor-sub">Proxy ≠ dBA · trips car BT call</div>
+            <div>
+              <div class="sensor-title">Mic dBFS</div>
+              <div class="sensor-sub">Proxy ≠ dBA · triggers BT</div>
+            </div>
+            <span id="pfMic" class="sensor-status status-muted">Off</span>
             <input type="checkbox" id="chkMic" />
           </label>
 
           <label class="sensor-chip">
-            <div class="sensor-title">Wake Lock</div>
-            <div class="sensor-sub">Keep awake</div>
+            <div>
+              <div class="sensor-title">Wake Lock</div>
+              <div class="sensor-sub">Keep screen awake</div>
+            </div>
+            <span id="pfWake" class="sensor-status">Checking</span>
             <input type="checkbox" id="chkWake" checked />
           </label>
         </div>
 
-        <div class="preflight-row" id="preflightRow">
-          <span id="pfImu" class="pill">IMU: checking</span>
-          <span id="pfGps" class="pill">GPS: ready</span>
-          <span id="pfMic" class="pill pill-muted">Mic: off</span>
-          <span id="pfWake" class="pill">Wake Lock: checking</span>
-        </div>
+        <button type="button" id="btnStart" class="btn-primary">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg>
+          <span>Start Live Recording</span>
+        </button>
 
-        <button type="button" id="btnStart" class="btn-primary">● Start Live Recording</button>
-        <div class="row-between tiny-row">
+        <div class="setup-footer">
           <button type="button" id="btnStartSim" class="btn-link">Desk simulator</button>
-          <span id="calBadgeHome" class="mono muted">Noise floor: uncalibrated</span>
-        </div>
-        <div class="row-between tiny-row">
-          <span class="muted">IndexedDB</span>
-          <span id="storageInfo" class="mono muted">Storage: checking…</span>
+          <span id="calBadgeHome" class="sub" style="margin:0;">Noise floor: uncalibrated</span>
         </div>
       </div>
 
@@ -213,14 +176,14 @@
       <div class="card">
         <div class="row-between">
           <div>
-            <h1>Stationary Sensor Calibration</h1>
+            <h1>Stationary Calibration</h1>
             <p class="sub">Keep phone completely still on its mount for 8 seconds</p>
           </div>
           <span id="calGradePill" class="pill pill-muted">Not run</span>
         </div>
 
-        <div class="callout callout-compact">
-          <p>Measures your device &amp; browser's real stationary noise floor, IMU quantization step (e.g. Chrome's <code>0.1 m/s²</code> rounding vs native <code>0.0001 m/s²</code>), idle mic <code>dBFS</code>, and GPS lock — so stationary traffic-light scores stay honest.</p>
+        <div class="callout">
+          <p>Measures your device &amp; browser's stationary noise floor, IMU quantization step (e.g. Chrome's <span class="mono">0.1 m/s²</span> rounding vs native <span class="mono">0.0001 m/s²</span>), idle mic dBFS, and GPS lock — so traffic-light stops stay accurate.</p>
         </div>
 
         <div class="bar-track" style="height:8px;"><div id="calProgressBar" class="bar-fill" style="width:0%"></div></div>
@@ -238,7 +201,7 @@
 
         <div class="row-2">
           <button type="button" id="btnApplyCalib" class="btn-primary" disabled>Apply Deadband</button>
-          <button type="button" id="btnClearCalib" class="btn-secondary">Clear Calibration</button>
+          <button type="button" id="btnClearCalib" class="btn-secondary">Clear</button>
         </div>
         <p id="calStatusMsg" class="sub text-calm hidden"></p>
       </div>
@@ -247,25 +210,25 @@
     <!-- DEDICATED TOP-LEVEL VIEW: JOURNEYS HISTORY -->
     <section id="view-journeys" class="view hidden">
       <div class="card">
-        <div class="row-between">
-          <div>
+        <div class="row-between" style="flex-wrap:wrap;">
+          <div class="row-tight">
             <h1>Journeys</h1>
-            <p class="sub">Saved locally in IndexedDB on this phone</p>
+            <span id="savedCount" class="pill pill-muted mono">0</span>
           </div>
           <div class="row-tight">
             <button type="button" id="btnImportZip" class="btn-mini">Import ZIP</button>
             <input type="file" id="importZipInput" accept=".zip,application/zip" multiple class="hidden" />
             <button type="button" id="btnToggleSelect" class="btn-mini hidden">Select</button>
-            <span id="savedCount" class="mono muted">0</span>
           </div>
         </div>
-        <p id="importStatus" class="sub hidden" style="margin:6px 0 0;"></p>
+        <p class="sub" style="margin-top:-6px;">Stored locally in IndexedDB on this device</p>
+        <p id="importStatus" class="sub hidden" style="margin:0;"></p>
         <button type="button" id="btnOpenCompare" class="nav-row-btn hidden">
           <span class="row-tight">
-            <svg class="nav-ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
+            <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
             <span>Compare Journeys</span>
           </span>
-          <svg class="nav-ico muted" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+          <svg class="nav-ico muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
         </button>
         <div id="multiDeleteBar" class="multi-bar hidden">
           <div class="row-tight">
@@ -281,120 +244,139 @@
     </section>
 
     <!-- STATE 2: ACTIVE LIVE HUD / PAUSED -->
-    <section id="view-hud" class="view hidden">
-      <div class="hud-top">
-        <div class="hud-left">
-          <span id="recDot" class="rec-dot"></span>
-          <span id="hudTimer" class="mono hud-timer">00:00</span>
-          <span id="hudMode" class="pill">Car</span>
+    <section id="view-hud" class="view view-hud-shell hidden">
+      <div class="hud-main">
+        <div class="hud-top">
+          <div class="hud-left">
+            <span id="recDot" class="rec-dot"></span>
+            <span id="hudTimer" class="mono hud-timer">00:00</span>
+            <span id="hudMode" class="pill">Car</span>
+          </div>
+          <div class="hud-badges">
+            <span id="hudHz" class="badge mono">-- Hz</span>
+            <span id="hudWake" class="badge">AWAKE</span>
+            <span id="hudGps" class="badge">GPS</span>
+            <span id="hudMic" class="badge">MIC OFF</span>
+          </div>
         </div>
-        <div class="hud-badges mono">
-          <span id="hudHz" class="badge">-- Hz</span>
-          <span id="hudWake" class="badge">AWAKE</span>
-          <span id="hudGps" class="badge">GPS</span>
-          <span id="hudMic" class="badge">MIC OFF</span>
+
+        <div id="gapBanner" class="gap-banner hidden">
+          <span id="gapBannerText">Paused — gap logged</span>
+          <span id="gapCountBadge" class="mono">1 gap</span>
         </div>
-      </div>
 
-      <div id="gapBanner" class="gap-banner hidden">
-        <span id="gapBannerText">Paused — gap logged</span>
-        <span id="gapCountBadge" class="mono">1 gap</span>
-      </div>
+        <div id="hudError" class="err-banner hidden"></div>
 
-      <div id="hudError" class="err-banner hidden"></div>
+        <div class="card hud-card">
+          <div class="hud-hero">
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 220 134" class="gauge-svg" aria-label="Live QScore gauge">
+                <path d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round" />
+                <path id="gaugeArc" d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--calm)" stroke-width="14" stroke-linecap="round" stroke-dasharray="270.18" stroke-dashoffset="270.18" />
+                <text id="gaugeVal" x="110" y="92" text-anchor="middle" fill="var(--fg)" font-size="42" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">0</text>
+                <text id="gaugeBand" x="110" y="116" text-anchor="middle" fill="var(--calm)" font-size="13" font-weight="700" letter-spacing="0.08em">CALM</text>
+              </svg>
+            </div>
 
-      <div class="card hud-card">
-        <div class="hud-hero">
-          <div class="gauge-wrap">
-            <svg viewBox="0 0 220 134" class="gauge-svg" aria-label="Live QScore gauge">
-              <path d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round" />
-              <path id="gaugeArc" d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--calm)" stroke-width="14" stroke-linecap="round" stroke-dasharray="270.18" stroke-dashoffset="270.18" />
-              <text id="gaugeVal" x="110" y="92" text-anchor="middle" fill="var(--fg)" font-size="42" font-weight="700" font-family="ui-monospace, monospace">0</text>
-              <text id="gaugeBand" x="110" y="116" text-anchor="middle" fill="var(--calm)" font-size="13" font-weight="700" letter-spacing="0.08em">CALM</text>
+            <div class="bars bars-side">
+              <div class="bar-group">
+                <div class="row-between bar-lbl">
+                  <span>Jerk</span>
+                  <span id="valJerk" class="mono">0.00</span>
+                </div>
+                <div class="bar-track"><div id="barJerk" class="bar-fill" style="width:0%"></div></div>
+              </div>
+              <div class="bar-group">
+                <div class="row-between bar-lbl">
+                  <span>Sway</span>
+                  <span id="valSway" class="mono">0.000</span>
+                </div>
+                <div class="bar-track"><div id="barSway" class="bar-fill" style="width:0%"></div></div>
+              </div>
+              <div class="bar-group">
+                <div class="row-between bar-lbl">
+                  <span>Buildup</span>
+                  <span id="valBuild" class="mono">0%</span>
+                </div>
+                <div class="bar-track"><div id="barBuild" class="bar-fill bar-warn" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="spark-box">
+            <div class="row-between spark-hdr">
+              <span>Last 60 s QScore · <span class="diag-key">raw |a|</span></span>
+              <span id="hudChunks" class="mono">0 chunks</span>
+            </div>
+            <svg viewBox="0 0 300 46" class="spark-svg" aria-label="Rolling QScore sparkline and live raw sensor feed">
+              <polyline id="rawDiagLine" class="raw-diag-line" points="0,42 300,42" />
+              <polyline id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="2" points="0,42 300,42" />
             </svg>
           </div>
 
-          <div class="bars bars-side">
-            <div class="bar-group">
-              <div class="row-between bar-lbl">
-                <span>Jerk</span>
-                <span id="valJerk" class="mono">0.00</span>
-              </div>
-              <div class="bar-track"><div id="barJerk" class="bar-fill" style="width:0%"></div></div>
-            </div>
-            <div class="bar-group">
-              <div class="row-between bar-lbl">
-                <span>Sway</span>
-                <span id="valSway" class="mono">0.000</span>
-              </div>
-              <div class="bar-track"><div id="barSway" class="bar-fill" style="width:0%"></div></div>
-            </div>
-            <div class="bar-group">
-              <div class="row-between bar-lbl">
-                <span>Buildup</span>
-                <span id="valBuild" class="mono">0%</span>
-              </div>
-              <div class="bar-track"><div id="barBuild" class="bar-fill bar-warn" style="width:0%"></div></div>
-            </div>
+          <div id="hudHintRow" class="muted hud-speed-row">
+            <span id="hudSpeed" class="mono">Speed: -- km/h</span>
+            <span id="hudRawSamples" class="mono">0 samples</span>
+            <span id="hudSource">Source: --</span>
           </div>
-        </div>
 
-        <div class="spark-box">
-          <div class="row-between spark-hdr">
-            <span>Last 60 s QScore · <span class="diag-key">raw |a|</span></span>
-            <span id="hudChunks" class="mono">0 chunks saved</span>
-          </div>
-          <svg viewBox="0 0 300 48" class="spark-svg" aria-label="Rolling QScore sparkline and live raw sensor feed">
-            <polyline id="rawDiagLine" class="raw-diag-line" points="0,44 300,44" />
-            <polyline id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="2" points="0,44 300,44" />
-          </svg>
-        </div>
-
-        <div id="hudHintRow" class="mono muted hud-speed-row">
-          <span id="hudSpeed">Speed: -- km/h</span>
-          <span id="hudRawSamples">0 samples</span>
-          <span id="hudSource">Source: --</span>
-        </div>
-
-        <div class="diag-details">
-          <div class="diag-summary">Live sensor feed</div>
-          <div class="diag-grid mono">
-            <div class="diag-cell"><span class="diag-lbl">Accel (m/s²)</span><span id="diagAccel">--</span></div>
-            <div class="diag-cell"><span class="diag-lbl">Gravity (m/s²)</span><span id="diagGrav">--</span></div>
-            <div class="diag-cell"><span class="diag-lbl">Gyro (rad/s)</span><span id="diagGyro">--</span></div>
-            <div class="diag-cell"><span class="diag-lbl">Mic (dBFS)</span><span id="diagMic">--</span></div>
-            <div class="diag-cell diag-span2"><span class="diag-lbl">GPS</span><span id="diagGps">--</span></div>
-            <div class="diag-cell diag-span2"><span class="diag-lbl">Rows (A · Gr · Gy · L · M)</span><span id="diagCounts">0 · 0 · 0 · 0 · 0</span></div>
+          <!-- Always-visible compact live raw sensor feed (full XYZ untruncated) -->
+          <div class="diag-details" aria-label="Live sensor feed">
+            <div class="diag-grid">
+              <div class="diag-cell diag-span2"><span class="diag-lbl">Accel (m/s²)</span><span id="diagAccel" class="diag-val mono">--</span></div>
+              <div class="diag-cell diag-span2"><span class="diag-lbl">Gravity (m/s²)</span><span id="diagGrav" class="diag-val mono">--</span></div>
+              <div class="diag-cell diag-span2"><span class="diag-lbl">Gyro (rad/s)</span><span id="diagGyro" class="diag-val mono">--</span></div>
+              <div class="diag-cell"><span class="diag-lbl">Mic</span><span id="diagMic" class="diag-val mono">--</span></div>
+              <div class="diag-cell"><span class="diag-lbl">GPS</span><span id="diagGps" class="diag-val mono">--</span></div>
+              <div class="diag-cell diag-span2"><span class="diag-lbl">Rows (A·Gr·Gy·L·M)</span><span id="diagCounts" class="diag-val mono">0 · 0 · 0 · 0 · 0</span></div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="hud-feel-row" id="hudFeelRow" role="group" aria-label="Quick feel tags">
-        <button type="button" class="feel-btn" data-feel="feel_queasy">🤢 Queasy</button>
-        <button type="button" class="feel-btn" data-feel="feel_jolt">💥 Harsh Jolt</button>
-        <button type="button" class="feel-btn" data-feel="feel_lurch">🛑 Brake Lurch</button>
-      </div>
+      <div class="hud-controls">
+        <div class="hud-feel-row" id="hudFeelRow" role="group" aria-label="Log how you feel">
+          <button type="button" class="feel-btn" data-feel="feel_queasy">
+            <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>
+            <span>Queasy</span>
+          </button>
+          <button type="button" class="feel-btn" data-feel="feel_dizzy">
+            <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-3.2-6.9"/><path d="M17 12a5 5 0 11-2-4"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>
+            <span>Dizzy</span>
+          </button>
+          <button type="button" class="feel-btn" data-feel="feel_uncomfortable">
+            <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10h.01M15 10h.01M8 16c1.2-1.5 2.5-2 4-2s2.8.5 4 2"/></svg>
+            <span>Uncomfy</span>
+          </button>
+        </div>
 
-      <div class="hud-actions">
-        <button type="button" id="btnMark" class="btn-action">Mark (<span id="markCount">0</span>)</button>
-        <button type="button" id="btnPause" class="btn-action">Pause</button>
-        <button type="button" id="btnStop" class="btn-action btn-stop">■ Stop</button>
+        <div class="hud-actions">
+          <button type="button" id="btnMark" class="btn-action">Mark (<span id="markCount" class="mono">0</span>)</button>
+          <button type="button" id="btnPause" class="btn-action">Pause</button>
+          <button type="button" id="btnStop" class="btn-action btn-stop">■ Stop</button>
+        </div>
       </div>
     </section>
 
     <!-- STATE 3: POST-RIDE REVIEW -->
     <section id="view-review" class="view hidden">
+      <div id="revPager" class="rev-pager hidden" aria-label="Switch between saved journeys">
+        <button type="button" id="btnRevPrev" class="btn-mini" aria-label="Newer journey">‹ Newer</button>
+        <span id="revPagerPos" class="sub" style="margin:0;">1 / 1 · Swipe</span>
+        <button type="button" id="btnRevNext" class="btn-mini" aria-label="Older journey">Older ›</button>
+      </div>
+
       <div class="card">
         <div class="row-between">
           <div>
-            <h1>Journey Saved Locally</h1>
+            <h1>Journey Review</h1>
             <p id="revSub" class="sub">Stored in IndexedDB on this device</p>
           </div>
           <span id="revModePill" class="pill">Car</span>
         </div>
 
         <div id="revVerdictCard" class="verdict-card verdict-calm">
-          <div class="row-between" style="gap:8px; flex-wrap:wrap;">
+          <div class="row-between" style="flex-wrap:wrap;">
             <strong id="revVerdictHeadline" class="verdict-headline">Analyzing your ride…</strong>
             <span id="revVerdictBadge" class="pill">--</span>
           </div>
@@ -416,18 +398,22 @@
           </div>
         </div>
 
-        <div class="audit-box">
-          <div class="audit-title">Recording Quality Audit</div>
-          <div class="row-between audit-row"><span>IMU rate / max gap</span><span id="revImuStat" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>GPS coverage</span><span id="revGpsStat" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Mic (dBFS proxy)</span><span id="revMicStat" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Markers / Gaps</span><span id="revMarksStat" class="mono">--</span></div>
+        <div class="feedback-box">
+          <div class="audit-title">How did the ride feel?</div>
+          <div class="mode-grid" id="ratingGroup">
+            <button type="button" class="rate-btn" data-rate="fine">Fine</button>
+            <button type="button" class="rate-btn" data-rate="queasy">Queasy</button>
+            <button type="button" class="rate-btn" data-rate="puked">Puked</button>
+          </div>
+          <input type="text" id="revNote" class="text-input" placeholder="Optional note (e.g. tyre 260 kPa, family onboard)" />
         </div>
+      </div>
 
-        <div class="audit-box">
-          <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+      <div class="review-split">
+        <div class="card">
+          <div class="row-between" style="flex-wrap:wrap;">
             <div class="audit-title">Playback &amp; Multi-Metric Timeline</div>
-            <span id="pbTimeRead" class="mono" style="font-size:12px;">00:00 / 00:00</span>
+            <span id="pbTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
           </div>
           <div class="pb-transport">
             <button type="button" id="pbBack10" class="btn-mini">−10s</button>
@@ -439,25 +425,24 @@
               <option value="15">15×</option>
               <option value="30">30×</option>
             </select>
-            <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event">‹ Ev</button>
-            <button type="button" id="pbNextEv" class="btn-mini" title="Next event">Ev ›</button>
           </div>
-          <div class="row-between" style="flex-wrap:wrap; gap:6px;">
-            <div class="row-tight" id="tlOverlayGroup">
-              <span class="muted" style="font-size:11px;">Overlay</span>
+          <div class="pb-subbar">
+            <div class="pb-btn-group">
+              <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event">‹ Ev</button>
+              <button type="button" id="pbNextEv" class="btn-mini" title="Next event">Ev ›</button>
               <select id="tlOverlaySel" class="pb-select" aria-label="Secondary timeline metric">
                 <option value="speed" selected>Speed (km/h)</option>
                 <option value="jerk">Jerk (fast)</option>
                 <option value="mic">Mic (dBFS)</option>
-                <option value="none">None</option>
+                <option value="none">No overlay</option>
               </select>
             </div>
-            <div class="row-tight" id="tlZoomGroup" style="flex-wrap:nowrap;">
+            <div class="pb-btn-group" id="tlZoomGroup">
               <button type="button" id="btnTrimToggle" class="btn-mini hidden" title="Toggle shading/excluding detected phone pickup windows">Trimmed</button>
               <button type="button" class="btn-mini active-pill tl-zbtn" data-tlwin="0">Fit</button>
               <button type="button" class="btn-mini tl-zbtn" data-tlwin="300">5m</button>
               <button type="button" class="btn-mini tl-zbtn" data-tlwin="60">1m</button>
-              <button type="button" id="btnTlExpand" class="btn-mini" title="Fullscreen wide timeline scrubber">⛶ Expand</button>
+              <button type="button" id="btnTlExpand" class="btn-mini" title="Fullscreen wide timeline scrubber">Expand</button>
             </div>
           </div>
           <div id="revTlViewport" class="tl-viewport">
@@ -473,24 +458,24 @@
             <span style="color:var(--fg)">● Mark</span>
             <span style="color:var(--rough); opacity:0.8">▒ Handling</span>
           </div>
-          <div class="pb-strip mono">
-            <span>Q <strong id="pbQ">--</strong></span>
-            <span>Jerk <strong id="pbJerk">--</strong></span>
-            <span>Sway <strong id="pbSway">--</strong></span>
-            <span>Buildup <strong id="pbLoad">--</strong></span>
-            <span>Spd <strong id="pbSpd">--</strong></span>
-            <span>Mic <strong id="pbMic">--</strong></span>
+          <div class="pb-strip">
+            <span>Q <strong id="pbQ" class="mono">--</strong></span>
+            <span>Jerk <strong id="pbJerk" class="mono">--</strong></span>
+            <span>Sway <strong id="pbSway" class="mono">--</strong></span>
+            <span>Buildup <strong id="pbLoad" class="mono">--</strong></span>
+            <span>Spd <strong id="pbSpd" class="mono">--</strong></span>
+            <span>Mic <strong id="pbMic" class="mono">--</strong></span>
           </div>
         </div>
 
-        <div class="audit-box">
-          <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+        <div class="card">
+          <div class="row-between" style="flex-wrap:wrap;">
             <div class="audit-title">Route Path &amp; Live Playhead</div>
-            <div class="row-tight">
+            <div id="revMapToolbar" class="pb-btn-group">
               <button type="button" id="pbFollowBtn" class="btn-mini active-pill">Follow</button>
               <button type="button" id="pbFitBtn" class="btn-mini">Fit</button>
-              <button type="button" id="pbZoomIn" class="btn-mini">+</button>
-              <button type="button" id="pbZoomOut" class="btn-mini">−</button>
+              <button type="button" id="pbZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
+              <button type="button" id="pbZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
               <select id="revMapProvider" class="pb-select" aria-label="Map tiles">
                 <option value="onemap" selected>OneMap</option>
                 <option value="offline">Offline</option>
@@ -500,89 +485,108 @@
             </div>
           </div>
           <canvas id="revMapCanvas" width="640" height="360" class="map-canvas"></canvas>
-          <div id="revMapNote" class="sub">Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.</div>
-        </div>
-
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">Driver Style &amp; Epoch</div>
-            <span id="revDriverStyle" class="pill">--</span>
-          </div>
-          <div class="row-between audit-row"><span>Horizontal jerk (P50 / P95)</span><span id="revDriverJerk" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Loadout Epoch</span><span id="revEpoch" class="mono">--</span></div>
-        </div>
-
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">Detected Events</div>
-            <span id="revEvCount" class="mono muted" style="font-size:11px">0</span>
-          </div>
-          <div id="revEventsList" class="ev-list">
-            <div class="sub">No notable bumps or surges detected.</div>
-          </div>
-        </div>
-
-        <div class="audit-box" id="revFpBox">
-          <div class="row-between" style="flex-wrap:wrap; gap:6px;">
-            <div class="audit-title">Car Fingerprint (uniform 40 Hz proxy)</div>
-            <span id="revFpQuality" class="pill pill-muted">--</span>
-          </div>
-          <div id="revFpTraits" class="trait-chips"></div>
-          <div class="row-between audit-row"><span>Corner roll compliance</span><span id="revFpRoll" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Primary ride (1–2/2–4 · Hwy peak)</span><span id="revFpRide" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Expressway 10–20 Hz RMS</span><span id="revFpHwy" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta" class="mono">--</span></div>
-          <p id="revFpNote" class="sub hidden" style="margin-top:6px;"></p>
-        </div>
-
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">Vibration FFT Bands (vertical proxy)</div>
-            <span id="revFftMeta" class="mono muted" style="font-size:11px">--</span>
-          </div>
-          <div id="revVibList" class="vib-list">
-            <div class="sub">Loading FFT…</div>
-          </div>
-        </div>
-
-        <div class="feedback-box">
-          <div class="audit-title">Giddy or not?</div>
-          <div class="mode-grid" id="ratingGroup">
-            <button type="button" class="rate-btn" data-rate="fine">Fine</button>
-            <button type="button" class="rate-btn" data-rate="queasy">Queasy</button>
-            <button type="button" class="rate-btn" data-rate="puked">Puked</button>
-          </div>
-          <input type="text" id="revNote" class="text-input" placeholder="Optional note (e.g. tyre 260 kPa, family onboard)" />
-        </div>
-
-        <div class="export-stack">
-          <div class="audit-box export-opts-box">
-            <div class="audit-title">Choose What to Export</div>
-            <div class="export-checks">
-              <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
-            </div>
-            <div class="row-between" style="gap:8px; margin-top:6px; flex-wrap:wrap;">
-              <label for="expGpsMode" class="muted" style="font-size:12px;">Location / GPS</label>
-              <select id="expGpsMode" class="pb-select" aria-label="GPS export mode" style="flex:1; max-width:230px;">
-                <option value="full">Full GPS (coords + speed)</option>
-                <option value="speed_only" selected>Speed Only (strip lat/lon)</option>
-                <option value="none">No GPS (omit Location.csv)</option>
-              </select>
-            </div>
-          </div>
-          <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
-          <button type="button" id="btnExportSummary" class="btn-secondary">Share Privacy-Safe Summary (.json)</button>
-          <div class="row-2">
-            <button type="button" id="btnBackHome" class="btn-secondary">View Journeys</button>
-            <button type="button" id="btnDeleteRide" class="btn-secondary btn-danger">Delete Journey</button>
-          </div>
-          <p id="exportMsg" class="sub text-calm hidden"></p>
+          <div id="revMapNote" class="sub" style="margin:0;">Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.</div>
         </div>
       </div>
+
+      <!-- Expandable Deep Analytics Accordions (scales cleanly for future metrics) -->
+      <div class="review-2col">
+        <details class="acc-box" open>
+          <summary class="acc-summary">
+            <span>Detected Events</span>
+            <span class="acc-summary-right">
+              <span id="revEvCount" class="pill pill-muted mono">0</span>
+              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </summary>
+          <div class="acc-body">
+            <div id="revEventsList" class="ev-list">
+              <div class="sub">No notable bumps or surges detected.</div>
+            </div>
+          </div>
+        </details>
+
+        <details class="acc-box">
+          <summary class="acc-summary">
+            <span>Recording Audit &amp; Driver Style</span>
+            <span class="acc-summary-right">
+              <span id="revDriverStyle" class="pill">--</span>
+              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </summary>
+          <div class="acc-body">
+            <div class="row-between audit-row"><span>Horizontal jerk (P50 / P95)</span><span id="revDriverJerk" class="mono">--</span></div>
+            <div class="row-between audit-row"><span>Loadout Epoch</span><span id="revEpoch">--</span></div>
+            <div class="row-between audit-row"><span>IMU rate / max gap</span><span id="revImuStat" class="mono">--</span></div>
+            <div class="row-between audit-row"><span>GPS coverage</span><span id="revGpsStat">--</span></div>
+            <div class="row-between audit-row"><span>Mic (dBFS proxy)</span><span id="revMicStat">--</span></div>
+            <div class="row-between audit-row"><span>Markers / Gaps</span><span id="revMarksStat">--</span></div>
+          </div>
+        </details>
+
+        <details class="acc-box" id="revFpBox">
+          <summary class="acc-summary">
+            <span>Car Fingerprint (40 Hz proxy)</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="acc-body">
+            <div><span id="revFpQuality" class="pill pill-muted">--</span></div>
+            <div id="revFpTraits" class="trait-chips"></div>
+            <div class="row-between audit-row"><span>Corner roll compliance</span><span id="revFpRoll">--</span></div>
+            <div class="row-between audit-row"><span>Primary ride (1–2 / 2–4 · Hwy)</span><span id="revFpRide">--</span></div>
+            <div class="row-between audit-row"><span>Expressway 10–20 Hz RMS</span><span id="revFpHwy">--</span></div>
+            <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle">--</span></div>
+            <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta">--</span></div>
+            <p id="revFpNote" class="sub hidden" style="margin:0;"></p>
+          </div>
+        </details>
+
+        <details class="acc-box">
+          <summary class="acc-summary">
+            <span>Vibration FFT Bands (vertical)</span>
+            <span class="acc-summary-right">
+              <span id="revFftMeta" class="pill pill-muted mono">--</span>
+              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </summary>
+          <div class="acc-body">
+            <div id="revVibList" class="vib-list">
+              <div class="sub">Loading FFT…</div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <details class="acc-box">
+        <summary class="acc-summary">
+          <span>Export, Share &amp; Manage</span>
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="acc-body">
+          <div class="export-checks">
+            <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
+          </div>
+          <label class="field-label">Location / GPS Export
+            <select id="expGpsMode" class="field-select" aria-label="GPS export mode">
+              <option value="full">Full GPS (coords + speed)</option>
+              <option value="speed_only" selected>Speed Only (strip lat/lon)</option>
+              <option value="none">No GPS (omit Location.csv)</option>
+            </select>
+          </label>
+          <div class="row-2">
+            <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
+            <button type="button" id="btnExportSummary" class="btn-secondary">Share Summary (.json)</button>
+          </div>
+          <p id="exportMsg" class="sub text-calm hidden"></p>
+          <div class="danger-zone">
+            <button type="button" id="btnDeleteRide" class="btn-secondary btn-danger">Delete Journey</button>
+          </div>
+        </div>
+      </details>
     </section>
+
     <!-- STATE 4: COMPARE TWO RIDES -->
     <section id="view-compare" class="view hidden">
       <div class="card">
@@ -611,28 +615,40 @@
         <div id="cmpNotes" class="sub"></div>
       </div>
     </section>
+
     <!-- STATE 5: SEGMENTS -->
     <section id="view-segments" class="view hidden">
       <div class="card">
-        <div class="row-between" style="flex-wrap:wrap; gap:6px;">
+        <div class="row-between" style="flex-wrap:wrap;">
           <div>
             <h1>Segments</h1>
             <p class="sub">Auto-discovered recurring corridors (~60 m cells) · zero API keys</p>
           </div>
-          <div class="row-tight">
+          <div id="segToolbar" class="pb-btn-group">
             <button type="button" id="segFitBtn" class="btn-mini">Fit</button>
-            <button type="button" id="segZoomIn" class="btn-mini">+</button>
-            <button type="button" id="segZoomOut" class="btn-mini">−</button>
+            <button type="button" id="segZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
+            <button type="button" id="segZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
             <button type="button" id="btnRefreshSegs" class="btn-mini">Refresh</button>
           </div>
         </div>
-        <canvas id="segMapCanvas" width="640" height="340" class="map-canvas"></canvas>
-        <div id="segMapNote" class="sub">Tap any corridor below to focus it on the map, or Rename it locally.</div>
-        <div id="segList" class="saved-list">
-          <p class="sub">Record at least 2 journeys with GPS enabled to discover recurring corridors.</p>
+
+        <div id="segEmptyState" class="empty-state hidden">
+          <p id="segEmptyText">Record at least 2 journeys with GPS enabled to auto-discover recurring corridors.</p>
+          <button type="button" id="btnSegRecordGps" class="btn-primary" style="max-width:260px;">Record with GPS</button>
         </div>
+
+        <canvas id="segMapCanvas" width="640" height="340" class="map-canvas"></canvas>
+        <div id="segMapNote" class="sub">Tap any corridor below to focus it on the map, or rename it locally.</div>
+        <div id="segList" class="saved-list"></div>
+
         <div class="callout">
-          <p><strong>Progressive unlocks:</strong> <code>N=2</code> Shared Spot · <code>N=3</code> Route Detected · <code>N=5</code> Baseline Locked · <code>N=10+</code> High Confidence.</p>
+          <p><strong>Progressive confidence unlocks:</strong></p>
+          <div class="unlock-pills">
+            <span class="pill"><span class="mono">N=2</span> Shared Spot</span>
+            <span class="pill"><span class="mono">N=3</span> Route Detected</span>
+            <span class="pill"><span class="mono">N=5</span> Baseline Locked</span>
+            <span class="pill"><span class="mono">N=10+</span> High Confidence</span>
+          </div>
         </div>
       </div>
     </section>
@@ -640,63 +656,80 @@
     <!-- STATE 6: LAB & METHODOLOGY -->
     <section id="view-lab" class="view hidden">
       <div class="card">
-        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:10px;">
           <div>
             <h1>NVH &amp; Motion Lab</h1>
-            <p class="sub">Motion/Harshness first, then Vibration &amp; Cabin Noise (phone proxies)</p>
+            <p class="sub">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
           </div>
-          <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:210px;"></select>
+          <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
         </div>
 
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
-            <span id="labHistMeta" class="mono muted" style="font-size:11px">--</span>
+        <div class="lab-charts-grid">
+          <div class="audit-box">
+            <div class="chart-hdr">
+              <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
+              <span id="labHistMeta" class="chart-meta">--</span>
+            </div>
+            <canvas id="labHistCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
           </div>
-          <canvas id="labHistCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
-        </div>
 
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
-            <span class="mono muted" style="font-size:11px">Peaks ~0.18 Hz</span>
+          <div class="audit-box">
+            <div class="chart-hdr">
+              <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
+              <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
+            </div>
+            <canvas id="labWfCanvas" width="600" height="190" class="map-canvas" style="aspect-ratio: 600 / 190; cursor:default; touch-action:auto;"></canvas>
           </div>
-          <canvas id="labWfCanvas" width="600" height="190" class="map-canvas" style="aspect-ratio: 600 / 190; cursor:default; touch-action:auto;"></canvas>
-        </div>
 
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
-            <span id="labVibMeta" class="mono muted" style="font-size:11px">--</span>
+          <div class="audit-box">
+            <div class="chart-hdr">
+              <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
+              <span id="labVibMeta" class="chart-meta">--</span>
+            </div>
+            <canvas id="labVibCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
           </div>
-          <canvas id="labVibCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
-        </div>
 
-        <div class="audit-box">
-          <div class="row-between">
-            <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
-            <span id="labNoiseMeta" class="mono muted" style="font-size:11px">Uncalibrated ≠ dBA</span>
+          <div class="audit-box">
+            <div class="chart-hdr">
+              <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
+              <span id="labNoiseMeta" class="chart-meta">Uncalibrated ≠ dBA</span>
+            </div>
+            <canvas id="labNoiseCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
           </div>
-          <canvas id="labNoiseCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
         </div>
+      </div>
 
-        <div class="audit-box">
-          <div class="audit-title">Frequency Bands Reference</div>
-          <div class="lab-band"><strong>0.1–0.5 Hz</strong><span class="muted">Slow sway &amp; surge — motion sickness (ISO Wf proxy)</span></div>
-          <div class="lab-band"><strong>0.2–0.8 Hz</strong><span class="muted">Floaty vertical bounce &amp; tall-body roll</span></div>
-          <div class="lab-band"><strong>1.0–2.0 Hz</strong><span class="muted">Body float / sprung-mass resonance</span></div>
-          <div class="lab-band"><strong>4.0–8.0 Hz</strong><span class="muted">Torso resonance &amp; fatigue (ISO Wk proxy)</span></div>
-          <div class="lab-band"><strong>10–20 Hz</strong><span class="muted">Wheel-hop, expansion joints &amp; tyre harshness</span></div>
-          <div class="lab-band"><strong>20–45 Hz</strong><span class="muted">Road texture / buzz — requires ~100 Hz IMU (unavailable at browser ~60 Hz Nyquist)</span></div>
+      <details class="acc-box">
+        <summary class="acc-summary">
+          <span>Frequency Bands Reference</span>
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="acc-body">
+          <div class="lab-band"><strong class="mono">0.1–0.5 Hz</strong><span class="muted">Slow sway &amp; surge — motion sickness (ISO Wf proxy)</span></div>
+          <div class="lab-band"><strong class="mono">0.2–0.8 Hz</strong><span class="muted">Floaty vertical bounce &amp; tall-body roll</span></div>
+          <div class="lab-band"><strong class="mono">1.0–2.0 Hz</strong><span class="muted">Body float / sprung-mass resonance</span></div>
+          <div class="lab-band"><strong class="mono">4.0–8.0 Hz</strong><span class="muted">Torso resonance &amp; fatigue (ISO Wk proxy)</span></div>
+          <div class="lab-band"><strong class="mono">10–20 Hz</strong><span class="muted">Wheel-hop, expansion joints &amp; tyre harshness</span></div>
+          <div class="lab-band"><strong class="mono">20–45 Hz</strong><span class="muted">Road texture / buzz — requires ~100 Hz IMU (unavailable at browser ~60 Hz Nyquist)</span></div>
         </div>
+      </details>
 
-        <div class="audit-box">
-          <div class="audit-title">Live Meter vs. Offline FFT</div>
-          <p class="sub" style="line-height:1.45">The live needle uses <strong>streaming time-domain IIR filters + dual EMAs</strong> (fast 2 s jerk channel + slow 45 s sway RMS channel) because resolving 0.2 Hz cleanly in an FFT needs 10–25 s windows and adds lag. Offline <strong>Welch Hann-windowed FFT</strong> runs only after a ride finishes.</p>
+      <details class="acc-box">
+        <summary class="acc-summary">
+          <span>Live Meter vs. Offline FFT</span>
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="acc-body">
+          <p class="sub" style="margin:0; line-height:1.5;">The live needle uses <strong>streaming time-domain IIR filters + dual EMAs</strong> (fast 2 s jerk channel + slow 45 s sway RMS channel) because resolving 0.2 Hz cleanly in an FFT needs 10–25 s windows and adds lag. Offline <strong>Welch Hann-windowed FFT</strong> runs only after a ride finishes.</p>
         </div>
+      </details>
 
-        <div class="audit-box" id="labDisclosureBox">
-          <div class="audit-title">Honest Measurement Limits</div>
+      <details class="acc-box" id="labDisclosureBox">
+        <summary class="acc-summary">
+          <span>Honest Measurement Limits</span>
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="acc-body">
           <ul class="lab-list">
             <li><strong>Phone dBFS ≠ dBA:</strong> Microphone level is uncalibrated relative digital level. Never treat it as regulatory SPL.</li>
             <li><strong>Missing ≠ silence:</strong> Pauses, backgrounding, or stalled sensors are always logged as explicit gaps — never zero.</li>
@@ -705,7 +738,7 @@
             <li><strong>Foreground-only PWA:</strong> Browsers suspend sensors when backgrounded; Screen Wake Lock keeps the screen awake during a drive.</li>
           </ul>
         </div>
-      </div>
+      </details>
     </section>
 
     <!-- STATE 7: GARAGE -->
@@ -762,7 +795,7 @@
         <div id="garEpochList" class="saved-list"></div>
         <div class="row-2" style="grid-template-columns: 1fr auto;">
           <input id="garNewEpoch" type="text" class="text-input" placeholder="New setup (e.g. New tyres / 240 kPa)" />
-          <button type="button" id="btnAddEpoch" class="btn-secondary" style="width:auto; padding:0 14px;">Start</button>
+          <button type="button" id="btnAddEpoch" class="btn-secondary" style="width:auto; padding:0 16px;">Start</button>
         </div>
       </div>
     </section>
@@ -772,75 +805,124 @@
       <div class="card">
         <div>
           <h1>Settings</h1>
-          <p class="sub">Passenger sensitivity, maps, calibration &amp; local storage</p>
+          <p class="sub">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
         </div>
 
-        <div class="audit-box">
-          <div class="row-between" style="flex-wrap:wrap; gap:6px;">
-            <div class="audit-title">Passenger Sensitivity (Motion Buildup %)</div>
-            <select id="setSensitivity" class="pb-select" aria-label="Sensitivity preset">
-              <option value="standard">Standard (Adult)</option>
-              <option value="sensitive">Sensitive</option>
-              <option value="toddler">Toddler / Extra Gentle</option>
-              <option value="custom">Custom</option>
+        <div class="stack-sm">
+          <button type="button" id="btnSettingsGarage" class="nav-row-btn">
+            <span class="row-tight" style="min-width:0;">
+              <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+              <span class="nav-row-text">
+                <span class="nav-row-title">Vehicle &amp; Garage</span>
+                <span id="settingsGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+              </span>
+            </span>
+            <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+
+          <button type="button" id="btnSetOpenCalib" class="nav-row-btn">
+            <span class="row-tight" style="min-width:0;">
+              <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+              <span class="nav-row-text">
+                <span class="nav-row-title">Stationary Calibration</span>
+                <span id="settingsCalibLabel" class="nav-row-sub">Noise floor: uncalibrated</span>
+              </span>
+            </span>
+            <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <h2>Display &amp; Maps</h2>
+          <span class="sub" style="margin:0;">Applies immediately</span>
+        </div>
+        <div class="settings-grid-2">
+          <label class="cmp-lbl">Theme
+            <select id="setThemeSel" class="text-input">
+              <option value="system">Auto (System)</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
             </select>
-          </div>
-          <p class="sub">Controls how quickly the cumulative <strong>Buildup %</strong> climbs and fades during rough driving. Lower the threshold for kids or easily queasy passengers.</p>
-
-          <label class="slider-field">
-            <div class="row-between"><span>Buildup Threshold</span><strong id="lblThrVal" class="mono">38 Q</strong></div>
-            <input id="setPukeThr" type="range" min="15" max="60" step="1" value="38" class="pb-range" />
-            <span class="field-hint">QScore level where motion sickness starts accumulating (lower = stricter).</span>
           </label>
-
-          <label class="slider-field">
-            <div class="row-between"><span>Buildup Rate</span><strong id="lblRateVal" class="mono">0.35 /s</strong></div>
-            <input id="setPukeRate" type="range" min="0.10" max="2.00" step="0.05" value="0.35" class="pb-range" />
-            <span class="field-hint">How fast Buildup % rises when riding above the threshold.</span>
-          </label>
-
-          <label class="slider-field">
-            <div class="row-between"><span>Recovery Time</span><strong id="lblTauVal" class="mono">15 min</strong></div>
-            <input id="setPukeTau" type="range" min="5" max="60" step="5" value="15" class="pb-range" />
-            <span class="field-hint">How long lingering queasiness takes to fade when the ride becomes calm again.</span>
+          <label class="cmp-lbl">Default Map Tiles
+            <select id="setMapProvider" class="text-input">
+              <option value="onemap" selected>OneMap (Singapore)</option>
+              <option value="offline">Offline (No tiles)</option>
+              <option value="osm">OpenStreetMap</option>
+              <option value="carto">CartoDB</option>
+            </select>
           </label>
         </div>
-
-        <div class="audit-box">
-          <div class="audit-title">Maps, Appearance &amp; Analysis</div>
-          <div class="row-2">
-            <label class="cmp-lbl">Default Map Tiles
-              <select id="setMapProvider" class="text-input">
-                <option value="onemap" selected>OneMap (Singapore)</option>
-                <option value="offline">Offline (No tiles)</option>
-                <option value="osm">OpenStreetMap</option>
-                <option value="carto">CartoDB</option>
-              </select>
-            </label>
-            <label class="cmp-lbl">Theme
-              <select id="setThemeSel" class="text-input">
-                <option value="dark">Dark</option>
-                <option value="light">Light</option>
-              </select>
-            </label>
-          </div>
-          <label class="sensor-item" style="padding:8px 10px;">
-            <div>
-              <div class="sensor-title">Driver Style (Horizontal Jerk)</div>
-              <div class="sensor-sub">Show Gentle → Aggressive driving-input rating in Review</div>
-            </div>
-            <input type="checkbox" id="setDriverStyle" checked />
+        <div class="settings-grid-2">
+          <label class="cmp-lbl">Timestamp Format
+            <select id="setDateFmt" class="text-input">
+              <option value="ymd_24" selected>2026/12/31 18:30:00</option>
+              <option value="ymd_short">2026/12/31 18:30</option>
+              <option value="dmy_24">31/12/2026 18:30:00</option>
+              <option value="dmy_12">31 Dec 2026, 6:30 PM</option>
+              <option value="locale">Browser default</option>
+            </select>
           </label>
-          <div class="row-between audit-row" style="padding-top:4px;">
-            <span>Stationary noise deadband</span>
-            <button type="button" id="btnSetOpenCalib" class="btn-mini">Calibrate →</button>
-          </div>
+          <label class="cmp-lbl">Duration Format
+            <select id="setDurFmt" class="text-input">
+              <option value="short" selected>19m 05s (no hours)</option>
+              <option value="long">19 min 05 sec</option>
+              <option value="mmss">19:05 (mm:ss)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h2>Ride Detection &amp; Sensitivity</h2>
+          <p class="sub">Controls Motion Buildup % and horizontal-jerk scoring</p>
         </div>
 
-        <details class="diag-details">
-          <summary class="diag-summary" style="cursor:pointer;">Advanced DSP Parameters (Experimental)</summary>
-          <div class="form-stack" style="margin-top:8px;">
-            <p class="sub">Fine-tune the underlying signal filters. Most users only need the Passenger Sensitivity presets above.</p>
+        <label class="field-label">Passenger Sensitivity Preset
+          <select id="setSensitivity" class="field-select" aria-label="Sensitivity preset">
+            <option value="standard">Standard (Adult)</option>
+            <option value="sensitive">Sensitive</option>
+            <option value="toddler">Toddler / Extra Gentle</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+
+        <label class="slider-field">
+          <div class="row-between"><span>Buildup Threshold</span><strong id="lblThrVal" class="mono">38 Q</strong></div>
+          <input id="setPukeThr" type="range" min="15" max="60" step="1" value="38" class="pb-range" />
+          <span class="field-hint">QScore level where motion sickness starts accumulating (lower = stricter).</span>
+        </label>
+
+        <label class="slider-field">
+          <div class="row-between"><span>Buildup Rate</span><strong id="lblRateVal" class="mono">0.35 /s</strong></div>
+          <input id="setPukeRate" type="range" min="0.10" max="2.00" step="0.05" value="0.35" class="pb-range" />
+          <span class="field-hint">How fast Buildup % rises when riding above the threshold.</span>
+        </label>
+
+        <label class="slider-field">
+          <div class="row-between"><span>Recovery Time</span><strong id="lblTauVal" class="mono">15 min</strong></div>
+          <input id="setPukeTau" type="range" min="5" max="60" step="5" value="15" class="pb-range" />
+          <span class="field-hint">How long lingering queasiness takes to fade when the ride becomes calm again.</span>
+        </label>
+
+        <label class="sensor-item">
+          <div>
+            <div class="sensor-title">Driver Style (Horizontal Jerk)</div>
+            <div class="sensor-sub">Show Gentle → Aggressive driving-input rating in Review</div>
+          </div>
+          <input type="checkbox" id="setDriverStyle" checked />
+        </label>
+
+        <details class="acc-box">
+          <summary class="acc-summary">
+            <span>Advanced DSP Parameters (Experimental)</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="acc-body">
+            <p class="sub" style="margin:0;">Fine-tune the underlying signal filters. Most users only need the presets above.</p>
             <div class="row-2">
               <label class="cmp-lbl">Fast Jerk Window τ₁ (s)
                 <input id="setFastEma" type="number" step="0.5" min="0.5" max="10" class="text-input" />
@@ -869,44 +951,51 @@
         </details>
 
         <div class="row-2">
-          <button type="button" id="btnSaveConfig" class="btn-primary">Save Settings</button>
+          <button type="button" id="btnSaveConfig" class="btn-primary">Save Sensitivity</button>
           <button type="button" id="btnResetConfig" class="btn-secondary">Reset Defaults</button>
         </div>
         <p id="setMsg" class="sub text-calm hidden"></p>
+      </div>
 
-        <div class="audit-box">
-          <div class="audit-title">On-Device Storage</div>
-          <div class="row-between audit-row"><span>Usage / Quota</span><span id="setQuota" class="mono">--</span></div>
-          <div class="row-2">
-            <button type="button" id="btnPersist" class="btn-secondary">Request Persist</button>
+      <details class="acc-box">
+        <summary class="acc-summary">
+          <span>On-Device Storage</span>
+          <span class="acc-summary-right">
+            <span id="setQuota" class="sub mono" style="margin:0;">--</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </span>
+        </summary>
+        <div class="acc-body">
+          <button type="button" id="btnPersist" class="btn-secondary">Request Persistent Storage</button>
+          <div class="danger-zone">
             <button type="button" id="btnClearAll" class="btn-secondary btn-danger">Clear All Data</button>
           </div>
         </div>
-      </div>
+      </details>
     </section>
   </main>
   </div>
 
-  <nav id="bottomNav" class="bottom-nav bottom-nav-5" aria-label="Main navigation">
+  <nav id="bottomNav" class="bottom-nav" aria-label="Main navigation">
     <button type="button" class="nav-btn active" data-nav="setup">
-      <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
       <span>Record</span>
     </button>
     <button type="button" class="nav-btn" data-nav="journeys">
-      <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
       <span>Journeys</span>
     </button>
     <button type="button" class="nav-btn" data-nav="segments">
-      <svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
-      <span>Segs</span>
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+      <span>Segments</span>
     </button>
     <button type="button" class="nav-btn" data-nav="lab">
-      <svg class="nav-ico" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
       <span>Lab</span>
     </button>
-    <button type="button" class="nav-btn" data-nav="garage">
-      <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
-      <span>Garage</span>
+    <button type="button" class="nav-btn" data-nav="settings">
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      <span>Settings</span>
     </button>
   </nav>
 
@@ -921,20 +1010,20 @@
         <button type="button" id="fsNextEv" class="btn-mini">Ev ›</button>
       </div>
       <div class="row-tight">
-        <span id="fsTimeRead" class="mono" style="font-size:12px;">00:00 / 00:00</span>
+        <span id="fsTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
         <button type="button" id="btnCloseFs" class="btn-mini">✕ Close</button>
       </div>
     </div>
     <div id="fsTlViewport" class="fs-viewport">
       <canvas id="fsTimelineCanvas" class="fs-canvas"></canvas>
     </div>
-    <div class="fs-strip mono">
-      <span>Q <strong id="fsQ">--</strong></span>
-      <span>Jerk <strong id="fsJerk">--</strong></span>
-      <span>Sway <strong id="fsSway">--</strong></span>
-      <span>Buildup <strong id="fsLoad">--</strong></span>
-      <span>Spd <strong id="fsSpd">--</strong></span>
-      <span>Mic <strong id="fsMic">--</strong></span>
+    <div class="fs-strip">
+      <span>Q <strong id="fsQ" class="mono">--</strong></span>
+      <span>Jerk <strong id="fsJerk" class="mono">--</strong></span>
+      <span>Sway <strong id="fsSway" class="mono">--</strong></span>
+      <span>Buildup <strong id="fsLoad" class="mono">--</strong></span>
+      <span>Spd <strong id="fsSpd" class="mono">--</strong></span>
+      <span>Mic <strong id="fsMic" class="mono">--</strong></span>
     </div>
   </div>
 

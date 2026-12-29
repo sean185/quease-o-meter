@@ -1,4 +1,4 @@
-const CACHE_NAME = 'queaseometer-pwa-v42';
+const CACHE_NAME = 'queaseometer-pwa-v46';
 const ASSETS = [
   './',
   './index.html',
