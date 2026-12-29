@@ -56,7 +56,7 @@ let activeReviewId = null;
 let lastReviewData = null;
 let sgInfraCache = null;
 const tileImgCache = new Map();
-let pbState = { playing: false, idx: 0, speed: 5, follow: true, camLat: null, camLon: null, camZ: null, tlZoom: 1, tlOverlay: 'speed', showTrimmed: true, fsOpen: false, timer: null, buildup: [] };
+let pbState = { playing: false, idx: 0, speed: 5, follow: true, camLat: null, camLon: null, camZ: null, tlWinS: 0, tlOverlay: 'speed', showTrimmed: true, fsOpen: false, timer: null, buildup: [] };
 let segMapState = { segs: [], withLoc: [], selectedId: null, camLat: null, camLon: null, camZ: null, names: {} };
 let calState = { running: false, result: null };
 let stopArmed = false;
@@ -1317,9 +1317,18 @@ function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#8ea0b5';
 }
 
+function computeTimelineZoom(spanT, isFs = false) {
+  const winS = isFs ? (pbState.tlWinS > 0 ? pbState.tlWinS : 300) : (pbState.tlWinS || 0);
+  if (!winS || winS <= 0) return 1;
+  return Math.max(1, Math.min(20, spanT / winS));
+}
+
 function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, playheadT, handlingWindows = [], isFs = false) {
   if (!c || !vp) return;
-  const zFactor = isFs ? Math.max(2, pbState.tlZoom || 1) : (pbState.tlZoom || 1);
+  const minT0 = (timeline && timeline.length) ? (timeline[0].t || 0) : 0;
+  const maxT0 = Math.max(durationS || 1, (timeline && timeline.length) ? (timeline[timeline.length - 1].t || 1) : 1, minT0 + 1);
+  const spanT0 = Math.max(1, maxT0 - minT0);
+  const zFactor = computeTimelineZoom(spanT0, isFs);
   const baseW = Math.max(280, (vp.clientWidth || 320) - 2);
   const W = Math.round(baseW * zFactor);
   const H = isFs ? Math.max(210, (vp.clientHeight || 260) - 2) : 124;
@@ -1412,14 +1421,17 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     });
   }
 
-  // 4. Time axis ticks
-  const totalM = Math.max(1, Math.ceil(maxT / 60));
-  const stepM = zFactor >= 4 ? 1 : (totalM > 15 ? 5 : (totalM > 6 ? 2 : 1));
+  // 4. Time axis ticks adapted to visible window scale
+  const visibleWinS = spanT / zFactor;
   ctx.fillStyle = cssVar('--muted');
   ctx.textAlign = 'center';
-  if (maxT < 90) {
-    for (let s = 0; s <= maxT; s += 15) ctx.fillText(`${s}s`, xOf(s), H - 6);
+  if (visibleWinS <= 90) {
+    for (let s = Math.ceil(minT / 15) * 15; s <= maxT; s += 15) {
+      ctx.fillText(formatMmss(s), xOf(s), H - 6);
+    }
   } else {
+    const totalM = Math.max(1, Math.ceil(maxT / 60));
+    const stepM = visibleWinS <= 360 ? 1 : (totalM > 15 ? 5 : (totalM > 6 ? 2 : 1));
     for (let m = Math.ceil(minT / 60); m <= totalM; m += stepM) {
       if (m * 60 >= minT && m * 60 <= maxT) ctx.fillText(`${m}m`, xOf(m * 60), H - 6);
     }
@@ -1714,11 +1726,12 @@ function renderReviewEvents(events) {
     const infraTag = e.infra && e.infra !== 'no_gps'
       ? `<span class="infra-pill ${e.infra}">${e.infra.replace('_', ' ')}${e.infra_dist_m !== null && e.infra_dist_m !== undefined ? ` ${e.infra_dist_m}m` : ''}</span>`
       : '';
+    const tagCls = e.type === 'qpeak' ? (e.value >= 60 ? 'qrough' : 'qwatch') : e.type;
     return `
     <div class="ev-item">
       <div class="row-tight" style="flex-wrap:wrap;">
         <span class="mono muted">${e.mmss}</span>
-        <span class="ev-tag ${e.type}">${e.label}</span>
+        <span class="ev-tag ${tagCls}">${e.label}</span>
         ${infraTag}
       </div>
       <span class="mono"><strong>${e.value}</strong> ${e.unit}</span>
@@ -2932,7 +2945,11 @@ function attachSmartTimelineScrub(c, isFs = false) {
     pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
     renderPlaybackFrame();
   };
-  const isZoomed = () => (isFs ? Math.max(2, pbState.tlZoom || 1) : (pbState.tlZoom || 1)) > 1;
+  const isZoomed = () => {
+    const tl = lastReviewData?.timeline;
+    const spanT = (tl && tl.length > 1) ? Math.max(1, tl[tl.length - 1].t - (tl[0].t || 0)) : 1;
+    return computeTimelineZoom(spanT, isFs) > 1.05;
+  };
 
   c.addEventListener('pointerdown', (ev) => {
     downX = ev.clientX;
@@ -2971,7 +2988,7 @@ $('tlOverlaySel').addEventListener('change', () => {
 
 document.querySelectorAll('.tl-zbtn').forEach((btn) => {
   btn.addEventListener('click', () => {
-    pbState.tlZoom = Number(btn.dataset.tlz) || 1;
+    pbState.tlWinS = Number(btn.dataset.tlwin) || 0;
     document.querySelectorAll('.tl-zbtn').forEach((b) => b.classList.toggle('active-pill', b === btn));
     renderPlaybackFrame();
   });

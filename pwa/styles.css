@@ -511,6 +511,7 @@ h2 { margin: 0; font-size: 14px; }
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .tl-svg { width: 100%; height: 78px; display: block; }
@@ -556,7 +557,8 @@ h2 { margin: 0; font-size: 14px; }
   color: var(--accent);
 }
 .ev-tag.bump { background: rgba(251, 191, 36, 0.15); color: var(--watch); }
-.ev-tag.qpeak { background: rgba(248, 113, 113, 0.15); color: var(--rough); }
+.ev-tag.qwatch { background: rgba(251, 191, 36, 0.18); color: var(--watch); }
+.ev-tag.qrough, .ev-tag.qpeak { background: rgba(248, 113, 113, 0.18); color: var(--rough); }
 
 .vib-row { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; }
 .vib-track {
