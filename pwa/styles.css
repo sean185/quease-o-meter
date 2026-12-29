@@ -519,7 +519,71 @@ h2 {
   margin: 0;
 }
 
-/* Sensor Cards (Setup — with inline readiness status) */
+/* Compact Placement Card */
+.placement-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.placement-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.placement-lbl {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.placement-select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.placement-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.placement-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  cursor: pointer;
+  padding: 2px 0;
+  width: fit-content;
+}
+
+.placement-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Sensor Cards (Whole-Tile On/Off Toggles) */
 .sensor-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -531,28 +595,82 @@ h2 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  min-height: 76px;
+  gap: 6px;
+  min-height: 74px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  padding: 10px 36px 10px 12px;
+  padding: 11px 12px;
   cursor: pointer;
-  transition: border-color 140ms ease;
+  user-select: none;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.sensor-chip:hover {
+  border-color: var(--accent-border);
+}
+
+.sensor-chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .sensor-chip:has(input:checked) {
+  background: var(--accent-soft);
   border-color: var(--accent-border);
+}
+
+.sensor-chip:not(:has(input:checked)) {
+  opacity: 0.78;
 }
 
 .sensor-chip input {
   position: absolute;
-  top: 12px;
-  right: 11px;
-  width: 18px;
-  height: 18px;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
   margin: 0;
-  accent-color: var(--accent);
+  pointer-events: none;
+}
+
+.sensor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tile-switch {
+  width: 32px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--track);
+  border: 1px solid var(--border);
+  position: relative;
+  flex-shrink: 0;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.tile-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.sensor-chip:has(input:checked) .tile-switch {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.sensor-chip:has(input:checked) .tile-switch::after {
+  transform: translateX(14px);
+  background: var(--on-accent);
 }
 
 .sensor-item {

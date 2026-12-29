@@ -30,11 +30,11 @@ const PLACEMENT_LABELS = {
 };
 
 const PLACEMENT_HINTS = {
-  console_rigid: '<strong>Rigid flatbed:</strong> Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.',
-  dash_vent: '<strong>Dash / vent mount:</strong> Good for roll &amp; 1–4 Hz ride; vent clips can buzz at 10–20 Hz.',
-  front_seat_cushion: '<strong>Front seat cushion:</strong> Foam softens 10–20 Hz tyre harshness (~30–60%), while roll &amp; 1–2 Hz body float stay comparable.',
-  rear_seat_cushion: '<strong>Rear seat cushion:</strong> Foam softens 10–20 Hz; rear-axle position amplifies vertical heave &amp; motion sickness.',
-  handheld: '<strong>Handheld / pocket:</strong> Body movement adds noise; gravity-aligned vertical proxy still works.'
+  console_rigid: 'Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.',
+  dash_vent: 'Good for roll &amp; 1–4 Hz ride; vent clips can buzz at 10–20 Hz.',
+  front_seat_cushion: 'Foam softens 10–20 Hz tyre harshness (~30–60%), while roll &amp; 1–2 Hz body float stay comparable.',
+  rear_seat_cushion: 'Foam softens 10–20 Hz; rear-axle position amplifies vertical heave &amp; motion sickness.',
+  handheld: 'Gravity sensor keeps vertical vs. horizontal aligned at any angle; hand movement adds noise.'
 };
 
 const MOUNT_HINTS = {
@@ -383,7 +383,7 @@ if (colorSchemeMq && colorSchemeMq.addEventListener) {
 const SUB_PAGES = new Set(['review', 'compare', 'garage', 'calibrate']);
 const SUB_TITLES = {
   setup: 'Local-first live journey meter',
-  calibrate: 'Stationary sensor calibration',
+  calibrate: 'Detected sensors & calibration',
   journeys: 'Saved journeys',
   hud: 'Recording in foreground',
   review: 'Journey playback & review',
@@ -502,18 +502,78 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
+let swRegistration = null;
+let pwaMeta = { version: null, cached_at_iso: null };
+
+async function readPwaMeta() {
+  if (!('caches' in window)) return pwaMeta;
   try {
-    await navigator.serviceWorker.register('./sw.js');
-    $('connPill').textContent = navigator.onLine ? 'Cached · local' : 'Offline';
+    const resp = await caches.match('./__pwa_meta.json');
+    if (resp && resp.ok) {
+      const data = await resp.json();
+      if (data?.version) {
+        pwaMeta = data;
+        return pwaMeta;
+      }
+    }
+    const keys = await caches.keys();
+    const match = keys.find((k) => k.startsWith('queaseometer-pwa-'));
+    if (match) pwaMeta = { version: match.replace('queaseometer-pwa-', ''), cached_at_iso: pwaMeta.cached_at_iso };
+  } catch { /* ignore */ }
+  return pwaMeta;
+}
+
+function renderPwaStatus() {
+  const pill = $('connPill');
+  const ver = pwaMeta.version;
+  const cachedStr = pwaMeta.cached_at_iso ? formatDateTime(pwaMeta.cached_at_iso) : null;
+  if (pill) {
+    if (!('serviceWorker' in navigator)) {
+      pill.textContent = 'No cache';
+      pill.className = 'pill pill-muted';
+      pill.title = 'Service Worker unavailable';
+    } else if (!navigator.onLine) {
+      pill.textContent = ver ? `Offline · ${ver}` : 'Offline';
+      pill.className = 'pill pill-warn mono';
+      pill.title = cachedStr ? `Offline · PWA ${ver || ''} cached ${cachedStr}` : 'Offline mode';
+    } else {
+      pill.textContent = ver ? `PWA ${ver}` : 'PWA';
+      pill.className = 'pill pill-muted mono';
+      pill.title = cachedStr ? `PWA ${ver || ''} · Last cached ${cachedStr}` : 'PWA cached locally';
+    }
+  }
+  if ($('setPwaVersion')) $('setPwaVersion').textContent = ver || 'Uncached';
+  if ($('setPwaCached')) $('setPwaCached').textContent = cachedStr || '--';
+}
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    renderPwaStatus();
+    return;
+  }
+  try {
+    swRegistration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+    const refreshMeta = async () => { await readPwaMeta(); renderPwaStatus(); };
+    const watchWorker = (w) => {
+      if (!w) return;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' || w.state === 'activated') refreshMeta();
+      });
+    };
+    watchWorker(swRegistration.installing || swRegistration.waiting);
+    swRegistration.addEventListener('updatefound', () => watchWorker(swRegistration.installing));
+    navigator.serviceWorker.addEventListener('controllerchange', refreshMeta);
+    await refreshMeta();
   } catch {
-    $('connPill').textContent = 'SW unavailable';
+    if ($('connPill')) {
+      $('connPill').textContent = 'No cache';
+      $('connPill').title = 'Service Worker unavailable';
+    }
   }
 }
 
-window.addEventListener('online', () => { $('connPill').textContent = 'Cached · local'; });
-window.addEventListener('offline', () => { $('connPill').textContent = 'Offline'; });
+window.addEventListener('online', renderPwaStatus);
+window.addEventListener('offline', renderPwaStatus);
 
 // Wake Lock management (keeps screen awake & unlocked while recording in foreground)
 function setWakeBadge(state) {
@@ -570,38 +630,58 @@ async function releaseWakeLock() {
 function updatePreflight() {
   const hasGeneric = 'LinearAccelerationSensor' in window;
   const hasDeviceMotion = 'DeviceMotionEvent' in window;
+  const imuOn = $('chkImu') ? $('chkImu').checked : true;
   const imuEl = $('pfImu');
+  const subImu = $('subImu');
   if (imuEl) {
-    if (hasGeneric) {
-      imuEl.textContent = 'Generic Sensor';
+    if (!imuOn) {
+      imuEl.textContent = 'Off';
+      imuEl.className = 'sensor-status status-muted';
+      if (subImu) { subImu.textContent = 'No motion scoring'; subImu.classList.remove('hidden'); }
+    } else if (hasGeneric || hasDeviceMotion) {
+      imuEl.textContent = 'Ready';
       imuEl.className = 'sensor-status status-ok';
-    } else if (hasDeviceMotion) {
-      imuEl.textContent = 'DeviceMotion';
-      imuEl.className = 'sensor-status status-ok';
+      imuEl.title = hasGeneric ? 'W3C Generic Sensor API' : 'DeviceMotion API';
+      if (subImu) {
+        const hz = savedCalibration?.hz;
+        if (hz) {
+          subImu.textContent = `${hz} Hz detected`;
+          subImu.classList.remove('hidden');
+        } else {
+          subImu.classList.add('hidden');
+        }
+      }
     } else {
       imuEl.textContent = 'Simulator only';
       imuEl.className = 'sensor-status status-warn';
+      if (subImu) { subImu.textContent = 'No browser IMU'; subImu.classList.remove('hidden'); }
     }
   }
 
   const gpsEl = $('pfGps');
+  const subGps = $('subGps');
   const gpsOn = $('chkGps').checked;
+  if (subGps) subGps.classList.toggle('hidden', gpsOn);
   if (gpsEl) {
     gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'Ready' : 'Unsupported') : 'Off';
     gpsEl.className = gpsOn ? (('geolocation' in navigator) ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
   }
 
   const micEl = $('pfMic');
+  const subMic = $('subMic');
   const micOn = $('chkMic').checked;
   const hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  if (subMic) subMic.classList.toggle('hidden', !micOn);
   if (micEl) {
     micEl.textContent = micOn ? (hasMic ? 'Ready' : 'Unsupported') : 'Off';
     micEl.className = micOn ? (hasMic ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
   }
 
   const wkEl = $('pfWake');
+  const subWake = $('subWake');
   const wkOn = $('chkWake').checked;
   const hasWk = 'wakeLock' in navigator;
+  if (subWake) subWake.classList.toggle('hidden', wkOn);
   if (wkEl) {
     wkEl.textContent = wkOn ? (hasWk ? 'Ready' : 'Unsupported') : 'Off';
     wkEl.className = wkOn ? (hasWk ? 'sensor-status status-ok' : 'sensor-status status-warn') : 'sensor-status status-muted';
@@ -2081,6 +2161,7 @@ function updateHomeCalibBadge() {
   }
   if (el) { el.textContent = txt; el.style.color = col; }
   if (setLbl) { setLbl.textContent = txt; setLbl.style.color = col; }
+  updatePreflight();
 }
 
 function updateGarageSummaries() {
@@ -2099,6 +2180,7 @@ function renderCalibrationResult(res) {
     $('calGradePill').textContent = 'Not run';
     $('calGradePill').className = 'pill pill-muted';
     $('calImuStep').textContent = '--';
+    if ($('calImuDrops')) $('calImuDrops').textContent = '--';
     $('calImuFloor').textContent = '--';
     $('calGravStd').textContent = '--';
     $('calMicFloor').textContent = '--';
@@ -2110,6 +2192,11 @@ function renderCalibrationResult(res) {
   $('calGradePill').textContent = res.grade;
   $('calGradePill').className = res.grade === 'High Precision' ? 'pill pill-ok' : 'pill pill-warn';
   $('calImuStep').textContent = `${res.hz} Hz · step ${res.min_step} m/s²${res.dm_step ? ` (DM ${res.dm_step})` : ''}`;
+  if ($('calImuDrops')) {
+    $('calImuDrops').textContent = res.drop_pct != null
+      ? `${res.drop_pct.toFixed(1)}% · max ${res.max_gap_ms} ms`
+      : '--';
+  }
   $('calImuFloor').textContent = `${res.ah_p50} / ${res.ah_p90} m/s²`;
   $('calGravStd').textContent = res.grav_std !== null ? `${res.grav_std} m/s²` : 'N/A';
   $('calMicFloor').textContent = res.mic_p50 !== null ? `${res.mic_p50} dBFS` : 'OFF / unavailable';
@@ -2118,10 +2205,65 @@ function renderCalibrationResult(res) {
   $('btnApplyCalib').disabled = false;
 }
 
+async function renderDeviceSpecs() {
+  const hasLin = 'LinearAccelerationSensor' in window;
+  const hasGrav = 'GravitySensor' in window;
+  const hasGyro = 'Gyroscope' in window;
+  const hasDm = 'DeviceMotionEvent' in window;
+  const hasGps = 'geolocation' in navigator;
+  const hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  const hasWake = 'wakeLock' in navigator;
+  const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+  const ctxPill = $('sysContextPill');
+  if (ctxPill) {
+    ctxPill.textContent = window.isSecureContext ? 'Secure' : 'Insecure';
+    ctxPill.className = window.isSecureContext ? 'pill pill-ok' : 'pill pill-warn';
+  }
+  if ($('sysImuApi')) {
+    $('sysImuApi').textContent = hasLin ? 'Generic Sensor API' : (hasDm ? 'DeviceMotion API' : 'Unavailable');
+  }
+  if ($('sysMotionStreams')) {
+    const parts = [];
+    if (hasLin) parts.push('LinearAccel');
+    if (hasGrav) parts.push('Gravity');
+    if (hasGyro) parts.push('Gyro');
+    if (!parts.length && hasDm) parts.push('DeviceMotion fallback');
+    $('sysMotionStreams').textContent = parts.length ? parts.join(' · ') : 'None detected';
+  }
+  if ($('sysGps')) $('sysGps').textContent = hasGps ? 'Supported' : 'Unavailable';
+  if ($('sysMic')) $('sysMic').textContent = hasMic ? 'Supported (uncalibrated dBFS)' : 'Unavailable';
+  if ($('sysWake')) $('sysWake').textContent = hasWake ? 'Supported' : 'Unavailable';
+
+  if ($('sysDisplayMode')) $('sysDisplayMode').textContent = isStandalone ? 'Installed PWA (standalone)' : 'Browser tab';
+  if ($('sysViewport')) {
+    const dpr = Number(window.devicePixelRatio || 1).toFixed(2).replace(/\.00$/, '');
+    $('sysViewport').textContent = `${window.innerWidth}×${window.innerHeight} · ${dpr}× DPR`;
+  }
+  if ($('sysHardware')) {
+    const cores = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} cores` : '? cores';
+    const ram = navigator.deviceMemory ? ` · ${navigator.deviceMemory} GB RAM` : '';
+    $('sysHardware').textContent = `${cores}${ram}`;
+  }
+  const est = await getStorageEstimate();
+  if ($('sysStorage')) {
+    $('sysStorage').textContent = est.supported
+      ? `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} (${est.persisted ? 'persisted' : 'temp'})`
+      : 'Unavailable';
+  }
+  await readPwaMeta();
+  if ($('sysPwaCache')) {
+    const ver = pwaMeta.version || 'uncached';
+    const ts = pwaMeta.cached_at_iso ? ` · ${formatDateTime(pwaMeta.cached_at_iso)}` : '';
+    $('sysPwaCache').textContent = `${ver}${ts}`;
+  }
+}
+
 function openCalibrateView(push = true) {
   $('calProgressBar').style.width = '0%';
   $('calStatusMsg').classList.add('hidden');
   renderCalibrationResult(savedCalibration);
+  renderDeviceSpecs();
   showView('calibrate', { push });
 }
 
@@ -2161,6 +2303,7 @@ async function runStationaryCalibration() {
   const t0 = performance.now();
 
   const accelAx = [];
+  const accelTs = [];
   const ahSamples = [];
   const gravZ = [];
   const dmAx = [];
@@ -2175,6 +2318,7 @@ async function runStationaryCalibration() {
       la.addEventListener('reading', () => {
         const ax = la.x || 0, ay = la.y || 0, az = la.z || 0;
         accelAx.push(ax);
+        accelTs.push(performance.now());
         ahSamples.push(horizontalAccelMag(ax, ay, az, latestG?.x ?? null, latestG?.y ?? null, latestG?.z ?? null));
       });
       la.start();
@@ -2197,6 +2341,7 @@ async function runStationaryCalibration() {
       dmAx.push(acc.x);
       if (sensors.length === 0) {
         accelAx.push(acc.x);
+        accelTs.push(performance.now());
         ahSamples.push(Math.sqrt(acc.x * acc.x + (acc.y || 0) ** 2 + (acc.z || 0) ** 2));
       }
     }
@@ -2252,6 +2397,21 @@ async function runStationaryCalibration() {
   if (audioCtx) audioCtx.close().catch(() => {});
 
   const hz = Number((accelAx.length / (durationMs / 1000)).toFixed(1));
+  let dropPct = null;
+  let maxGapMs = null;
+  if (accelTs.length >= 10) {
+    const dts = [];
+    for (let i = 1; i < accelTs.length; i++) {
+      const dt = accelTs[i] - accelTs[i - 1];
+      if (dt > 0) dts.push(dt);
+    }
+    if (dts.length >= 5) {
+      const medDt = percentile(dts, 50) || 0;
+      const drops = medDt > 0 ? dts.filter((dt) => dt > medDt * 1.5).length : 0;
+      dropPct = Number(((drops / dts.length) * 100).toFixed(1));
+      maxGapMs = Math.round(Math.max(...dts));
+    }
+  }
   const minStep = calcMinStep(accelAx);
   const dmStep = dmAx.length > 10 ? calcMinStep(dmAx) : null;
   const ahP50 = Number((percentile(ahSamples, 50) ?? 0).toFixed(4));
@@ -2273,6 +2433,8 @@ async function runStationaryCalibration() {
   const result = {
     measured_at: new Date().toISOString(),
     hz,
+    drop_pct: dropPct,
+    max_gap_ms: maxGapMs,
     min_step: minStep,
     dm_step: dmStep,
     ah_p50: ahP50,
@@ -2853,6 +3015,8 @@ async function openSettingsView(push = true) {
   if ($('setDurFmt')) $('setDurFmt').value = durFmtPref;
   updateGarageSummaries();
   updateHomeCalibBadge();
+  await readPwaMeta();
+  renderPwaStatus();
   $('setDriverStyle').checked = driverStyleEnabled;
   $('setFastEma').value = meterConfig.fast_ema_s;
   $('setSlowEma').value = meterConfig.slow_ema_s;
@@ -2958,7 +3122,7 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
   });
 });
 
-['chkGps', 'chkMic', 'chkWake'].forEach((id) => {
+['chkImu', 'chkGps', 'chkMic', 'chkWake'].forEach((id) => {
   $(id).addEventListener('change', () => {
     updatePreflight();
     savePref('sensors', {
@@ -3142,6 +3306,7 @@ $('setDateFmt')?.addEventListener('change', async () => {
   dateFmtPref = $('setDateFmt').value || 'ymd_24';
   await savePref('dateFmt', dateFmtPref);
   await renderSavedList();
+  renderPwaStatus();
 });
 
 $('setDurFmt')?.addEventListener('change', async () => {
@@ -3249,6 +3414,20 @@ $('btnResetConfig').addEventListener('click', async () => {
   const m = $('setMsg');
   m.textContent = 'Reset to defaults.';
   m.classList.remove('hidden');
+});
+
+$('btnCheckUpdate')?.addEventListener('click', async () => {
+  const btn = $('btnCheckUpdate');
+  if (btn) btn.textContent = 'Checking…';
+  try {
+    if (swRegistration) await swRegistration.update();
+    await readPwaMeta();
+    renderPwaStatus();
+    if (btn) btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Checked';
+  } catch {
+    if (btn) btn.textContent = 'Check failed';
+  }
+  setTimeout(() => { if (btn) btn.textContent = 'Check Update'; }, 2500);
 });
 
 $('btnPersist').addEventListener('click', async () => {

@@ -65,7 +65,7 @@
         </div>
       </div>
       <div class="topbar-right">
-        <span id="connPill" class="pill pill-muted">Offline-ready</span>
+        <span id="connPill" class="pill pill-muted mono" title="PWA offline cache status">PWA</span>
       </div>
     </header>
 
@@ -100,57 +100,70 @@
           </span>
         </button>
 
-        <div class="callout">
-          <label class="field-label">Phone Placement
-            <select id="selPlacement" class="field-select" aria-label="Phone placement">
+        <div class="placement-box">
+          <div class="placement-row">
+            <label for="selPlacement" class="placement-lbl">Placement</label>
+            <select id="selPlacement" class="placement-select" aria-label="Phone placement">
               <option value="console_rigid">Center Console / Flatbed (Rigid)</option>
               <option value="dash_vent">Dashboard / Vent Mount</option>
               <option value="front_seat_cushion">Front Passenger Seat (Cushion)</option>
               <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
               <option value="handheld">Handheld / Pocket</option>
             </select>
-          </label>
-          <p id="mountTip"><strong>Car mount:</strong> <strong>Flat, screen-up, top forward</strong> on a rigid surface.</p>
-          <label class="check-inline">
+          </div>
+          <p id="mountTip" class="placement-tip">Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.</p>
+          <label class="placement-check">
             <input type="checkbox" id="chkMount" checked />
             <span>Rigid flat mount confirmed</span>
           </label>
         </div>
 
         <div class="sensor-grid">
-          <label class="sensor-chip">
-            <div>
+          <label class="sensor-chip" title="IMU (Inertial Measurement Unit) — your phone's accelerometer & gyroscope">
+            <div class="sensor-head">
               <div class="sensor-title">IMU <span class="tag">Core</span></div>
-              <div class="sensor-sub">~60 Hz cap</div>
+              <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <span id="pfImu" class="sensor-status">Checking</span>
+            <div>
+              <div id="subImu" class="sensor-sub hidden"></div>
+              <span id="pfImu" class="sensor-status">Checking</span>
+            </div>
             <input type="checkbox" id="chkImu" checked />
           </label>
 
           <label class="sensor-chip">
-            <div>
+            <div class="sensor-head">
               <div class="sensor-title">GPS</div>
-              <div class="sensor-sub">Off = no coords</div>
+              <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <span id="pfGps" class="sensor-status">Ready</span>
+            <div>
+              <div id="subGps" class="sensor-sub hidden">No coords stored</div>
+              <span id="pfGps" class="sensor-status">Ready</span>
+            </div>
             <input type="checkbox" id="chkGps" checked />
           </label>
 
           <label class="sensor-chip" title="Browser mic recording can trigger car Bluetooth hands-free call mode">
-            <div>
+            <div class="sensor-head">
               <div class="sensor-title">Mic dBFS</div>
-              <div class="sensor-sub">Proxy ≠ dBA · triggers BT</div>
+              <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <span id="pfMic" class="sensor-status status-muted">Off</span>
+            <div>
+              <div id="subMic" class="sensor-sub hidden">Proxy ≠ dBA · triggers BT</div>
+              <span id="pfMic" class="sensor-status status-muted">Off</span>
+            </div>
             <input type="checkbox" id="chkMic" />
           </label>
 
           <label class="sensor-chip">
-            <div>
+            <div class="sensor-head">
               <div class="sensor-title">Wake Lock</div>
-              <div class="sensor-sub">Keep screen awake</div>
+              <span class="tile-switch" aria-hidden="true"></span>
             </div>
-            <span id="pfWake" class="sensor-status">Checking</span>
+            <div>
+              <div id="subWake" class="sensor-sub hidden">Screen may sleep</div>
+              <span id="pfWake" class="sensor-status">Checking</span>
+            </div>
             <input type="checkbox" id="chkWake" checked />
           </label>
         </div>
@@ -171,12 +184,41 @@
       </p>
     </section>
 
-    <!-- SUB-PAGE: STATIONARY NOISE-FLOOR CALIBRATION -->
+    <!-- SUB-PAGE: DEVICE SPECS & STATIONARY CALIBRATION -->
     <section id="view-calibrate" class="view hidden">
       <div class="card">
         <div class="row-between">
           <div>
-            <h1>Stationary Calibration</h1>
+            <h1>Device &amp; Sensors</h1>
+            <p class="sub">Detected browser APIs &amp; hardware capabilities on this device</p>
+          </div>
+          <span id="sysContextPill" class="pill pill-muted">--</span>
+        </div>
+
+        <div class="audit-box">
+          <div class="audit-title">Detected Sensor APIs</div>
+          <p class="sub" style="margin:0;"><strong>IMU</strong> (Inertial Measurement Unit) is your phone's built-in accelerometer and gyroscope used to measure bumps, sway, and braking.</p>
+          <div class="row-between audit-row"><span>IMU API</span><span id="sysImuApi">--</span></div>
+          <div class="row-between audit-row"><span>Motion streams</span><span id="sysMotionStreams">--</span></div>
+          <div class="row-between audit-row"><span>GPS / Geolocation</span><span id="sysGps">--</span></div>
+          <div class="row-between audit-row"><span>Microphone (Audio)</span><span id="sysMic">--</span></div>
+          <div class="row-between audit-row"><span>Screen Wake Lock</span><span id="sysWake">--</span></div>
+        </div>
+
+        <div class="audit-box">
+          <div class="audit-title">Runtime &amp; PWA Environment</div>
+          <div class="row-between audit-row"><span>Display mode</span><span id="sysDisplayMode">--</span></div>
+          <div class="row-between audit-row"><span>Viewport / DPR</span><span id="sysViewport" class="mono">--</span></div>
+          <div class="row-between audit-row"><span>CPU / Memory</span><span id="sysHardware" class="mono">--</span></div>
+          <div class="row-between audit-row"><span>Storage / Quota</span><span id="sysStorage" class="mono">--</span></div>
+          <div class="row-between audit-row"><span>PWA Cache</span><span id="sysPwaCache" class="mono">--</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h2>Stationary Calibration</h2>
             <p class="sub">Keep phone completely still on its mount for 8 seconds</p>
           </div>
           <span id="calGradePill" class="pill pill-muted">Not run</span>
@@ -192,6 +234,7 @@
         <div class="audit-box">
           <div class="audit-title">Measured Device Capability</div>
           <div class="row-between audit-row"><span>IMU rate / quantization step</span><span id="calImuStep" class="mono">--</span></div>
+          <div class="row-between audit-row"><span>Frame drops / max gap</span><span id="calImuDrops" class="mono">--</span></div>
           <div class="row-between audit-row"><span>Stationary |a_h| (P50 / P90)</span><span id="calImuFloor" class="mono">--</span></div>
           <div class="row-between audit-row"><span>Gravity stability (std)</span><span id="calGravStd" class="mono">--</span></div>
           <div class="row-between audit-row"><span>Mic idle floor (dBFS proxy)</span><span id="calMicFloor" class="mono">--</span></div>
@@ -733,7 +776,7 @@
           <ul class="lab-list">
             <li><strong>Phone dBFS ≠ dBA:</strong> Microphone level is uncalibrated relative digital level. Never treat it as regulatory SPL.</li>
             <li><strong>Missing ≠ silence:</strong> Pauses, backgrounding, or stalled sensors are always logged as explicit gaps — never zero.</li>
-            <li><strong>ISO 2631-1 proxies only:</strong> Phone IMUs cannot claim true seat/floor ISO compliance.</li>
+            <li><strong>ISO 2631-1 proxies only:</strong> Phone IMUs (Inertial Measurement Units — accelerometer &amp; gyroscope) cannot claim true seat/floor ISO compliance.</li>
             <li><strong>Mount requirement:</strong> Vehicle roll/pitch and longitudinal vs. lateral axes require a flat, rigid, screen-up mount (gravity-aligned vertical vs. horizontal split works regardless).</li>
             <li><strong>Foreground-only PWA:</strong> Browsers suspend sensors when backgrounded; Screen Wake Lock keeps the screen awake during a drive.</li>
           </ul>
@@ -824,7 +867,7 @@
             <span class="row-tight" style="min-width:0;">
               <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
               <span class="nav-row-text">
-                <span class="nav-row-title">Stationary Calibration</span>
+                <span class="nav-row-title">Device &amp; Calibration</span>
                 <span id="settingsCalibLabel" class="nav-row-sub">Noise floor: uncalibrated</span>
               </span>
             </span>
@@ -966,7 +1009,12 @@
           </span>
         </summary>
         <div class="acc-body">
-          <button type="button" id="btnPersist" class="btn-secondary">Request Persistent Storage</button>
+          <div class="row-between audit-row"><span>PWA Version</span><span id="setPwaVersion" class="mono">--</span></div>
+          <div class="row-between audit-row"><span>Last Cached</span><span id="setPwaCached" class="mono">--</span></div>
+          <div class="row-2">
+            <button type="button" id="btnCheckUpdate" class="btn-secondary">Check Update</button>
+            <button type="button" id="btnPersist" class="btn-secondary">Persist Storage</button>
+          </div>
           <div class="danger-zone">
             <button type="button" id="btnClearAll" class="btn-secondary btn-danger">Clear All Data</button>
           </div>

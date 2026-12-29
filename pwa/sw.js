@@ -1,4 +1,6 @@
-const CACHE_NAME = 'queaseometer-pwa-v46';
+const APP_VERSION = 'v48';
+const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
+const META_URL = './__pwa_meta.json';
 const ASSETS = [
   './',
   './index.html',
@@ -17,13 +19,19 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => Promise.all(
-        ASSETS.map((url) =>
+      .then((cache) => Promise.all([
+        ...ASSETS.map((url) =>
           fetch(new Request(url, { cache: 'no-cache' }))
             .then((resp) => (resp && resp.ok ? cache.put(url, resp) : null))
             .catch(() => null)
+        ),
+        cache.put(
+          META_URL,
+          new Response(JSON.stringify({ version: APP_VERSION, cached_at_iso: new Date().toISOString() }), {
+            headers: { 'Content-Type': 'application/json' }
+          })
         )
-      ))
+      ]))
       .then(() => self.skipWaiting())
   );
 });
