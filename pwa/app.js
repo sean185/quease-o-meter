@@ -2229,13 +2229,13 @@ async function renderSegmentsView() {
     card.className = `saved-item seg-card ${segMapState.selectedId === sg.id ? 'selected' : ''}`;
     card.innerHTML = `
       <div class="row-between">
-        <strong>${displayName} · ~${sg.approx_length_m} m</strong>
-        <div class="row-tight">
-          <span class="pill pill-ok">${sg.label}</span>
-          <button type="button" class="btn-mini seg-ren-btn">Rename</button>
-        </div>
+        <strong style="white-space:nowrap;">${displayName} · ~${sg.approx_length_m}m</strong>
+        <button type="button" class="btn-mini seg-ren-btn">Rename</button>
       </div>
-      <div class="saved-meta">${sg.n_trips} journeys · ${sg.cells} spatial cells (~60 m)</div>`;
+      <div class="row-between saved-meta" style="margin-top:2px;">
+        <span>${sg.n_trips} journeys · ${sg.cells} cells</span>
+        <span class="pill pill-ok">${sg.label}</span>
+      </div>`;
     card.addEventListener('click', () => {
       segMapState.selectedId = sg.id;
       if (sg.bounds) {
@@ -2388,7 +2388,7 @@ function drawLabVibChart(vib) {
   }
 
   $('labVibMeta').textContent = `${vib.fs_hz} Hz · ${vib.windows} win`;
-  const pad = { l: 42, r: 16, t: 22, b: 42 };
+  const pad = { l: 42, r: 16, t: 30, b: 42 };
   const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const maxRms = Math.max(0.15, ...vib.bands.filter((b) => b.available).map((b) => b.rms_ms2));
   const bw = pw / vib.bands.length;
@@ -2404,7 +2404,7 @@ function drawLabVibChart(vib) {
       ctx.fillStyle = cssVar('--fg');
       ctx.font = 'bold 11px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(b.rms_ms2.toFixed(3), x + w / 2, Math.max(pad.t + 12, y - 6));
+      ctx.fillText(b.rms_ms2.toFixed(3), x + w / 2, Math.max(14, y - 6));
     } else {
       ctx.strokeStyle = 'rgba(142,160,181,0.35)';
       ctx.setLineDash([3, 3]);
