@@ -4,12 +4,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Quease-o-meter" />
   <title>Quease-o-meter</title>
   <link id="appManifest" rel="manifest" href="./manifest.webmanifest" />
   <script>
     if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.local')) {
       document.getElementById('appManifest').href = './manifest-dev.webmanifest';
       document.title = 'Quease-o-meter (Test)';
+      const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+      if (appleTitle) appleTitle.content = 'Quease-o-meter (Test)';
     }
   </script>
   <link rel="icon" type="image/jpeg" href="./icon.jpg" />

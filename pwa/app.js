@@ -907,6 +907,24 @@ function startSimStream(s) {
   }, 20);
 }
 
+let iosMotionPermissionGranted = false;
+async function requestIosMotionPermissionIfNeeded() {
+  if (iosMotionPermissionGranted) return { ok: true };
+  if (typeof DeviceMotionEvent === 'undefined' || typeof DeviceMotionEvent.requestPermission !== 'function') {
+    return { ok: true };
+  }
+  try {
+    const res = await DeviceMotionEvent.requestPermission();
+    if (res === 'granted') {
+      iosMotionPermissionGranted = true;
+      return { ok: true };
+    }
+    return { ok: false, reason: 'Motion permission denied. Allow Motion & Orientation Access in Safari.' };
+  } catch (err) {
+    return { ok: false, reason: `Motion permission request failed (${err?.name || 'iOS'}).` };
+  }
+}
+
 async function startImu(s) {
   if (!s.sensorsEnabled.imu) {
     s.source = 'none';
@@ -971,39 +989,46 @@ async function startImu(s) {
   }
 
   if ('DeviceMotionEvent' in window) {
-    if (typeof DeviceMotionEvent.requestPermission === 'function') {
-      try {
-        const res = await DeviceMotionEvent.requestPermission();
-        if (res !== 'granted') {
-          showHudError('Motion permission denied.');
-          return;
-        }
-      } catch {
-        showHudError('Motion permission request failed.');
+    if (!iosMotionPermissionGranted && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const perm = await requestIosMotionPermissionIfNeeded();
+      if (!perm.ok) {
+        showHudError(perm.reason);
         return;
       }
     }
+    const DEG2RAD = Math.PI / 180;
     const handler = (ev) => {
       if (s.paused) return;
+      const t = (performance.now() - s.t0Perf) / 1000;
+      const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
       const acc = ev.acceleration;
       const accG = ev.accelerationIncludingGravity;
       if (acc && acc.x !== null) {
         if (accG && accG.x !== null) {
-          s.latestGrav = { x: accG.x - acc.x, y: accG.y - acc.y, z: accG.z - acc.z };
+          const gx = accG.x - acc.x;
+          const gy = accG.y - acc.y;
+          const gz = accG.z - acc.z;
+          s.latestGrav = { x: gx, y: gy, z: gz };
+          s.buffers.gravity.push({
+            time_ns: timeNs, t,
+            x: +gx.toFixed(4), y: +gy.toFixed(4), z: +gz.toFixed(4)
+          });
+          s.ts.gravity.push(t);
         }
         onAccelReading(acc.x, acc.y || 0, acc.z || 0);
       } else if (accG && accG.x !== null) {
         onAccelReading(accG.x, accG.y || 0, accG.z || 0);
       }
       if (ev.rotationRate && ev.rotationRate.alpha !== null) {
-        const t = (performance.now() - s.t0Perf) / 1000;
-        const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-        s.latestGyro = { x: ev.rotationRate.alpha || 0, y: ev.rotationRate.beta || 0, z: ev.rotationRate.gamma || 0 };
+        const rx = (ev.rotationRate.alpha || 0) * DEG2RAD;
+        const ry = (ev.rotationRate.beta || 0) * DEG2RAD;
+        const rz = (ev.rotationRate.gamma || 0) * DEG2RAD;
+        s.latestGyro = { x: rx, y: ry, z: rz };
         s.buffers.gyro.push({
           time_ns: timeNs, t,
-          x: +s.latestGyro.x.toFixed(4),
-          y: +s.latestGyro.y.toFixed(4),
-          z: +s.latestGyro.z.toFixed(4)
+          x: +rx.toFixed(4),
+          y: +ry.toFixed(4),
+          z: +rz.toFixed(4)
         });
         s.ts.gyro.push(t);
       }
@@ -1075,6 +1100,9 @@ async function startMic(s) {
     s.micStream = stream;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch { /* ignore */ }
+    }
     s.audioCtx = ctx;
     const src = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
@@ -1111,6 +1139,13 @@ async function beginRecording({ simulator = false } = {}) {
     gps: simulator ? false : $('chkGps').checked,
     mic: $('chkMic').checked
   };
+  // iOS Safari requires DeviceMotionEvent.requestPermission() synchronously inside the user tap
+  // BEFORE any other await (requestPersistence / acquireWakeLock) breaks the gesture stack.
+  let iosPermErr = null;
+  if (!simulator && sensorsEnabled.imu && !('LinearAccelerationSensor' in window)) {
+    const perm = await requestIosMotionPermissionIfNeeded();
+    if (!perm.ok) iosPermErr = perm.reason;
+  }
   await requestPersistence();
 
   const now = new Date();
@@ -1179,7 +1214,8 @@ async function beginRecording({ simulator = false } = {}) {
     if (sensorsEnabled.mic) $('hudMic').className = 'badge badge-ok';
     else { $('hudMic').textContent = 'MIC OFF'; $('hudMic').className = 'badge badge-muted'; }
   } else {
-    await startImu(s);
+    if (iosPermErr) showHudError(iosPermErr);
+    else await startImu(s);
     startGps(s);
     await startMic(s);
   }
@@ -1921,6 +1957,21 @@ async function runStationaryCalibration() {
   btn.disabled = true;
   btn.textContent = 'Measuring… keep phone still';
   $('calStatusMsg').classList.add('hidden');
+
+  // iOS Safari: request motion permission synchronously before any await
+  if (!('LinearAccelerationSensor' in window)) {
+    const perm = await requestIosMotionPermissionIfNeeded();
+    if (!perm.ok) {
+      calState.running = false;
+      btn.disabled = false;
+      btn.textContent = 'Run 8 s Stationary Calibration';
+      $('calStatusMsg').textContent = perm.reason;
+      $('calStatusMsg').classList.remove('hidden', 'text-calm');
+      $('calStatusMsg').classList.add('text-rough');
+      return;
+    }
+  }
+
   const durationMs = 8000;
   const t0 = performance.now();
 
@@ -1982,6 +2033,9 @@ async function runStationaryCalibration() {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        try { await audioCtx.resume(); } catch { /* ignore */ }
+      }
       const src = audioCtx.createMediaStreamSource(micStream);
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
