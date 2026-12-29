@@ -1,0 +1,3305 @@
+import { annotateEventsWithInfra, compareJourneys, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=35';
+import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup } from './dsp.js';
+import {
+  clearAllData,
+  deleteJourney,
+  getGarageState,
+  getJourney,
+  getPref,
+  getRawStreamRows,
+  getStorageEstimate,
+  listJourneys,
+  requestPersistence,
+  saveGarageState,
+  saveJourney,
+  savePref,
+  saveRawChunk,
+  updateJourneyFields
+} from './storage.js';
+import { buildSensorLoggerZip, triggerDownload } from './zip-export.js';
+
+const ARC_LEN = 270.18;
+const CHUNK_INTERVAL_MS = 10000;
+
+const MOUNT_HINTS = {
+  car: '<strong>Car mount:</strong> Place phone <strong>flat, screen-up, top pointing forward</strong> on a rigid surface.',
+  bus: '<strong>Bus passenger:</strong> Hold or place securely; IMU logs braking &amp; sway proxies.',
+  train: '<strong>Train passenger:</strong> Underground GPS gaps are expected; IMU stays continuous.'
+};
+
+// Elements
+const $ = (id) => document.getElementById(id);
+const views = {
+  setup: $('view-setup'),
+  calibrate: $('view-calibrate'),
+  journeys: $('view-journeys'),
+  hud: $('view-hud'),
+  review: $('view-review'),
+  compare: $('view-compare'),
+  segments: $('view-segments'),
+  lab: $('view-lab'),
+  garage: $('view-garage'),
+  settings: $('view-settings')
+};
+
+// App state
+let selectedMode = 'car';
+let meterConfig = { ...DEFAULT_METER_CONFIG };
+let defaultMapProvider = 'onemap';
+let savedCalibration = null;
+let driverStyleEnabled = true;
+let garageState = null;
+let wakeLockSentinel = null;
+let wakeWanted = true;
+let activeSession = null;
+let activeReviewId = null;
+let lastReviewData = null;
+let sgInfraCache = null;
+const tileImgCache = new Map();
+let pbState = { playing: false, idx: 0, speed: 5, follow: true, camLat: null, camLon: null, camZ: null, tlZoom: 1, tlOverlay: 'speed', showTrimmed: true, fsOpen: false, timer: null, buildup: [] };
+let segMapState = { segs: [], withLoc: [], selectedId: null, camLat: null, camLon: null, camZ: null, names: {} };
+let calState = { running: false, result: null };
+let stopArmed = false;
+let deleteArmed = false;
+let deleteArmTimer = null;
+let selectMode = false;
+let selectedIds = new Set();
+let multiDelArmed = false;
+let multiDelTimer = null;
+
+async function loadSgInfra() {
+  if (sgInfraCache) return sgInfraCache;
+  try {
+    const resp = await fetch('./sg-infra.json');
+    if (resp.ok) sgInfraCache = await resp.json();
+  } catch { /* stay resilient if missing */ }
+  return sgInfraCache;
+}
+
+function latLonToTile(lat, lon, z) {
+  const n = 2 ** z;
+  const x = ((lon + 180) / 360) * n;
+  const rad = (lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+  return { x, y };
+}
+
+function qScoreColor(q) {
+  if (q === null || q === undefined) return '#38bdf8';
+  if (q < 30) return '#34d399';
+  if (q < 60) return '#fbbf24';
+  return '#f87171';
+}
+
+function mapTileUrl(provider, z, x, y, theme) {
+  if (provider === 'osm') return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  if (provider === 'onemap') {
+    const style = theme === 'light' ? 'Default' : 'Night';
+    return `https://www.onemap.gov.sg/maps/tiles/${style}/${z}/${x}/${y}.png`;
+  }
+  if (provider === 'carto') {
+    const style = theme === 'light' ? 'light_all' : 'dark_all';
+    return `https://basemaps.cartocdn.com/${style}/${z}/${x}/${y}.png`;
+  }
+  return null;
+}
+
+function tileToLatLon(x, y, z) {
+  const n = 2 ** z;
+  const lon = (x / n) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n)));
+  return { lat: (latRad * 180) / Math.PI, lon };
+}
+
+function fitCameraForLocs(locRows, W = 640, H = 360) {
+  let latMin = Infinity, latMax = -Infinity, lonMin = Infinity, lonMax = -Infinity;
+  for (const r of locRows) {
+    if (r.lat < latMin) latMin = r.lat;
+    if (r.lat > latMax) latMax = r.lat;
+    if (r.lon < lonMin) lonMin = r.lon;
+    if (r.lon > lonMax) lonMax = r.lon;
+  }
+  const padLat = Math.max(0.0012, (latMax - latMin) * 0.18);
+  const padLon = Math.max(0.0018, (lonMax - lonMin) * 0.18);
+  latMin -= padLat; latMax += padLat; lonMin -= padLon; lonMax += padLon;
+  let z = 17;
+  while (z > 11) {
+    const p1 = latLonToTile(latMax, lonMin, z);
+    const p2 = latLonToTile(latMin, lonMax, z);
+    if ((p2.x - p1.x) * 256 <= W * 0.92 && (p2.y - p1.y) * 256 <= H * 0.92) break;
+    z--;
+  }
+  return { lat: (latMin + latMax) * 0.5, lon: (lonMin + lonMax) * 0.5, z, latMin, latMax, lonMin, lonMax };
+}
+
+function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', playheadFix = null) {
+  const canvas = $('revMapCanvas');
+  const note = $('revMapNote');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!locRows || locRows.length < 2) {
+    ctx.fillStyle = '#8ea0b5';
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No GPS path recorded for this journey', W / 2, H / 2);
+    note.textContent = 'GPS was OFF or had fewer than 2 fixes — zero coordinates stored.';
+    return;
+  }
+
+  const fit = fitCameraForLocs(locRows, W, H);
+  const { latMin, latMax, lonMin, lonMax } = fit;
+
+  if (pbState.camZ === null) {
+    pbState.camZ = pbState.follow ? Math.max(fit.z, 16) : fit.z;
+  }
+  if (pbState.follow && playheadFix) {
+    pbState.camLat = playheadFix.lat;
+    pbState.camLon = playheadFix.lon;
+  } else if (pbState.camLat === null || pbState.camLon === null) {
+    pbState.camLat = fit.lat;
+    pbState.camLon = fit.lon;
+  }
+
+  const floatZ = Math.max(11, Math.min(18.5, pbState.camZ));
+  const z = Math.max(11, Math.min(18, Math.round(floatZ)));
+  const fracScale = Math.pow(2, floatZ - z);
+  const tilePx = 256 * fracScale;
+
+  const centerTile = latLonToTile(pbState.camLat, pbState.camLon, z);
+  const useTiles = provider && provider !== 'offline';
+  const ox = W / 2;
+  const oy = H / 2;
+  const toXY = (lat, lon) => {
+    const pt = latLonToTile(lat, lon, z);
+    return [ox + (pt.x - centerTile.x) * tilePx, oy + (pt.y - centerTile.y) * tilePx];
+  };
+
+  const drawOverlay = () => {
+    if (!useTiles) {
+      ctx.strokeStyle = 'rgba(142, 160, 181, 0.14)';
+      ctx.lineWidth = 1;
+      for (let x = 40; x < W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 40; y < H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    }
+
+    if (infra?.layers) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
+      for (const [lat, lon] of (infra.layers.RoadHump || [])) {
+        if (lat < latMin || lat > latMax || lon < lonMin || lon > lonMax) continue;
+        const [x, y] = toXY(lat, lon);
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+      for (const [lat, lon] of (infra.layers.SpeedRegulatingStrip || [])) {
+        if (lat < latMin || lat > latMax || lon < lonMin || lon > lonMax) continue;
+        const [x, y] = toXY(lat, lon);
+        ctx.fillRect(x - 3, y - 3, 6, 6);
+      }
+    }
+
+    // Fast two-pointer walk across timeline to color GPS segments cleanly
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    let ti = 0;
+    const tLen = timeline ? timeline.length : 0;
+    for (let i = 1; i < locRows.length; i++) {
+      const a = locRows[i - 1], b = locRows[i];
+      if ((b.t - a.t) > 5.0) continue;
+      const tMid = (a.t + b.t) * 0.5;
+      while (ti + 1 < tLen && Math.abs(timeline[ti + 1].t - tMid) <= Math.abs(timeline[ti].t - tMid)) {
+        ti++;
+      }
+      const tlPt = (tLen > 0 && Math.abs(timeline[ti].t - tMid) <= 1.5) ? timeline[ti] : null;
+      ctx.strokeStyle = qScoreColor(tlPt ? tlPt.nausea_proxy : null);
+      const [x1, y1] = toXY(a.lat, a.lon);
+      const [x2, y2] = toXY(b.lat, b.lon);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+
+    const [sx, sy] = toXY(locRows[0].lat, locRows[0].lon);
+    const [ex, ey] = toXY(locRows[locRows.length - 1].lat, locRows[locRows.length - 1].lon);
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath(); ctx.arc(sx, sy, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f87171';
+    ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill();
+
+    for (const ev of (events || [])) {
+      if (ev.type !== 'bump' || !ev.lat) continue;
+      const [x, y] = toXY(ev.lat, ev.lon);
+      ctx.fillStyle = ev.infra === 'unmapped_bump' ? '#f87171' : '#fbbf24';
+      ctx.strokeStyle = '#0b1117';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+
+    // Live animated playhead marker
+    if (playheadFix) {
+      const [px, py] = toXY(playheadFix.lat, playheadFix.lon);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  };
+
+  if (useTiles) {
+    const label = provider === 'onemap' ? 'OneMap © SLA' : (provider === 'carto' ? 'CartoDB' : 'OpenStreetMap');
+    note.textContent = `Online tiles (${label}) — reveals map area viewed.`;
+    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
+    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
+    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
+    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
+    const n = 2 ** z;
+
+    // Synchronously draw cached tiles first (zero flicker), fetch only uncached ones
+    ctx.globalAlpha = 0.78;
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const wrappedX = ((tx % n) + n) % n;
+        const url = mapTileUrl(provider, z, wrappedX, ty, currentTheme);
+        const dx = ox + (tx - centerTile.x) * tilePx;
+        const dy = oy + (ty - centerTile.y) * tilePx;
+        let entry = tileImgCache.get(url);
+        if (entry && entry.loaded) {
+          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
+        } else if (!entry) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          entry = { img, loaded: false };
+          tileImgCache.set(url, entry);
+          if (tileImgCache.size > 240) {
+            const oldest = tileImgCache.keys().next().value;
+            tileImgCache.delete(oldest);
+          }
+          img.onload = () => {
+            entry.loaded = true;
+            if (currentView === 'review' && !pbState.playing) renderPlaybackFrame();
+          };
+          img.onerror = () => { entry.failed = true; };
+          img.src = url;
+        }
+      }
+    }
+    ctx.globalAlpha = 1.0;
+    drawOverlay();
+  } else {
+    note.textContent = 'Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.';
+    drawOverlay();
+  }
+}
+let stopArmTimer = null;
+
+let currentView = 'setup';
+let suppressHistory = false;
+let drawerOpen = false;
+let currentTheme = 'dark';
+
+function applyTheme(theme) {
+  currentTheme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  const lbl = $('drawerThemeLabel');
+  if (lbl) lbl.textContent = currentTheme === 'light' ? 'Theme: Light' : 'Theme: Dark';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', currentTheme === 'light' ? '#f4f7fa' : '#0b1117');
+}
+
+function setDrawerOpen(open, { push = true } = {}) {
+  drawerOpen = !!open;
+  $('navDrawer').classList.toggle('open', drawerOpen);
+  $('drawerScrim').classList.toggle('open', drawerOpen);
+  $('navDrawer').setAttribute('aria-hidden', String(!drawerOpen));
+  $('drawerScrim').setAttribute('aria-hidden', String(!drawerOpen));
+  $('menuBtn').setAttribute('aria-expanded', String(drawerOpen));
+  if (drawerOpen && push && window.history?.pushState) {
+    window.history.pushState({ view: currentView, journeyId: activeReviewId, drawer: true }, '', `#${currentView}-menu`);
+  }
+}
+
+const SUB_PAGES = new Set(['review', 'compare', 'settings', 'calibrate']);
+const SUB_TITLES = {
+  setup: 'Local-first live journey meter',
+  calibrate: 'Stationary sensor calibration',
+  journeys: 'Saved journeys',
+  hud: 'Recording in foreground',
+  review: 'Journey playback & review',
+  compare: 'Compare journeys',
+  segments: 'Recurring corridors',
+  lab: 'Methodology & limits',
+  garage: 'Vehicle & epochs',
+  settings: 'Settings & sensitivity'
+};
+
+function syncBottomNav(name) {
+  const nav = $('bottomNav');
+  if (!nav) return;
+  nav.classList.toggle('hidden', name === 'hud');
+  const activeKey = (name === 'review' || name === 'compare') ? 'journeys' : (name === 'calibrate' ? 'setup' : name);
+  nav.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.nav === activeKey));
+  document.querySelectorAll('#navRail .rail-btn').forEach((b) => b.classList.toggle('active', b.dataset.rail === activeKey || b.dataset.rail === name));
+  document.querySelectorAll('#navDrawer .drawer-btn[data-drawer]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.drawer === name);
+  });
+  const isSub = SUB_PAGES.has(name);
+  $('menuBtn').classList.toggle('hidden', isSub);
+  $('topBackBtn').classList.toggle('hidden', !isSub);
+  const sub = $('topbarSub');
+  if (sub) sub.textContent = SUB_TITLES[name] || 'Local-first live journey meter';
+}
+
+const LAST_VIEW_KEY = 'queaseometer_last_view_v1';
+
+function saveLastView(name, journeyId = null) {
+  if (name === 'hud') return; // never reopen a dead live HUD after refresh
+  try {
+    localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ view: name, journeyId: journeyId || null }));
+  } catch { /* ignore */ }
+}
+
+function loadLastView() {
+  try {
+    const raw = localStorage.getItem(LAST_VIEW_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function showView(name, { push = true, journeyId = null } = {}) {
+  if (currentView === 'review' && name !== 'review') stopPlayback();
+  Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== name));
+  currentView = name;
+  syncBottomNav(name);
+  saveLastView(name, journeyId || activeReviewId);
+  if (push && !suppressHistory && window.history?.pushState) {
+    const state = { view: name, journeyId: journeyId || activeReviewId };
+    if (!window.history.state || window.history.state.view !== name || window.history.state.journeyId !== state.journeyId) {
+      window.history.pushState(state, '', `#${name}`);
+    }
+  }
+}
+
+window.addEventListener('popstate', async (ev) => {
+  if (pbState.fsOpen) {
+    closeFsTimeline();
+    return;
+  }
+  // Always close the slide-over menu drawer first on Back press
+  if (drawerOpen) {
+    setDrawerOpen(false, { push: false });
+    return;
+  }
+  const target = ev.state?.view || 'setup';
+  // Guard against accidentally backing out of an active recording
+  if (currentView === 'hud' && activeSession) {
+    window.history.pushState({ view: 'hud' }, '', '#hud');
+    if (!stopArmed) {
+      stopArmed = true;
+      $('btnStop').textContent = 'Confirm?';
+      $('btnStop').classList.add('armed');
+      clearTimeout(stopArmTimer);
+      stopArmTimer = setTimeout(() => {
+        stopArmed = false;
+        $('btnStop').textContent = '■ Stop';
+        $('btnStop').classList.remove('armed');
+      }, 3000);
+    }
+    return;
+  }
+  suppressHistory = true;
+  try {
+    if (target === 'review' && ev.state?.journeyId) {
+      await openReview(ev.state.journeyId);
+    } else if (target === 'compare') {
+      await openCompareView();
+    } else if (target === 'calibrate') {
+      openCalibrateView(false);
+    } else if (target === 'journeys') {
+      showView('journeys', { push: false });
+      await renderSavedList();
+    } else if (target === 'segments') {
+      showView('segments', { push: false });
+      await renderSegmentsView();
+    } else if (target === 'lab') {
+      showView('lab', { push: false });
+      await renderLabView();
+    } else if (target === 'garage') {
+      await openGarageView(false);
+    } else if (target === 'settings') {
+      await openSettingsView(false);
+    } else {
+      showView('setup', { push: false });
+      await renderSavedList();
+      await refreshStorageInfo();
+    }
+  } finally {
+    suppressHistory = false;
+  }
+});
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    $('connPill').textContent = navigator.onLine ? 'Cached · local' : 'Offline';
+  } catch {
+    $('connPill').textContent = 'SW unavailable';
+  }
+}
+
+window.addEventListener('online', () => { $('connPill').textContent = 'Cached · local'; });
+window.addEventListener('offline', () => { $('connPill').textContent = 'Offline'; });
+
+// Wake Lock management (keeps screen awake & unlocked while recording in foreground)
+function setWakeBadge(state) {
+  const el = $('hudWake');
+  if (!el) return;
+  el.classList.remove('badge-ok', 'badge-warn', 'badge-muted');
+  if (state === 'active') {
+    el.textContent = 'AWAKE';
+    el.classList.add('badge-ok');
+  } else if (state === 'off') {
+    el.textContent = 'SLEEP OK';
+    el.classList.add('badge-muted');
+  } else if (state === 'unsupported') {
+    el.textContent = 'NO WAKELOCK';
+    el.classList.add('badge-warn');
+  } else {
+    el.textContent = 'UNLOCKED';
+    el.classList.add('badge-warn');
+  }
+}
+
+async function acquireWakeLock() {
+  if (!wakeWanted) {
+    setWakeBadge('off');
+    return;
+  }
+  if (!('wakeLock' in navigator)) {
+    setWakeBadge('unsupported');
+    return;
+  }
+  try {
+    if (wakeLockSentinel) return;
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    setWakeBadge('active');
+    wakeLockSentinel.addEventListener('release', () => {
+      wakeLockSentinel = null;
+      if (activeSession && !activeSession.paused) setWakeBadge('released');
+    });
+  } catch {
+    setWakeBadge('released');
+  }
+}
+
+async function releaseWakeLock() {
+  if (!wakeLockSentinel) return;
+  try {
+    await wakeLockSentinel.release();
+  } catch { /* ignore */ }
+  wakeLockSentinel = null;
+  setWakeBadge('off');
+}
+
+// Preflight capability pills
+function updatePreflight() {
+  const hasGeneric = 'LinearAccelerationSensor' in window;
+  const hasDeviceMotion = 'DeviceMotionEvent' in window;
+  const imuEl = $('pfImu');
+  if (hasGeneric) {
+    imuEl.textContent = 'IMU: Generic Sensor';
+    imuEl.className = 'pill pill-ok';
+  } else if (hasDeviceMotion) {
+    imuEl.textContent = 'IMU: DeviceMotion';
+    imuEl.className = 'pill pill-ok';
+  } else {
+    imuEl.textContent = 'IMU: none (use sim)';
+    imuEl.className = 'pill pill-warn';
+  }
+
+  const gpsEl = $('pfGps');
+  const gpsOn = $('chkGps').checked;
+  gpsEl.textContent = gpsOn ? (('geolocation' in navigator) ? 'GPS: ready' : 'GPS: unsupported') : 'GPS: off';
+  gpsEl.className = gpsOn ? (('geolocation' in navigator) ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+
+  const micEl = $('pfMic');
+  const micOn = $('chkMic').checked;
+  const hasMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  micEl.textContent = micOn ? (hasMic ? 'Mic: ready' : 'Mic: unsupported') : 'Mic: off';
+  micEl.className = micOn ? (hasMic ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+
+  const wkEl = $('pfWake');
+  const wkOn = $('chkWake').checked;
+  const hasWk = 'wakeLock' in navigator;
+  wkEl.textContent = wkOn ? (hasWk ? 'Wake Lock: ready' : 'Wake Lock: unsupported') : 'Wake Lock: off';
+  wkEl.className = wkOn ? (hasWk ? 'pill pill-ok' : 'pill pill-warn') : 'pill pill-muted';
+}
+
+async function refreshStorageInfo() {
+  const est = await getStorageEstimate();
+  if (!est.supported) {
+    $('storageInfo').textContent = 'Storage: estimate N/A';
+    return;
+  }
+  const flag = est.persisted ? 'persisted' : 'temp';
+  $('storageInfo').textContent = `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} (${flag})`;
+}
+
+function resetDeleteArm() {
+  deleteArmed = false;
+  clearTimeout(deleteArmTimer);
+  const btn = $('btnDeleteRide');
+  if (btn) { btn.textContent = 'Delete Journey'; btn.classList.remove('armed'); }
+}
+
+function resetMultiDelArm() {
+  multiDelArmed = false;
+  clearTimeout(multiDelTimer);
+  const btn = $('btnDeleteSelected');
+  if (btn) {
+    btn.textContent = `Delete (${selectedIds.size})`;
+    btn.classList.remove('armed');
+  }
+}
+
+async function renderSavedList() {
+  const list = await listJourneys();
+  const validIds = new Set(list.map((j) => j.journey_id));
+  for (const id of Array.from(selectedIds)) {
+    if (!validIds.has(id)) selectedIds.delete(id);
+  }
+  if (list.length === 0) selectMode = false;
+
+  $('savedCount').textContent = String(list.length);
+  $('btnOpenCompare').classList.toggle('hidden', selectMode || list.length < 2);
+  $('btnToggleSelect').classList.toggle('hidden', list.length === 0);
+  $('btnToggleSelect').textContent = selectMode ? 'Cancel' : 'Select';
+  $('multiDeleteBar').classList.toggle('hidden', !selectMode);
+  resetMultiDelArm();
+
+  const box = $('savedList');
+  if (list.length === 0) {
+    box.innerHTML = '<p class="sub">No journeys saved on this device yet.</p>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const j of list) {
+    const dt = new Date(j.started_at_iso).toLocaleString();
+    const rate = j.passenger_rating ? ` · ${j.passenger_rating}` : '';
+    const calmPct = j.summary?.calm_pct ?? 0;
+    const roughPct = Math.max(0, 100 - calmPct);
+    const roughColor = roughPct === 0 ? 'var(--calm)' : (roughPct <= 25 ? 'var(--watch)' : 'var(--rough)');
+    const roughLabel = roughPct === 0 ? 'Smooth' : (roughPct <= 25 ? `Moderate · ${roughPct}%` : `Rough · ${roughPct}%`);
+    const inner = `
+      <div class="row-tight" style="flex-wrap:wrap;">
+        <strong>${j.mode.toUpperCase()} · ${formatMmss(j.duration_s)}</strong>
+        <span style="color:${roughColor}; font-weight:700; font-size:12px;">${roughLabel}</span>
+      </div>
+      <div class="saved-meta">${dt} · P50 Q ${j.summary?.p50_score ?? 0}${rate}</div>`;
+
+    if (selectMode) {
+      const lbl = document.createElement('label');
+      lbl.className = 'saved-item saved-item-select';
+      const checked = selectedIds.has(j.journey_id) ? 'checked' : '';
+      lbl.innerHTML = `<input type="checkbox" ${checked} /><div class="saved-item-body">${inner}</div>`;
+      const chk = lbl.querySelector('input');
+      chk.addEventListener('change', () => {
+        if (chk.checked) selectedIds.add(j.journey_id);
+        else selectedIds.delete(j.journey_id);
+        resetMultiDelArm();
+      });
+      box.appendChild(lbl);
+    } else {
+      const wrap = document.createElement('div');
+      wrap.className = 'swipe-row';
+
+      const bg = document.createElement('div');
+      bg.className = 'swipe-bg';
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'swipe-del-btn';
+      delBtn.setAttribute('aria-label', 'Delete journey');
+      const trashSvg = '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
+      delBtn.innerHTML = trashSvg;
+      let rowDelArmed = false;
+      let rowDelTimer = null;
+      delBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        if (!rowDelArmed) {
+          rowDelArmed = true;
+          delBtn.classList.add('armed');
+          delBtn.setAttribute('aria-label', 'Confirm delete');
+          clearTimeout(rowDelTimer);
+          rowDelTimer = setTimeout(() => {
+            rowDelArmed = false;
+            delBtn.classList.remove('armed');
+            delBtn.setAttribute('aria-label', 'Delete journey');
+          }, 3000);
+          return;
+        }
+        await deleteJourney(j.journey_id);
+        await renderSavedList();
+        await refreshStorageInfo();
+      });
+      bg.appendChild(delBtn);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'saved-item swipe-fg';
+      btn.innerHTML = inner;
+
+      let startX = 0;
+      let deltaX = 0;
+      let swiped = false;
+      let pointerId = null;
+      btn.addEventListener('pointerdown', (ev) => {
+        pointerId = ev.pointerId;
+        startX = ev.clientX;
+        deltaX = 0;
+        swiped = false;
+        btn.classList.add('dragging');
+        if (btn.setPointerCapture) {
+          try { btn.setPointerCapture(pointerId); } catch { /* ignore */ }
+        }
+      });
+      btn.addEventListener('pointermove', (ev) => {
+        if (pointerId === null || ev.pointerId !== pointerId) return;
+        const dx = ev.clientX - startX;
+        if (Math.abs(dx) > 6) swiped = true;
+        const base = wrap.classList.contains('open') ? -72 : 0;
+        deltaX = Math.max(-92, Math.min(0, base + dx));
+        btn.style.transform = `translateX(${deltaX}px)`;
+      });
+      const finishDrag = (ev) => {
+        if (pointerId === null || (ev && ev.pointerId !== pointerId)) return;
+        if (btn.releasePointerCapture) {
+          try { btn.releasePointerCapture(pointerId); } catch { /* ignore */ }
+        }
+        pointerId = null;
+        btn.classList.remove('dragging');
+        btn.style.transform = '';
+        if (!swiped) return;
+        const openNow = deltaX < -32;
+        if (openNow) {
+          box.querySelectorAll('.swipe-row.open').forEach((r) => {
+            if (r !== wrap) r.classList.remove('open');
+          });
+        }
+        wrap.classList.toggle('open', openNow);
+      };
+      btn.addEventListener('pointerup', finishDrag);
+      btn.addEventListener('pointercancel', finishDrag);
+
+      btn.addEventListener('click', () => {
+        if (swiped) return;
+        if (wrap.classList.contains('open')) {
+          wrap.classList.remove('open');
+          return;
+        }
+        openReview(j.journey_id);
+      });
+
+      wrap.appendChild(bg);
+      wrap.appendChild(btn);
+      box.appendChild(wrap);
+    }
+  }
+}
+
+// Compute simple honest stream stats
+function computeStreamStats(timestamps) {
+  const count = timestamps.length;
+  if (count < 2) {
+    return { rows: count, hz: 0, max_gap_s: 0, gaps_over_1s: 0, gaps_over_5s: 0 };
+  }
+  let maxGap = 0;
+  let g1 = 0;
+  let g5 = 0;
+  for (let i = 1; i < count; i++) {
+    const dt = timestamps[i] - timestamps[i - 1];
+    if (dt > maxGap) maxGap = dt;
+    if (dt > 1.0) g1++;
+    if (dt > 5.0) g5++;
+  }
+  const span = Math.max(timestamps[count - 1] - timestamps[0], 0.001);
+  return {
+    rows: count,
+    hz: Number(((count - 1) / span).toFixed(1)),
+    max_gap_s: Number(maxGap.toFixed(3)),
+    gaps_over_1s: g1,
+    gaps_over_5s: g5
+  };
+}
+
+// Active recording session lifecycle
+function showHudError(msg) {
+  const el = $('hudError');
+  if (!msg) { el.classList.add('hidden'); return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function updateGaugeUi(snap) {
+  const q = snap.nausea_proxy;
+  const col = snap.band === 'calm' ? 'var(--calm)' : (snap.band === 'watch' ? 'var(--watch)' : 'var(--rough)');
+  $('gaugeVal').textContent = Math.round(q);
+  const bEl = $('gaugeBand');
+  bEl.textContent = snap.band.toUpperCase();
+  bEl.setAttribute('fill', col);
+  const arc = $('gaugeArc');
+  arc.setAttribute('stroke', col);
+  arc.setAttribute('stroke-dashoffset', (ARC_LEN * (1 - q / 100)).toFixed(1));
+
+  $('valJerk').textContent = `${snap.jerk_ema.toFixed(2)} m/s³`;
+  const jBar = $('barJerk');
+  jBar.style.width = `${Math.min(100, (snap.fast_score))}%`;
+  jBar.style.background = col;
+
+  $('valSway').textContent = `${snap.sway_rms.toFixed(3)} m/s²`;
+  $('barSway').style.width = `${Math.min(100, snap.slow_score)}%`;
+
+  $('valBuild').textContent = `${Math.round(snap.puke_load_pct)}%`;
+  $('barBuild').style.width = `${Math.min(100, snap.puke_load_pct)}%`;
+}
+
+function updateSparkline(sparkArr) {
+  const n = Math.max(1, sparkArr.length - 1);
+  const pts = sparkArr.map((v, i) => `${((i / n) * 300).toFixed(1)},${(44 - (v / 100) * 40).toFixed(1)}`).join(' ');
+  $('sparkLine').setAttribute('points', pts);
+}
+
+function fmtVec3(v) {
+  if (!v) return '--';
+  return `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
+}
+
+function startRawDiagLoop(s) {
+  const draw = () => {
+    if (!activeSession || activeSession !== s) return;
+    const buf = s.rawDiag;
+    if (buf && buf.length > 1) {
+      const n = buf.length - 1;
+      let peak = 1.5;
+      for (let i = 0; i < buf.length; i++) if (buf[i] > peak) peak = buf[i];
+      const scale = Math.min(peak, 8.0);
+      const pts = new Array(buf.length);
+      for (let i = 0; i < buf.length; i++) {
+        const x = ((i / n) * 300).toFixed(1);
+        const y = (44 - Math.min(1, buf[i] / scale) * 40).toFixed(1);
+        pts[i] = `${x},${y}`;
+      }
+      $('rawDiagLine').setAttribute('points', pts.join(' '));
+      $('hudRawSamples').textContent = `${s.ts.accel.length} smp`;
+    }
+    $('diagAccel').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestAccel) : 'OFF';
+    $('diagGrav').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGrav) : 'OFF';
+    $('diagGyro').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGyro) : 'OFF';
+    $('diagMic').textContent = !s.sensorsEnabled.mic
+      ? 'OFF'
+      : (s.paused || s.latestDbfs === null ? 'GAP' : `${s.latestDbfs.toFixed(1)} dBFS`);
+    if (!s.sensorsEnabled.gps) {
+      $('diagGps').textContent = 'OFF';
+    } else if (s.latestGps) {
+      const g = s.latestGps;
+      const spd = (g.speed !== null && Number.isFinite(g.speed)) ? `${(g.speed * 3.6).toFixed(1)} km/h` : '--';
+      $('diagGps').textContent = `${g.lat.toFixed(4)}, ${g.lon.toFixed(4)} · ±${Math.round(g.accuracy || 0)}m · ${spd}`;
+    } else {
+      $('diagGps').textContent = 'Waiting for fix…';
+    }
+    $('diagCounts').textContent = `${s.ts.accel.length} · ${s.ts.gravity.length} · ${s.ts.gyro.length} · ${s.ts.loc.length} · ${s.ts.mic.length}`;
+    s.diagRafId = requestAnimationFrame(draw);
+  };
+  s.diagRafId = requestAnimationFrame(draw);
+}
+
+async function flushBuffers(s) {
+  const tasks = [];
+  for (const stream of ['accel', 'gravity', 'gyro', 'loc', 'mic']) {
+    const buf = s.buffers[stream];
+    if (buf.length > 0) {
+      const idx = s.chunkIdx[stream]++;
+      const copy = buf.splice(0, buf.length);
+      tasks.push(saveRawChunk(s.journeyId, stream, idx, copy));
+      s.chunksFlushed++;
+    }
+  }
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
+    $('hudChunks').textContent = `${s.chunksFlushed} chunks saved`;
+  }
+}
+
+function stopSensors(s) {
+  for (const sensor of s.sensors) {
+    try { sensor.stop(); } catch { /* ignore */ }
+  }
+  s.sensors = [];
+  if (s.deviceMotionHandler) {
+    window.removeEventListener('devicemotion', s.deviceMotionHandler);
+    s.deviceMotionHandler = null;
+  }
+  if (s.gpsWatchId !== null) {
+    navigator.geolocation.clearWatch(s.gpsWatchId);
+    s.gpsWatchId = null;
+  }
+  if (s.micTimer) {
+    clearInterval(s.micTimer);
+    s.micTimer = null;
+  }
+  if (s.micStream) {
+    s.micStream.getTracks().forEach((tr) => tr.stop());
+    s.micStream = null;
+  }
+  if (s.audioCtx) {
+    s.audioCtx.close().catch(() => {});
+    s.audioCtx = null;
+  }
+  if (s.simTimer) {
+    clearInterval(s.simTimer);
+    s.simTimer = null;
+  }
+  if (s.diagRafId) {
+    cancelAnimationFrame(s.diagRafId);
+    s.diagRafId = null;
+  }
+}
+
+function startSimStream(s) {
+  s.source = 'simulator';
+  $('hudSource').textContent = 'Source: simulator';
+  let simT = 0;
+  s.simTimer = setInterval(() => {
+    if (s.paused) return;
+    const t = (performance.now() - s.t0Perf) / 1000;
+    const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+    simT += 0.02;
+    const bump = (Math.sin(simT * 0.3) > 0.94) ? (Math.random() * 2.2) : 0;
+    const ax = Math.sin(simT * 1.2) * 0.25 + (Math.random() - 0.5) * 0.15 + bump;
+    const ay = Math.cos(simT * 0.9) * 0.18 + (Math.random() - 0.5) * 0.12;
+    const az = (Math.random() - 0.5) * 0.2;
+    s.latestAccel = { x: ax, y: ay, z: az };
+    s.latestGrav = { x: 0, y: 0, z: 9.81 };
+    s.meter.pushSample(t, ax, ay, az, 0, 0, 9.81);
+    s.rawDiag.push(Math.sqrt(ax * ax + ay * ay));
+    if (s.rawDiag.length > 120) s.rawDiag.shift();
+    s.buffers.accel.push({ time_ns: timeNs, t, x: +ax.toFixed(4), y: +ay.toFixed(4), z: +az.toFixed(4) });
+    s.buffers.gravity.push({ time_ns: timeNs, t, x: 0, y: 0, z: 9.81 });
+    s.ts.accel.push(t);
+    s.recentAccelTs.push(t);
+    if (s.sensorsEnabled.mic && Math.floor(simT * 50) % 5 === 0) {
+      const db = -43 + Math.random() * 6;
+      s.latestDbfs = db;
+      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: +db.toFixed(2) });
+      s.ts.mic.push(t);
+    }
+  }, 20);
+}
+
+async function startImu(s) {
+  if (!s.sensorsEnabled.imu) {
+    s.source = 'none';
+    $('hudSource').textContent = 'Source: IMU off';
+    return;
+  }
+  const onAccelReading = (ax, ay, az) => {
+    if (s.paused) return;
+    const t = (performance.now() - s.t0Perf) / 1000;
+    const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+    const g = s.latestGrav;
+    s.latestAccel = { x: ax, y: ay, z: az };
+    s.meter.pushSample(t, ax, ay, az, g ? g.x : null, g ? g.y : null, g ? g.z : null);
+    s.rawDiag.push(Math.sqrt(ax * ax + ay * ay + az * az));
+    if (s.rawDiag.length > 120) s.rawDiag.shift();
+    s.buffers.accel.push({ time_ns: timeNs, t, x: +ax.toFixed(4), y: +ay.toFixed(4), z: +az.toFixed(4) });
+    s.ts.accel.push(t);
+    s.recentAccelTs.push(t);
+  };
+
+  if ('LinearAccelerationSensor' in window) {
+    try {
+      const la = new LinearAccelerationSensor({ frequency: 60 });
+      la.addEventListener('reading', () => onAccelReading(la.x || 0, la.y || 0, la.z || 0));
+      la.addEventListener('error', (e) => showHudError(`IMU error: ${e.error?.name || 'blocked'}`));
+      la.start();
+      s.sensors.push(la);
+      s.source = 'GenericSensor';
+      $('hudSource').textContent = 'Source: Generic Sensor';
+
+      if ('GravitySensor' in window) {
+        const gs = new GravitySensor({ frequency: 60 });
+        gs.addEventListener('reading', () => {
+          if (s.paused) return;
+          const t = (performance.now() - s.t0Perf) / 1000;
+          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+          s.latestGrav = { x: gs.x || 0, y: gs.y || 0, z: gs.z || 0 };
+          s.buffers.gravity.push({ time_ns: timeNs, t, x: +s.latestGrav.x.toFixed(4), y: +s.latestGrav.y.toFixed(4), z: +s.latestGrav.z.toFixed(4) });
+          s.ts.gravity.push(t);
+        });
+        gs.start();
+        s.sensors.push(gs);
+      }
+
+      if ('Gyroscope' in window) {
+        const gy = new Gyroscope({ frequency: 60 });
+        gy.addEventListener('reading', () => {
+          if (s.paused) return;
+          const t = (performance.now() - s.t0Perf) / 1000;
+          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+          s.latestGyro = { x: gy.x || 0, y: gy.y || 0, z: gy.z || 0 };
+          s.buffers.gyro.push({ time_ns: timeNs, t, x: +s.latestGyro.x.toFixed(4), y: +s.latestGyro.y.toFixed(4), z: +s.latestGyro.z.toFixed(4) });
+          s.ts.gyro.push(t);
+        });
+        gy.start();
+        s.sensors.push(gy);
+      }
+      return;
+    } catch {
+      // fall through to DeviceMotionEvent
+    }
+  }
+
+  if ('DeviceMotionEvent' in window) {
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceMotionEvent.requestPermission();
+        if (res !== 'granted') {
+          showHudError('Motion permission denied.');
+          return;
+        }
+      } catch {
+        showHudError('Motion permission request failed.');
+        return;
+      }
+    }
+    const handler = (ev) => {
+      if (s.paused) return;
+      const acc = ev.acceleration;
+      const accG = ev.accelerationIncludingGravity;
+      if (acc && acc.x !== null) {
+        if (accG && accG.x !== null) {
+          s.latestGrav = { x: accG.x - acc.x, y: accG.y - acc.y, z: accG.z - acc.z };
+        }
+        onAccelReading(acc.x, acc.y || 0, acc.z || 0);
+      } else if (accG && accG.x !== null) {
+        onAccelReading(accG.x, accG.y || 0, accG.z || 0);
+      }
+      if (ev.rotationRate && ev.rotationRate.alpha !== null) {
+        const t = (performance.now() - s.t0Perf) / 1000;
+        const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+        s.latestGyro = { x: ev.rotationRate.alpha || 0, y: ev.rotationRate.beta || 0, z: ev.rotationRate.gamma || 0 };
+        s.buffers.gyro.push({
+          time_ns: timeNs, t,
+          x: +s.latestGyro.x.toFixed(4),
+          y: +s.latestGyro.y.toFixed(4),
+          z: +s.latestGyro.z.toFixed(4)
+        });
+        s.ts.gyro.push(t);
+      }
+    };
+    window.addEventListener('devicemotion', handler);
+    s.deviceMotionHandler = handler;
+    s.source = 'DeviceMotion';
+    $('hudSource').textContent = 'Source: DeviceMotion';
+    return;
+  }
+
+  showHudError('No motion sensors available on this browser. Try the desk simulator.');
+  s.source = 'unavailable';
+  $('hudSource').textContent = 'Source: none';
+}
+
+function startGps(s) {
+  if (!s.sensorsEnabled.gps || !('geolocation' in navigator)) {
+    $('hudGps').textContent = 'GPS OFF';
+    $('hudGps').className = 'badge badge-muted';
+    return;
+  }
+  $('hudGps').textContent = 'GPS…';
+  $('hudGps').className = 'badge badge-warn';
+  s.gpsWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      if (s.paused) return;
+      const t = (performance.now() - s.t0Perf) / 1000;
+      const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+      const c = pos.coords;
+      s.latestSpeedMs = c.speed;
+      s.latestGps = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed };
+      s.buffers.loc.push({
+        time_ns: timeNs, t,
+        lat: c.latitude, lon: c.longitude,
+        altitude: c.altitude, accuracy: c.accuracy,
+        speed: c.speed, bearing: c.heading
+      });
+      s.ts.loc.push(t);
+      $('hudGps').textContent = `±${Math.round(c.accuracy || 0)}m`;
+      $('hudGps').className = 'badge badge-ok';
+      if (c.speed !== null && Number.isFinite(c.speed)) {
+        $('hudSpeed').textContent = `Speed: ${(c.speed * 3.6).toFixed(1)} km/h`;
+      }
+    },
+    (err) => {
+      $('hudGps').textContent = 'GPS GAP';
+      $('hudGps').className = 'badge badge-warn';
+      if (err.code === 1) showHudError('Location permission denied.');
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+  );
+}
+
+async function startMic(s) {
+  if (!s.sensorsEnabled.mic || !navigator.mediaDevices?.getUserMedia) {
+    $('hudMic').textContent = 'MIC OFF';
+    $('hudMic').className = 'badge badge-muted';
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false
+      }
+    });
+    s.micStream = stream;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    s.audioCtx = ctx;
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    src.connect(analyser);
+    const pcm = new Float32Array(analyser.fftSize);
+
+    s.micTimer = setInterval(() => {
+      if (s.paused) return;
+      const t = (performance.now() - s.t0Perf) / 1000;
+      const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+      analyser.getFloatTimeDomainData(pcm);
+      let sumSq = 0;
+      for (let i = 0; i < pcm.length; i++) sumSq += pcm[i] * pcm[i];
+      const rms = Math.sqrt(sumSq / pcm.length);
+      const dbfs = rms > 1e-6 ? Math.max(-96, 20 * Math.log10(rms)) : null; // never fabricate silence
+      s.latestDbfs = dbfs;
+      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: dbfs === null ? null : +dbfs.toFixed(2) });
+      s.ts.mic.push(t);
+    }, 100);
+    $('hudMic').className = 'badge badge-ok';
+  } catch {
+    $('hudMic').textContent = 'MIC GAP';
+    $('hudMic').className = 'badge badge-warn';
+    showHudError('Microphone permission denied or unavailable.');
+  }
+}
+
+async function beginRecording({ simulator = false } = {}) {
+  showHudError('');
+  wakeWanted = $('chkWake').checked;
+  const sensorsEnabled = {
+    imu: $('chkImu').checked,
+    gps: simulator ? false : $('chkGps').checked,
+    mic: $('chkMic').checked
+  };
+  await requestPersistence();
+
+  const now = new Date();
+  const journeyId = `pwa_${now.toISOString().replace(/[:.]/g, '-')}`;
+  const s = {
+    journeyId,
+    mode: selectedMode,
+    mountConfirmed: $('chkMount').checked,
+    sensorsEnabled,
+    startedAtIso: now.toISOString(),
+    t0EpochMs: now.getTime(),
+    t0Perf: performance.now(),
+    meter: new LiveMeter(meterConfig, 60.0),
+    paused: false,
+    gaps: 0,
+    marks: [],
+    timeline: [],
+    spark: [],
+    rawDiag: [],
+    diagRafId: null,
+    chunksFlushed: 0,
+    chunkIdx: { accel: 0, gravity: 0, gyro: 0, loc: 0, mic: 0 },
+    buffers: { accel: [], gravity: [], gyro: [], loc: [], mic: [] },
+    ts: { accel: [], gravity: [], gyro: [], loc: [], mic: [] },
+    recentAccelTs: [],
+    latestAccel: null,
+    latestGrav: null,
+    latestGyro: null,
+    latestGps: null,
+    latestSpeedMs: null,
+    latestDbfs: null,
+    sensors: [],
+    deviceMotionHandler: null,
+    gpsWatchId: null,
+    micStream: null,
+    audioCtx: null,
+    micTimer: null,
+    simTimer: null,
+    uiTimer: null,
+    flushTimer: null,
+    source: simulator ? 'simulator' : 'live'
+  };
+  activeSession = s;
+  stopArmed = false;
+  $('btnStop').textContent = '■ Stop';
+  $('btnStop').classList.remove('armed');
+  $('btnPause').textContent = 'Pause';
+  $('recDot').classList.remove('paused');
+  $('gapBanner').classList.add('hidden');
+  $('hudMode').textContent = s.mode[0].toUpperCase() + s.mode.slice(1);
+  $('hudTimer').textContent = '00:00';
+  $('hudChunks').textContent = '0 chunks saved';
+  $('markCount').textContent = '0';
+  $('hudSpeed').textContent = 'Speed: -- km/h';
+  $('hudRawSamples').textContent = '0 smp';
+  $('rawDiagLine').setAttribute('points', '0,44 300,44');
+
+  showView('hud');
+  await acquireWakeLock();
+  startRawDiagLoop(s);
+
+  if (simulator) {
+    startSimStream(s);
+    $('hudGps').textContent = 'GPS SIM';
+    $('hudGps').className = 'badge badge-muted';
+    if (sensorsEnabled.mic) $('hudMic').className = 'badge badge-ok';
+    else { $('hudMic').textContent = 'MIC OFF'; $('hudMic').className = 'badge badge-muted'; }
+  } else {
+    await startImu(s);
+    startGps(s);
+    await startMic(s);
+  }
+
+  s.uiTimer = setInterval(() => {
+    const t = (performance.now() - s.t0Perf) / 1000;
+    $('hudTimer').textContent = formatMmss(t);
+    const cutoff = t - 2.0;
+    while (s.recentAccelTs.length > 0 && s.recentAccelTs[0] < cutoff) s.recentAccelTs.shift();
+    const hz = s.paused ? 0 : Math.round(s.recentAccelTs.length / 2.0);
+    const hzEl = $('hudHz');
+    hzEl.textContent = `${hz} Hz`;
+    hzEl.className = hz >= 35 ? 'badge badge-ok' : 'badge badge-warn';
+
+    if (s.paused) {
+      $('hudMic').textContent = s.sensorsEnabled.mic ? 'MIC GAP' : 'MIC OFF';
+      return;
+    }
+
+    if (hz >= 20) s.meter.reconfigureRate(hz);
+    if (s.sensorsEnabled.mic) {
+      $('hudMic').textContent = s.latestDbfs === null ? 'MIC GAP' : `${s.latestDbfs.toFixed(0)} dBFS`;
+    }
+
+    const snap = s.meter.snapshot(t, 1.0);
+    snap.speed_kmh = s.latestSpeedMs !== null ? Number((s.latestSpeedMs * 3.6).toFixed(1)) : null;
+    snap.dbfs = s.latestDbfs !== null ? Number(s.latestDbfs.toFixed(2)) : null;
+    s.timeline.push(snap);
+    s.spark.push(snap.nausea_proxy);
+    if (s.spark.length > 60) s.spark.shift();
+    updateGaugeUi(snap);
+    updateSparkline(s.spark);
+  }, 1000);
+
+  s.flushTimer = setInterval(() => {
+    flushBuffers(s).catch(() => {});
+  }, CHUNK_INTERVAL_MS);
+}
+
+function logAnnotation(s, text) {
+  const t = (performance.now() - s.t0Perf) / 1000;
+  const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+  s.marks.push({ time_ns: timeNs, t: Number(t.toFixed(3)), text });
+  $('markCount').textContent = String(s.marks.filter((m) => !m.text.startsWith('paused_')).length);
+}
+
+async function pauseRecording(reason = 'paused_manual') {
+  const s = activeSession;
+  if (!s || s.paused) return;
+  s.paused = true;
+  s.gaps += 1;
+  logAnnotation(s, reason);
+  await flushBuffers(s);
+  $('recDot').classList.add('paused');
+  $('btnPause').textContent = 'Resume';
+  $('gapBannerText').textContent = reason === 'paused_background' ? 'Paused in background — gap logged' : 'Paused — gap logged';
+  $('gapCountBadge').textContent = `${s.gaps} gap${s.gaps === 1 ? '' : 's'}`;
+  $('gapBanner').classList.remove('hidden');
+}
+
+async function resumeRecording() {
+  const s = activeSession;
+  if (!s || !s.paused) return;
+  s.paused = false;
+  logAnnotation(s, 'resumed');
+  $('recDot').classList.remove('paused');
+  $('btnPause').textContent = 'Pause';
+  await acquireWakeLock();
+}
+
+async function finishRecording() {
+  const s = activeSession;
+  if (!s) return;
+  clearInterval(s.uiTimer);
+  clearInterval(s.flushTimer);
+  stopSensors(s);
+  await releaseWakeLock();
+  await flushBuffers(s);
+
+  const durationS = Math.round((performance.now() - s.t0Perf) / 1000);
+  const scores = s.timeline.map((p) => p.nausea_proxy);
+  const calmCount = s.timeline.filter((p) => p.band === 'calm').length;
+  const calmPct = s.timeline.length ? Math.round((calmCount / s.timeline.length) * 100) : 0;
+
+  const journey = {
+    journey_id: s.journeyId,
+    source: s.source === 'simulator' ? 'pwa_simulator' : 'pwa_live',
+    mode: s.mode,
+    started_at_iso: s.startedAtIso,
+    ended_at_iso: new Date().toISOString(),
+    duration_s: durationS,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    mount_confirmed: s.mountConfirmed,
+    sensors_enabled: s.sensorsEnabled,
+    meter_config: { ...meterConfig },
+    loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
+    vehicle_name: garageState?.vehicle_name || 'BYD M6',
+    stream_stats: {
+      accel: computeStreamStats(s.ts.accel),
+      gravity: computeStreamStats(s.ts.gravity),
+      gyro: computeStreamStats(s.ts.gyro),
+      loc: computeStreamStats(s.ts.loc),
+      mic: computeStreamStats(s.ts.mic)
+    },
+    summary: {
+      samples_emitted: s.timeline.length,
+      calm_pct: calmPct,
+      p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
+      p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
+      max_score: Number((scores.length ? Math.max(...scores) : 0).toFixed(1)),
+      gaps_logged: s.gaps
+    },
+    annotations: s.marks,
+    passenger_rating: null,
+    notes: ''
+  };
+
+  await saveJourney(journey, s.timeline);
+  activeSession = null;
+  if (window.history?.replaceState) {
+    window.history.replaceState({ view: 'journeys' }, '', '#journeys');
+  }
+  await openReview(journey.journey_id);
+  await refreshStorageInfo();
+  await renderSavedList();
+}
+
+function localFilenameStamp(isoStr) {
+  const d = new Date(isoStr);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+}
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#8ea0b5';
+}
+
+function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, playheadT, handlingWindows = [], isFs = false) {
+  if (!c || !vp) return;
+  const zFactor = isFs ? Math.max(2, pbState.tlZoom || 1) : (pbState.tlZoom || 1);
+  const baseW = Math.max(280, (vp.clientWidth || 320) - 2);
+  const W = Math.round(baseW * zFactor);
+  const H = isFs ? Math.max(210, (vp.clientHeight || 260) - 2) : 124;
+  const dpr = window.devicePixelRatio || 1;
+  c.style.width = `${W}px`;
+  c.style.height = `${H}px`;
+  c.width = Math.round(W * dpr);
+  c.height = Math.round(H * dpr);
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  if (!timeline || timeline.length < 2) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Not enough timeline samples', W / 2, H / 2);
+    return;
+  }
+
+  const pad = { l: 30, r: 34, t: 18, b: 22 };
+  const pw = W - pad.l - pad.r;
+  const ph = H - pad.t - pad.b;
+  const minT = timeline[0].t || 0;
+  const maxT = Math.max(durationS || 1, timeline[timeline.length - 1].t || 1, minT + 1);
+  const spanT = Math.max(1, maxT - minT);
+  const xOf = (t) => pad.l + ((t - minT) / spanT) * pw;
+  const yScore = (s) => pad.t + ph - (Math.max(0, Math.min(100, s)) / 100) * ph;
+  const ySpd = (k) => pad.t + ph - (Math.max(0, Math.min(110, k)) / 110) * ph;
+  const yMic = (db) => pad.t + ph - ((Math.max(-70, Math.min(-10, db)) + 70) / 60) * ph;
+
+  // 1. Comfort zone bands (Calm 0-30, Watch 30-60, Rough 60-100)
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.06)';
+  ctx.fillRect(pad.l, yScore(30), pw, yScore(0) - yScore(30));
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
+  ctx.fillRect(pad.l, yScore(60), pw, yScore(30) - yScore(60));
+  ctx.fillStyle = 'rgba(248, 113, 113, 0.06)';
+  ctx.fillRect(pad.l, pad.t, pw, yScore(60) - pad.t);
+
+  // 1b. Shaded phone pickup / handling windows (auto-trim indicator)
+  if (handlingWindows && handlingWindows.length) {
+    for (const w of handlingWindows) {
+      const x0 = Math.max(pad.l, xOf(w.start_s));
+      const x1 = Math.min(W - pad.r, xOf(w.end_s));
+      if (x1 <= x0) continue;
+      ctx.save();
+      ctx.fillStyle = cssVar('--rough');
+      ctx.globalAlpha = pbState.showTrimmed ? 0.20 : 0.10;
+      ctx.fillRect(x0, pad.t, Math.max(2, x1 - x0), ph);
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = cssVar('--rough');
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(x0, pad.t, Math.max(2, x1 - x0), ph);
+      ctx.restore();
+    }
+  }
+
+  // 2. Grid lines & left Y-axis (QScore 0..100)
+  ctx.strokeStyle = 'rgba(142, 160, 181, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.font = '10px ui-monospace, monospace';
+  [0, 30, 60, 100].forEach((v) => {
+    const y = yScore(v);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillStyle = cssVar('--muted');
+    ctx.textAlign = 'right';
+    ctx.fillText(String(v), pad.l - 4, y + 3);
+  });
+
+  // 3. Right Y-axis for active secondary metric
+  const ov = pbState.tlOverlay;
+  if (ov === 'speed') {
+    [0, 50, 100].forEach((v) => {
+      ctx.fillStyle = cssVar('--accent');
+      ctx.textAlign = 'left';
+      ctx.fillText(`${v}k`, W - pad.r + 4, ySpd(v) + 3);
+    });
+  } else if (ov === 'jerk') {
+    [0, 50, 100].forEach((v) => {
+      ctx.fillStyle = cssVar('--watch');
+      ctx.textAlign = 'left';
+      ctx.fillText(String(v), W - pad.r + 4, yScore(v) + 3);
+    });
+  } else if (ov === 'mic') {
+    [-70, -40, -10].forEach((v) => {
+      ctx.fillStyle = '#c084fc';
+      ctx.textAlign = 'left';
+      ctx.fillText(String(v), W - pad.r + 4, yMic(v) + 3);
+    });
+  }
+
+  // 4. Time axis ticks
+  const totalM = Math.max(1, Math.ceil(maxT / 60));
+  const stepM = zFactor >= 4 ? 1 : (totalM > 15 ? 5 : (totalM > 6 ? 2 : 1));
+  ctx.fillStyle = cssVar('--muted');
+  ctx.textAlign = 'center';
+  if (maxT < 90) {
+    for (let s = 0; s <= maxT; s += 15) ctx.fillText(`${s}s`, xOf(s), H - 6);
+  } else {
+    for (let m = Math.ceil(minT / 60); m <= totalM; m += stepM) {
+      if (m * 60 >= minT && m * 60 <= maxT) ctx.fillText(`${m}m`, xOf(m * 60), H - 6);
+    }
+  }
+
+  // 5. Secondary metric overlay line (Speed / Jerk / Mic)
+  if (ov === 'speed') {
+    ctx.strokeStyle = cssVar('--accent');
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    let pen = false;
+    timeline.forEach((p) => {
+      if (p.speed_kmh === null || p.speed_kmh === undefined) { pen = false; return; }
+      const x = xOf(p.t), y = ySpd(p.speed_kmh);
+      if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else if (ov === 'jerk') {
+    ctx.strokeStyle = cssVar('--watch');
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    timeline.forEach((p, i) => {
+      const x = xOf(p.t), y = yScore(p.fast_score ?? 0);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else if (ov === 'mic') {
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    let pen = false;
+    timeline.forEach((p) => {
+      if (p.dbfs === null || p.dbfs === undefined) { pen = false; return; }
+      const x = xOf(p.t), y = yMic(p.dbfs);
+      if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // 6. Primary QScore line + area gradient fill
+  ctx.strokeStyle = cssVar('--calm');
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  timeline.forEach((p, i) => {
+    const x = xOf(p.t), y = yScore(p.nausea_proxy ?? 0);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+  grad.addColorStop(0, currentTheme === 'light' ? 'rgba(5, 150, 105, 0.20)' : 'rgba(52, 211, 153, 0.24)');
+  grad.addColorStop(1, 'rgba(52, 211, 153, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.lineTo(xOf(timeline[timeline.length - 1].t), pad.t + ph);
+  ctx.lineTo(xOf(timeline[0].t), pad.t + ph);
+  ctx.closePath();
+  ctx.fill();
+
+  // 7. P50 reference dashed line
+  const p50 = lastReviewData?.journey?.summary?.p50_score ?? 0;
+  const yp50 = yScore(p50);
+  ctx.save();
+  ctx.strokeStyle = cssVar('--fg');
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 1.1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, yp50); ctx.lineTo(W - pad.r, yp50); ctx.stroke();
+  ctx.fillStyle = cssVar('--fg');
+  ctx.font = 'bold 9px ui-monospace, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(`P50 ${p50}`, pad.l + 4, Math.max(pad.t + 9, yp50 - 3));
+  ctx.restore();
+
+  // 8. Dashed cumulative Buildup % curve (recomputed with active sensitivity)
+  const loads = pbState.buildup && pbState.buildup.length === timeline.length
+    ? pbState.buildup
+    : timeline.map((p) => p.puke_load_pct || 0);
+  const peakLoad = Math.max(100, ...loads);
+  const yLoad = (v) => pad.t + ph - (Math.min(peakLoad, v) / peakLoad) * ph;
+  ctx.save();
+  ctx.strokeStyle = cssVar('--rough');
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  timeline.forEach((p, i) => {
+    const x = xOf(p.t), y = yLoad(loads[i] || 0);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.restore();
+
+  // 9. ALL detected event markers (bump ▲, surge ◆, qpeak ▼) + user marks ●
+  for (const e of (events || [])) {
+    const x = xOf(e.t);
+    if (e.type === 'bump') {
+      ctx.fillStyle = e.infra === 'road_hump' ? cssVar('--watch') : cssVar('--rough');
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t - 10);
+      ctx.lineTo(x - 4, pad.t - 2);
+      ctx.lineTo(x + 4, pad.t - 2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (e.type === 'surge') {
+      ctx.fillStyle = cssVar('--accent');
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t - 10);
+      ctx.lineTo(x + 4, pad.t - 6);
+      ctx.lineTo(x, pad.t - 2);
+      ctx.lineTo(x - 4, pad.t - 6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (e.type === 'qpeak') {
+      ctx.fillStyle = e.value >= 60 ? cssVar('--rough') : cssVar('--watch');
+      ctx.beginPath();
+      ctx.moveTo(x, pad.t - 2);
+      ctx.lineTo(x - 4, pad.t - 10);
+      ctx.lineTo(x + 4, pad.t - 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  for (const a of (annotations || [])) {
+    if (String(a.text).startsWith('paused_') || a.text === 'resumed') continue;
+    const x = xOf(a.t);
+    ctx.fillStyle = cssVar('--fg');
+    ctx.beginPath();
+    ctx.arc(x, pad.t - 6, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 10. Live playhead line + dot on QScore curve
+  if (playheadT !== null && Number.isFinite(playheadT)) {
+    const px = xOf(playheadT);
+    const curPt = timeline[pbState.idx] || timeline[0];
+    const py = yScore(curPt.nausea_proxy ?? 0);
+    ctx.strokeStyle = cssVar('--fg');
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
+    ctx.fillStyle = cssVar('--accent');
+    ctx.strokeStyle = cssVar('--bg');
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+}
+
+function renderReviewTimeline(timeline, annotations, events, durationS, playheadT = null, handlingWindows = []) {
+  drawTimelineOnCanvas($('revTimelineCanvas'), $('revTlViewport'), timeline, annotations, events, durationS, playheadT, handlingWindows, false);
+  if (pbState.fsOpen) {
+    drawTimelineOnCanvas($('fsTimelineCanvas'), $('fsTlViewport'), timeline, annotations, events, durationS, playheadT, handlingWindows, true);
+  }
+}
+
+function openFsTimeline() {
+  if (!lastReviewData) return;
+  pbState.fsOpen = true;
+  $('tlFsModal').classList.remove('hidden');
+  if (window.history?.pushState) {
+    window.history.pushState({ view: 'review', journeyId: activeReviewId, fs: true }, '', '#review-fs');
+  }
+  renderPlaybackFrame();
+}
+
+function closeFsTimeline() {
+  pbState.fsOpen = false;
+  $('tlFsModal').classList.add('hidden');
+}
+
+function stopPlayback() {
+  pbState.playing = false;
+  if (pbState.timer) {
+    clearInterval(pbState.timer);
+    pbState.timer = null;
+  }
+  const btn = $('pbPlayBtn');
+  if (btn) btn.textContent = '▶ Play';
+  const fsBtn = $('fsPlayBtn');
+  if (fsBtn) fsBtn.textContent = '▶ Play';
+}
+
+function findLocNearTime(locRows, tSec) {
+  if (!locRows || !locRows.length) return null;
+  let best = locRows[0];
+  let bestDt = Math.abs(locRows[0].t - tSec);
+  for (let i = 1; i < locRows.length; i++) {
+    const dt = Math.abs(locRows[i].t - tSec);
+    if (dt < bestDt) { bestDt = dt; best = locRows[i]; }
+  }
+  return bestDt <= 10 ? best : null;
+}
+
+function renderPlaybackFrame() {
+  if (!lastReviewData) return;
+  const { journey, loc, timeline, events, infra, handlingWindows } = lastReviewData;
+  const maxIdx = Math.max(0, timeline.length - 1);
+  pbState.idx = Math.max(0, Math.min(maxIdx, pbState.idx));
+  const pt = timeline[pbState.idx] || null;
+  const tNow = pt ? pt.t : 0;
+  const totalT = journey?.duration_s || (timeline.length ? timeline[timeline.length - 1].t : 0);
+
+  const timeTxt = `${formatMmss(tNow)} / ${formatMmss(totalT)}`;
+  $('pbTimeRead').textContent = timeTxt;
+  if ($('fsTimeRead')) $('fsTimeRead').textContent = timeTxt;
+
+  if (pt) {
+    const q = pt.nausea_proxy ?? 0;
+    const col = qScoreColor(q);
+    const qTxt = `${q.toFixed(0)}`;
+    const jTxt = pt.jerk_ema !== undefined ? pt.jerk_ema.toFixed(2) : `${pt.fast_score ?? '--'}`;
+    const sTxt = pt.sway_rms !== undefined ? pt.sway_rms.toFixed(3) : `${pt.slow_score ?? '--'}`;
+    const lTxt = `${Math.round(pbState.buildup[pbState.idx] ?? pt.puke_load_pct ?? 0)}%`;
+    const spTxt = pt.speed_kmh !== null && pt.speed_kmh !== undefined ? `${pt.speed_kmh.toFixed(0)}` : '--';
+    const mTxt = pt.dbfs !== null && pt.dbfs !== undefined ? `${pt.dbfs.toFixed(0)}` : '--';
+
+    $('pbQ').textContent = qTxt; $('pbQ').style.color = col;
+    $('pbJerk').textContent = jTxt; $('pbSway').textContent = sTxt;
+    $('pbLoad').textContent = lTxt; $('pbSpd').textContent = spTxt; $('pbMic').textContent = mTxt;
+    if (pbState.fsOpen) {
+      $('fsQ').textContent = qTxt; $('fsQ').style.color = col;
+      $('fsJerk').textContent = jTxt; $('fsSway').textContent = sTxt;
+      $('fsLoad').textContent = lTxt; $('fsSpd').textContent = spTxt; $('fsMic').textContent = mTxt;
+    }
+  }
+
+  const fix = findLocNearTime(loc, tNow);
+  renderReviewTimeline(timeline, journey?.annotations, events, totalT, tNow, handlingWindows || []);
+  renderReviewMap(loc, timeline, events, infra, $('revMapProvider').value, fix);
+}
+
+function togglePlayback() {
+  if (!lastReviewData || !lastReviewData.timeline.length) return;
+  if (pbState.playing) {
+    stopPlayback();
+    return;
+  }
+  if (pbState.idx >= lastReviewData.timeline.length - 1) pbState.idx = 0;
+  pbState.playing = true;
+  $('pbPlayBtn').textContent = '⏸ Pause';
+  if ($('fsPlayBtn')) $('fsPlayBtn').textContent = '⏸ Pause';
+  pbState.timer = setInterval(() => {
+    if (!lastReviewData || !pbState.playing) { stopPlayback(); return; }
+    const step = Math.max(1, Math.round(pbState.speed / 4));
+    pbState.idx += step;
+    if (pbState.idx >= lastReviewData.timeline.length - 1) {
+      pbState.idx = lastReviewData.timeline.length - 1;
+      renderPlaybackFrame();
+      stopPlayback();
+      return;
+    }
+    renderPlaybackFrame();
+  }, 250);
+}
+
+function jumpPlaybackEvent(dir) {
+  if (!lastReviewData || !lastReviewData.events.length || !lastReviewData.timeline.length) return;
+  const curT = lastReviewData.timeline[pbState.idx]?.t ?? 0;
+  const evs = lastReviewData.events;
+  let targetEv = null;
+  if (dir > 0) targetEv = evs.find((e) => e.t > curT + 1.0) || evs[0];
+  else targetEv = [...evs].reverse().find((e) => e.t < curT - 1.0) || evs[evs.length - 1];
+  if (!targetEv) return;
+  let bestI = 0, bestD = Infinity;
+  lastReviewData.timeline.forEach((p, i) => {
+    const d = Math.abs(p.t - targetEv.t);
+    if (d < bestD) { bestD = d; bestI = i; }
+  });
+  pbState.idx = bestI;
+  renderPlaybackFrame();
+}
+
+function renderReviewEvents(events) {
+  $('revEvCount').textContent = String(events.length);
+  const box = $('revEventsList');
+  if (!events.length) {
+    box.innerHTML = '<div class="sub">No notable bumps, surges, or Watch/Rough peaks detected.</div>';
+    return;
+  }
+  box.innerHTML = events.map((e) => {
+    const infraTag = e.infra && e.infra !== 'no_gps'
+      ? `<span class="infra-pill ${e.infra}">${e.infra.replace('_', ' ')}${e.infra_dist_m !== null && e.infra_dist_m !== undefined ? ` ${e.infra_dist_m}m` : ''}</span>`
+      : '';
+    return `
+    <div class="ev-item">
+      <div class="row-tight" style="flex-wrap:wrap;">
+        <span class="mono muted">${e.mmss}</span>
+        <span class="ev-tag ${e.type}">${e.label}</span>
+        ${infraTag}
+      </div>
+      <span class="mono"><strong>${e.value}</strong> ${e.unit}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderReviewVib(vib) {
+  const meta = $('revFftMeta');
+  const box = $('revVibList');
+  if (!vib || !vib.available) {
+    meta.textContent = 'N/A';
+    box.innerHTML = `<div class="sub">${vib?.reason || 'Not enough IMU samples.'}</div>`;
+    return;
+  }
+  meta.textContent = `${vib.fs_hz} Hz · ${vib.windows} win`;
+  const maxRms = Math.max(0.05, ...vib.bands.filter((b) => b.available).map((b) => b.rms_ms2));
+  box.innerHTML = vib.bands.map((b) => {
+    if (!b.available) {
+      return `
+        <div class="vib-row">
+          <div class="row-between"><span>${b.label} <span class="muted">· ${b.desc}</span></span><span class="mono muted">${b.note}</span></div>
+        </div>`;
+    }
+    const pct = Math.min(100, (b.rms_ms2 / maxRms) * 100).toFixed(1);
+    return `
+      <div class="vib-row">
+        <div class="row-between"><span>${b.label} <span class="muted">· ${b.desc}</span></span><span class="mono">${b.rms_ms2.toFixed(4)} m/s²</span></div>
+        <div class="vib-track"><div class="vib-fill" style="width:${pct}%"></div></div>
+      </div>`;
+  }).join('');
+}
+
+async function openReview(journeyId) {
+  const { journey, timeline } = await getJourney(journeyId);
+  if (!journey) return;
+  activeReviewId = journeyId;
+  $('revSub').textContent = `${new Date(journey.started_at_iso).toLocaleString()} · ${journey.source}`;
+  $('revModePill').textContent = journey.mode.toUpperCase();
+  $('revDur').textContent = formatMmss(journey.duration_s);
+  $('revCalm').textContent = `${journey.summary?.calm_pct ?? 0}%`;
+  $('revP50').textContent = `${journey.summary?.p50_score ?? 0}`;
+
+  const st = journey.stream_stats || {};
+  $('revImuStat').textContent = st.accel?.rows ? `${st.accel.hz} Hz · max gap ${st.accel.max_gap_s} s` : 'OFF';
+  $('revGpsStat').textContent = journey.sensors_enabled?.gps ? `${st.loc?.rows || 0} pts · ${st.loc?.gaps_over_5s || 0} gaps >5 s` : 'OFF (not stored)';
+  $('revMicStat').textContent = journey.sensors_enabled?.mic ? `${st.mic?.hz || 0} Hz · max gap ${st.mic?.max_gap_s || 0} s` : 'OFF (not stored)';
+  const userMarks = (journey.annotations || []).filter((a) => !String(a.text).startsWith('paused_') && a.text !== 'resumed').length;
+  $('revMarksStat').textContent = `${userMarks} marks · ${journey.summary?.gaps_logged || 0} gaps`;
+
+  document.querySelectorAll('.rate-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.rate === journey.passenger_rating);
+  });
+  $('revNote').value = journey.notes || '';
+  $('exportMsg').classList.add('hidden');
+  resetDeleteArm();
+
+  // Show screen immediately, then fill on-device analysis cards
+  renderReviewTimeline(timeline, journey.annotations, [], journey.duration_s);
+  showView('review', { journeyId });
+
+  const [accel, gravity, gyro, loc, infra] = await Promise.all([
+    getRawStreamRows(journeyId, 'accel'),
+    getRawStreamRows(journeyId, 'gravity'),
+    getRawStreamRows(journeyId, 'gyro'),
+    getRawStreamRows(journeyId, 'loc'),
+    loadSgInfra()
+  ]);
+  const handlingWindows = detectHandlingWindows(gravity, gyro);
+  const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
+  const rawEvents = detectEvents(accel, gravity, timeline);
+  const allEvents = annotateEventsWithInfra(rawEvents, loc, infra, 35);
+  const events = pbState.showTrimmed && handlingWindows.length
+    ? allEvents.filter((e) => !isHandled(e.t))
+    : allEvents;
+  const trimBtn = $('btnTrimToggle');
+  if (trimBtn) {
+    trimBtn.classList.toggle('hidden', handlingWindows.length === 0);
+    trimBtn.textContent = pbState.showTrimmed ? `Trimmed (${handlingWindows.length})` : `Raw (${handlingWindows.length})`;
+    trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
+  }
+  const vib = computeVibBands(accel, gravity);
+  if (driverStyleEnabled) {
+    const ds = computeDriverStyle(accel, gravity);
+    $('revDriverStyle').textContent = ds.label;
+    $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
+  } else {
+    $('revDriverStyle').textContent = 'OFF';
+    $('revDriverJerk').textContent = 'Disabled in Settings';
+  }
+  const ep = (garageState?.epochs || []).find((e) => e.epoch_id === journey.loadout_epoch_id);
+  $('revEpoch').textContent = ep ? ep.label : (journey.loadout_epoch_id || 'Baseline');
+  stopPlayback();
+  pbState.idx = 0;
+  pbState.camLat = null;
+  pbState.camLon = null;
+  pbState.camZ = null;
+  pbState.follow = true;
+  pbState.buildup = recomputeBuildup(timeline, meterConfig);
+  $('pbFollowBtn').classList.add('active-pill');
+  $('revMapProvider').value = defaultMapProvider;
+  lastReviewData = { journey, loc, timeline, events, allEvents, infra, handlingWindows };
+  renderPlaybackFrame();
+  renderReviewEvents(events);
+  renderReviewVib(vib);
+}
+
+// Stationary Noise-Floor Calibration Panel
+function updateHomeCalibBadge() {
+  const el = $('calBadgeHome');
+  if (!el) return;
+  if (meterConfig.noise_deadband_ms2 > 0) {
+    el.textContent = `Deadband: ${meterConfig.noise_deadband_ms2.toFixed(2)} m/s²`;
+    el.style.color = 'var(--calm)';
+  } else if (savedCalibration) {
+    el.textContent = `Floor: ${savedCalibration.ah_p90} m/s² (off)`;
+    el.style.color = 'var(--muted)';
+  } else {
+    el.textContent = 'Noise floor: uncalibrated';
+    el.style.color = 'var(--muted)';
+  }
+}
+
+function renderCalibrationResult(res) {
+  if (!res) {
+    $('calGradePill').textContent = 'Not run';
+    $('calGradePill').className = 'pill pill-muted';
+    $('calImuStep').textContent = '--';
+    $('calImuFloor').textContent = '--';
+    $('calGravStd').textContent = '--';
+    $('calMicFloor').textContent = '--';
+    $('calGpsAcc').textContent = '--';
+    $('calSuggestedDb').textContent = '--';
+    $('btnApplyCalib').disabled = true;
+    return;
+  }
+  $('calGradePill').textContent = res.grade;
+  $('calGradePill').className = res.grade === 'High Precision' ? 'pill pill-ok' : 'pill pill-warn';
+  $('calImuStep').textContent = `${res.hz} Hz · step ${res.min_step} m/s²${res.dm_step ? ` (DM ${res.dm_step})` : ''}`;
+  $('calImuFloor').textContent = `${res.ah_p50} / ${res.ah_p90} m/s²`;
+  $('calGravStd').textContent = res.grav_std !== null ? `${res.grav_std} m/s²` : 'N/A';
+  $('calMicFloor').textContent = res.mic_p50 !== null ? `${res.mic_p50} dBFS` : 'OFF / unavailable';
+  $('calGpsAcc').textContent = res.gps_acc !== null ? `±${Math.round(res.gps_acc)} m` : 'No fix';
+  $('calSuggestedDb').textContent = `${res.suggested_deadband.toFixed(2)} m/s²`;
+  $('btnApplyCalib').disabled = false;
+}
+
+function openCalibrateView(push = true) {
+  $('calProgressBar').style.width = '0%';
+  $('calStatusMsg').classList.add('hidden');
+  renderCalibrationResult(savedCalibration);
+  showView('calibrate', { push });
+}
+
+function calcMinStep(vals) {
+  const uniq = Array.from(new Set(vals.map((v) => Number(v.toFixed(4))))).sort((a, b) => a - b);
+  let minD = Infinity;
+  for (let i = 1; i < uniq.length; i++) {
+    const d = Number((uniq[i] - uniq[i - 1]).toFixed(5));
+    if (d > 1e-6 && d < minD) minD = d;
+  }
+  return Number.isFinite(minD) ? minD.toFixed(4) : '0.0000';
+}
+
+async function runStationaryCalibration() {
+  if (calState.running) return;
+  calState.running = true;
+  const btn = $('btnRunCalibrate');
+  btn.disabled = true;
+  btn.textContent = 'Measuring… keep phone still';
+  $('calStatusMsg').classList.add('hidden');
+  const durationMs = 8000;
+  const t0 = performance.now();
+
+  const accelAx = [];
+  const ahSamples = [];
+  const gravZ = [];
+  const dmAx = [];
+  const micSamples = [];
+  let gpsAcc = null;
+  let latestG = null;
+  const sensors = [];
+
+  if ('LinearAccelerationSensor' in window) {
+    try {
+      const la = new LinearAccelerationSensor({ frequency: 60 });
+      la.addEventListener('reading', () => {
+        const ax = la.x || 0, ay = la.y || 0, az = la.z || 0;
+        accelAx.push(ax);
+        ahSamples.push(horizontalAccelMag(ax, ay, az, latestG?.x ?? null, latestG?.y ?? null, latestG?.z ?? null));
+      });
+      la.start();
+      sensors.push(la);
+      if ('GravitySensor' in window) {
+        const gs = new GravitySensor({ frequency: 60 });
+        gs.addEventListener('reading', () => {
+          latestG = { x: gs.x || 0, y: gs.y || 0, z: gs.z || 0 };
+          gravZ.push(gs.z || 0);
+        });
+        gs.start();
+        sensors.push(gs);
+      }
+    } catch { /* fallback to DeviceMotion */ }
+  }
+
+  const dmHandler = (ev) => {
+    const acc = ev.acceleration;
+    if (acc && acc.x !== null) {
+      dmAx.push(acc.x);
+      if (sensors.length === 0) {
+        accelAx.push(acc.x);
+        ahSamples.push(Math.sqrt(acc.x * acc.x + (acc.y || 0) ** 2 + (acc.z || 0) ** 2));
+      }
+    }
+  };
+  if ('DeviceMotionEvent' in window) window.addEventListener('devicemotion', dmHandler);
+
+  let gpsWatch = null;
+  if ('geolocation' in navigator) {
+    gpsWatch = navigator.geolocation.watchPosition(
+      (p) => { gpsAcc = p.coords.accuracy; },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 6000 }
+    );
+  }
+
+  let micStream = null, audioCtx = null, micTimer = null;
+  if (navigator.mediaDevices?.getUserMedia) {
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioCtx();
+      const src = audioCtx.createMediaStreamSource(micStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
+      const pcm = new Float32Array(analyser.fftSize);
+      micTimer = setInterval(() => {
+        analyser.getFloatTimeDomainData(pcm);
+        let sq = 0;
+        for (let i = 0; i < pcm.length; i++) sq += pcm[i] * pcm[i];
+        const rms = Math.sqrt(sq / pcm.length);
+        if (rms > 1e-6) micSamples.push(Math.max(-96, 20 * Math.log10(rms)));
+      }, 100);
+    } catch { /* mic optional */ }
+  }
+
+  await new Promise((resolve) => {
+    const iv = setInterval(() => {
+      const pct = Math.min(100, ((performance.now() - t0) / durationMs) * 100);
+      $('calProgressBar').style.width = `${pct.toFixed(0)}%`;
+      if (pct >= 100) { clearInterval(iv); resolve(); }
+    }, 100);
+  });
+
+  for (const sn of sensors) { try { sn.stop(); } catch { /* ignore */ } }
+  window.removeEventListener('devicemotion', dmHandler);
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  if (micTimer) clearInterval(micTimer);
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  if (audioCtx) audioCtx.close().catch(() => {});
+
+  const hz = Number((accelAx.length / (durationMs / 1000)).toFixed(1));
+  const minStep = calcMinStep(accelAx);
+  const dmStep = dmAx.length > 10 ? calcMinStep(dmAx) : null;
+  const ahP50 = Number((percentile(ahSamples, 50) ?? 0).toFixed(4));
+  const ahP90 = Number((percentile(ahSamples, 90) ?? 0).toFixed(4));
+  let gravStd = null;
+  if (gravZ.length > 5) {
+    const mean = gravZ.reduce((a, b) => a + b, 0) / gravZ.length;
+    const v = gravZ.reduce((a, b) => a + (b - mean) ** 2, 0) / gravZ.length;
+    gravStd = Number(Math.sqrt(v).toFixed(4));
+  }
+  const micP50 = micSamples.length ? Number((percentile(micSamples, 50) ?? 0).toFixed(1)) : null;
+
+  let grade = 'High Precision';
+  if (Number(minStep) >= 0.05) grade = 'Browser-Quantized';
+  else if (ahP90 > 0.25) grade = 'Noisy Mount';
+  if (accelAx.length < 20) grade = 'No IMU Signal';
+
+  const suggested = Number(Math.min(0.25, Math.max(0.0, ahP90)).toFixed(2));
+  const result = {
+    measured_at: new Date().toISOString(),
+    hz,
+    min_step: minStep,
+    dm_step: dmStep,
+    ah_p50: ahP50,
+    ah_p90: ahP90,
+    grav_std: gravStd,
+    mic_p50: micP50,
+    gps_acc: gpsAcc,
+    grade,
+    suggested_deadband: suggested
+  };
+  calState.result = result;
+  savedCalibration = result;
+  await savePref('calibration', result);
+  renderCalibrationResult(result);
+  updateHomeCalibBadge();
+
+  calState.running = false;
+  btn.disabled = false;
+  btn.textContent = 'Run 8 s Stationary Calibration';
+  const msg = $('calStatusMsg');
+  msg.textContent = `Measured ${accelAx.length} IMU samples (${grade}). Tap "Apply Deadband" to subtract stationary noise.`;
+  msg.classList.remove('hidden');
+}
+
+async function openCompareView() {
+  const list = await listJourneys();
+  if (list.length < 2) return;
+  const selA = $('cmpSelA');
+  const selB = $('cmpSelB');
+  const optHtml = list.map((j) => `<option value="${j.journey_id}">${new Date(j.started_at_iso).toLocaleString()} · ${j.mode.toUpperCase()} (${formatMmss(j.duration_s)})</option>`).join('');
+  selA.innerHTML = optHtml;
+  selB.innerHTML = optHtml;
+  selA.value = list[1].journey_id;
+  selB.value = list[0].journey_id;
+  await renderCompare();
+  showView('compare');
+}
+
+async function renderCompare() {
+  const idA = $('cmpSelA').value;
+  const idB = $('cmpSelB').value;
+  const [resA, resB] = await Promise.all([getJourney(idA), getJourney(idB)]);
+  if (!resA.journey || !resB.journey) return;
+
+  const cmp = compareJourneys(resA.journey, resB.journey);
+  const hdr = '<div class="cmp-row cmp-hdr"><span>Metric</span><span>A</span><span>B</span><span>Delta</span></div>';
+  const body = cmp.rows.map((r) => `
+    <div class="cmp-row">
+      <span>${r.label}</span>
+      <span class="mono ${r.better === 'a' ? 'cmp-better' : ''}">${r.a}</span>
+      <span class="mono ${r.better === 'b' ? 'cmp-better' : ''}">${r.b}</span>
+      <span class="mono muted">${r.delta}</span>
+    </div>`).join('');
+  $('cmpTable').innerHTML = hdr + body;
+  $('cmpNotes').textContent = cmp.notes.join(' ');
+
+  const maxT = Math.max(
+    resA.timeline.length ? resA.timeline[resA.timeline.length - 1].t : 1,
+    resB.timeline.length ? resB.timeline[resB.timeline.length - 1].t : 1,
+    1
+  );
+  const toPts = (tl) => tl.map((p) => `${((p.t / maxT) * 320).toFixed(1)},${(76 - (Math.min(100, Math.max(0, p.nausea_proxy)) / 100) * 68).toFixed(1)}`).join(' ');
+  const parts = ['<line x1="0" y1="56" x2="320" y2="56" stroke="rgba(52,211,153,0.25)" stroke-dasharray="3,3" stroke-width="1"/>'];
+  if (resA.timeline.length > 1) parts.push(`<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${toPts(resA.timeline)}"/>`);
+  if (resB.timeline.length > 1) parts.push(`<polyline fill="none" stroke="var(--watch)" stroke-width="2" stroke-opacity="0.9" points="${toPts(resB.timeline)}"/>`);
+  $('cmpSvg').innerHTML = parts.join('');
+}
+
+function drawSegmentsMap() {
+  const canvas = $('segMapCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  const allPts = [];
+  for (const item of segMapState.withLoc) {
+    for (let i = 0; i < item.loc.length; i += 3) allPts.push(item.loc[i]);
+  }
+  if (allPts.length < 2) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Record 2+ GPS journeys to visualize shared corridors', W / 2, H / 2);
+    return;
+  }
+
+  if (segMapState.camZ === null || segMapState.camLat === null) {
+    const fit = fitCameraForLocs(allPts, W, H);
+    segMapState.camLat = fit.lat;
+    segMapState.camLon = fit.lon;
+    segMapState.camZ = fit.z;
+  }
+
+  const floatZ = Math.max(11, Math.min(18.5, segMapState.camZ));
+  const z = Math.max(11, Math.min(18, Math.round(floatZ)));
+  const tilePx = 256 * Math.pow(2, floatZ - z);
+  const centerTile = latLonToTile(segMapState.camLat, segMapState.camLon, z);
+  const ox = W / 2, oy = H / 2;
+  const toXY = (lat, lon) => {
+    const pt = latLonToTile(lat, lon, z);
+    return [ox + (pt.x - centerTile.x) * tilePx, oy + (pt.y - centerTile.y) * tilePx];
+  };
+
+  const provider = defaultMapProvider || 'onemap';
+  if (provider !== 'offline') {
+    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
+    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
+    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
+    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
+    const n = 2 ** z;
+    ctx.globalAlpha = 0.76;
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const url = mapTileUrl(provider, z, ((tx % n) + n) % n, ty, currentTheme);
+        const dx = ox + (tx - centerTile.x) * tilePx;
+        const dy = oy + (ty - centerTile.y) * tilePx;
+        let entry = tileImgCache.get(url);
+        if (entry && entry.loaded) {
+          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
+        } else if (!entry) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          entry = { img, loaded: false };
+          tileImgCache.set(url, entry);
+          img.onload = () => { entry.loaded = true; if (currentView === 'segments') drawSegmentsMap(); };
+          img.src = url;
+        }
+      }
+    }
+    ctx.globalAlpha = 1.0;
+  }
+
+  // Faint background paths for all GPS journeys
+  ctx.strokeStyle = 'rgba(142, 160, 181, 0.35)';
+  ctx.lineWidth = 2;
+  for (const item of segMapState.withLoc) {
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i < item.loc.length; i++) {
+      const p = item.loc[i];
+      if (i > 0 && (p.t - item.loc[i - 1].t) > 5) { pen = false; }
+      const [x, y] = toXY(p.lat, p.lon);
+      if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Draw discovered shared corridors
+  for (const sg of segMapState.segs) {
+    const isSel = sg.id === segMapState.selectedId;
+    ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.85)' : 'rgba(52, 211, 153, 0.65)';
+    for (const [lat, lon] of (sg.cell_coords || [])) {
+      const [x, y] = toXY(lat, lon);
+      ctx.beginPath();
+      ctx.arc(x, y, isSel ? 7 : 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+async function renderSegmentsView() {
+  const list = await listJourneys();
+  const box = $('segList');
+  segMapState.names = (await getPref('segNames', {})) || {};
+  const withLoc = [];
+  for (const j of list) {
+    const loc = await getRawStreamRows(j.journey_id, 'loc');
+    if (loc && loc.length >= 2) withLoc.push({ journey_id: j.journey_id, loc });
+  }
+  segMapState.withLoc = withLoc;
+  if (withLoc.length < 2) {
+    segMapState.segs = [];
+    drawSegmentsMap();
+    box.innerHTML = `<p class="sub">Found ${withLoc.length} journey(s) with GPS. Record at least 2 journeys with GPS enabled to discover recurring corridors.</p>`;
+    return;
+  }
+  const segs = discoverSegments(withLoc);
+  segMapState.segs = segs;
+  segMapState.camLat = null; segMapState.camLon = null; segMapState.camZ = null;
+  drawSegmentsMap();
+  if (!segs.length) {
+    box.innerHTML = '<p class="sub">No shared corridors (~120 m+) overlap yet across your GPS journeys.</p>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const sg of segs) {
+    const displayName = segMapState.names[sg.id] || sg.id;
+    const card = document.createElement('div');
+    card.className = `saved-item seg-card ${segMapState.selectedId === sg.id ? 'selected' : ''}`;
+    card.innerHTML = `
+      <div class="row-between">
+        <strong>${displayName} · ~${sg.approx_length_m} m</strong>
+        <div class="row-tight">
+          <span class="pill pill-ok">${sg.label}</span>
+          <button type="button" class="btn-mini seg-ren-btn">Rename</button>
+        </div>
+      </div>
+      <div class="saved-meta">${sg.n_trips} journeys · ${sg.cells} spatial cells (~60 m)</div>`;
+    card.addEventListener('click', () => {
+      segMapState.selectedId = sg.id;
+      if (sg.bounds) {
+        const [latMin, latMax, lonMin, lonMax] = sg.bounds;
+        const fit = fitCameraForLocs([{ lat: latMin, lon: lonMin }, { lat: latMax, lon: lonMax }], $('segMapCanvas').width, $('segMapCanvas').height);
+        segMapState.camLat = fit.lat; segMapState.camLon = fit.lon; segMapState.camZ = Math.min(17.5, fit.z);
+      }
+      box.querySelectorAll('.seg-card').forEach((c) => c.classList.toggle('selected', c === card));
+      drawSegmentsMap();
+    });
+    card.querySelector('.seg-ren-btn').addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const next = window.prompt(`Rename ${sg.id} locally (e.g. CTE, Home Corridor):`, segMapState.names[sg.id] || '');
+      if (next === null) return;
+      if (next.trim()) segMapState.names[sg.id] = next.trim();
+      else delete segMapState.names[sg.id];
+      await savePref('segNames', segMapState.names);
+      await renderSegmentsView();
+    });
+    box.appendChild(card);
+  }
+}
+
+// NVH & Motion Lab Charts (H · V · N)
+function drawLabWfCurve() {
+  const c = $('labWfCanvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  const pad = { l: 44, r: 22, t: 22, b: 34 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const fMin = 0.05, fMax = 2.0;
+  const xOf = (f) => pad.l + ((Math.log10(f) - Math.log10(fMin)) / (Math.log10(fMax) - Math.log10(fMin))) * pw;
+  const wfGain = (f) => {
+    const r = f / 0.18;
+    return 1 / Math.sqrt((1 - r * r) ** 2 + (1.35 * r) ** 2) * (f / (0.12 + f)) * 1.38;
+  };
+  const yOf = (g) => pad.t + ph - Math.min(1.05, g) * ph * 0.92;
+
+  // Highlight 0.1–0.5 Hz motion-sickness band
+  ctx.fillStyle = 'rgba(248, 113, 113, 0.14)';
+  ctx.fillRect(xOf(0.1), pad.t, xOf(0.5) - xOf(0.1), ph);
+  ctx.fillStyle = cssVar('--rough');
+  ctx.font = 'bold 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('0.1–0.5 Hz nausea zone', (xOf(0.1) + xOf(0.5)) / 2, pad.t + 16);
+
+  ctx.strokeStyle = 'rgba(142,160,181,0.22)';
+  ctx.lineWidth = 1;
+  ctx.font = '11px ui-monospace, monospace';
+  [0.05, 0.1, 0.2, 0.5, 1.0, 2.0].forEach((f) => {
+    const x = xOf(f);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+    ctx.fillStyle = cssVar('--muted');
+    ctx.textAlign = 'center';
+    ctx.fillText(`${f}Hz`, x, H - 10);
+  });
+
+  ctx.strokeStyle = cssVar('--accent');
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const f = fMin * Math.pow(fMax / fMin, i / 120);
+    const x = xOf(f), y = yOf(wfGain(f));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+function drawLabHistogram(timeline, summary) {
+  const c = $('labHistCanvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!timeline || timeline.length < 3) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Record a journey to inspect its score distribution', W / 2, H / 2);
+    $('labHistMeta').textContent = '--';
+    return;
+  }
+
+  const bins = new Array(10).fill(0);
+  for (const p of timeline) {
+    const idx = Math.min(9, Math.max(0, Math.floor((p.nausea_proxy ?? 0) / 10)));
+    bins[idx]++;
+  }
+  const maxBin = Math.max(1, ...bins);
+  const pad = { l: 38, r: 16, t: 24, b: 34 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const bw = pw / 10;
+
+  bins.forEach((cnt, i) => {
+    const bh = (cnt / maxBin) * ph;
+    const x = pad.l + i * bw + 4;
+    const y = pad.t + ph - bh;
+    ctx.fillStyle = i < 3 ? cssVar('--calm') : (i < 6 ? cssVar('--watch') : cssVar('--rough'));
+    ctx.globalAlpha = 0.82;
+    ctx.fillRect(x, y, bw - 8, bh);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${i * 10}`, x + (bw - 8) / 2, H - 10);
+  });
+
+  // Mark P50 and P95
+  const drawMark = (val, label, col) => {
+    const x = pad.l + (Math.min(100, Math.max(0, val)) / 100) * pw;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = col;
+    ctx.font = 'bold 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${label} ${val}`, Math.min(W - 36, Math.max(46, x)), pad.t - 6);
+  };
+  drawMark(summary?.p50_score ?? 0, 'P50', cssVar('--fg'));
+  drawMark(summary?.p95_score ?? 0, 'P95', cssVar('--rough'));
+  $('labHistMeta').textContent = `Calm ${summary?.calm_pct ?? 0}% · n=${timeline.length}s`;
+}
+
+function drawLabVibChart(vib) {
+  const c = $('labVibCanvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  if (!vib || !vib.available) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(vib?.reason || 'Not enough IMU data for FFT', W / 2, H / 2);
+    $('labVibMeta').textContent = 'N/A';
+    return;
+  }
+
+  $('labVibMeta').textContent = `${vib.fs_hz} Hz · ${vib.windows} win`;
+  const pad = { l: 42, r: 16, t: 22, b: 42 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const maxRms = Math.max(0.15, ...vib.bands.filter((b) => b.available).map((b) => b.rms_ms2));
+  const bw = pw / vib.bands.length;
+
+  vib.bands.forEach((b, i) => {
+    const x = pad.l + i * bw + 10;
+    const w = bw - 20;
+    if (b.available) {
+      const bh = (b.rms_ms2 / maxRms) * ph;
+      const y = pad.t + ph - bh;
+      ctx.fillStyle = i === 0 ? cssVar('--rough') : (i === 1 ? cssVar('--calm') : (i === 2 ? cssVar('--watch') : cssVar('--accent')));
+      ctx.fillRect(x, y, w, bh);
+      ctx.fillStyle = cssVar('--fg');
+      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(b.rms_ms2.toFixed(3), x + w / 2, Math.max(pad.t + 12, y - 6));
+    } else {
+      ctx.strokeStyle = 'rgba(142,160,181,0.35)';
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(x, pad.t + ph - 36, w, 36);
+      ctx.setLineDash([]);
+      ctx.fillStyle = cssVar('--muted');
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Nyquist', x + w / 2, pad.t + ph - 14);
+    }
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label.replace(' Hz', ''), x + w / 2, H - 20);
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(b.desc.split('/')[0].trim(), x + w / 2, H - 6);
+  });
+}
+
+function drawLabNoiseChart(timeline) {
+  const c = $('labNoiseCanvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillRect(0, 0, W, H);
+
+  const bins = [
+    { label: 'Idle', lo: 0, hi: 2, vals: [] },
+    { label: '2-20', lo: 2, hi: 20, vals: [] },
+    { label: '20-40', lo: 20, hi: 40, vals: [] },
+    { label: '40-60', lo: 40, hi: 60, vals: [] },
+    { label: '60-80', lo: 60, hi: 80, vals: [] },
+    { label: '80+', lo: 80, hi: 999, vals: [] }
+  ];
+  let validPts = 0;
+  for (const p of (timeline || [])) {
+    if (p.dbfs === null || p.dbfs === undefined || p.speed_kmh === null || p.speed_kmh === undefined) continue;
+    validPts++;
+    const b = bins.find((x) => p.speed_kmh >= x.lo && p.speed_kmh < x.hi);
+    if (b) b.vals.push(p.dbfs);
+  }
+
+  if (validPts < 5) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Need GPS + Mic dBFS enabled on a journey to plot Noise vs. Speed', W / 2, H / 2);
+    $('labNoiseMeta').textContent = 'No paired GPS + Mic data';
+    return;
+  }
+
+  $('labNoiseMeta').textContent = `${validPts}s paired · relative dBFS ≠ dBA`;
+  const pad = { l: 46, r: 20, t: 22, b: 34 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const dbMin = -65, dbMax = -15;
+  const yOf = (db) => pad.t + ph - ((Math.max(dbMin, Math.min(dbMax, db)) - dbMin) / (dbMax - dbMin)) * ph;
+
+  ctx.strokeStyle = 'rgba(142,160,181,0.18)';
+  ctx.font = '11px ui-monospace, monospace';
+  [-60, -45, -30, -15].forEach((db) => {
+    const y = yOf(db);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillStyle = cssVar('--muted');
+    ctx.textAlign = 'right';
+    ctx.fillText(`${db}`, pad.l - 6, y + 4);
+  });
+
+  const stepX = pw / (bins.length - 1);
+  const pts = [];
+  bins.forEach((b, i) => {
+    const x = pad.l + i * stepX;
+    ctx.fillStyle = cssVar('--muted');
+    ctx.textAlign = 'center';
+    ctx.fillText(b.label, x, H - 10);
+    if (b.vals.length >= 2) {
+      const med = percentile(b.vals, 50);
+      pts.push({ x, y: yOf(med), med, n: b.vals.length });
+    }
+  });
+
+  if (pts.length > 1) {
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.stroke();
+  }
+  pts.forEach((p) => {
+    ctx.fillStyle = '#c084fc';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = cssVar('--fg');
+    ctx.font = 'bold 11px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${p.med.toFixed(1)}`, p.x, p.y - 9);
+  });
+}
+
+async function renderLabView(selectedId = null) {
+  drawLabWfCurve();
+  const list = await listJourneys();
+  const sel = $('labJourneySel');
+  if (!list.length) {
+    sel.innerHTML = '<option value="">No journeys yet</option>';
+    drawLabHistogram([], null);
+    drawLabVibChart(null);
+    drawLabNoiseChart([]);
+    return;
+  }
+  const keepId = selectedId || sel.value || list[0].journey_id;
+  sel.innerHTML = list.map((j) => `<option value="${j.journey_id}">${new Date(j.started_at_iso).toLocaleDateString()} · ${j.mode.toUpperCase()} (${formatMmss(j.duration_s)})</option>`).join('');
+  sel.value = list.some((j) => j.journey_id === keepId) ? keepId : list[0].journey_id;
+
+  const id = sel.value;
+  const [{ journey, timeline }, accel, gravity] = await Promise.all([
+    getJourney(id),
+    getRawStreamRows(id, 'accel'),
+    getRawStreamRows(id, 'gravity')
+  ]);
+  drawLabHistogram(timeline, journey?.summary);
+  drawLabVibChart(computeVibBands(accel, gravity));
+  drawLabNoiseChart(timeline);
+}
+
+async function openGarageView(push = true) {
+  garageState = await getGarageState();
+  $('garVehicle').value = garageState.vehicle_name || '';
+  $('garTyreSize').value = garageState.tyre_size || '';
+  $('garPressure').value = garageState.tyre_pressure_kpa ?? '';
+  $('garLoad').value = garageState.load_note || '';
+  $('garMsg').classList.add('hidden');
+  renderGarageEpochs();
+  showView('garage', { push });
+}
+
+function renderGarageEpochs() {
+  const box = $('garEpochList');
+  const epochs = garageState?.epochs || [];
+  const activeId = garageState?.active_epoch_id;
+  const activeEp = epochs.find((e) => e.epoch_id === activeId);
+  $('garActivePill').textContent = activeEp ? activeEp.label : 'None';
+  box.innerHTML = '';
+  for (const ep of epochs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `epoch-item ${ep.epoch_id === activeId ? 'active' : ''}`;
+    btn.innerHTML = `
+      <div class="row-between">
+        <strong>${ep.label}</strong>
+        <span class="mono muted" style="font-size:11px">${ep.epoch_id === activeId ? 'ACTIVE' : 'Select'}</span>
+      </div>
+      <div class="saved-meta">Started ${new Date(ep.started_at_iso).toLocaleDateString()}</div>`;
+    btn.addEventListener('click', async () => {
+      garageState.active_epoch_id = ep.epoch_id;
+      await saveGarageState(garageState);
+      renderGarageEpochs();
+    });
+    box.appendChild(btn);
+  }
+}
+
+function detectSensitivityPreset(cfg) {
+  for (const [key, p] of Object.entries(SENSITIVITY_PRESETS)) {
+    if (Math.abs((cfg.puke_threshold ?? 38) - p.puke_threshold) < 0.5 &&
+        Math.abs((cfg.puke_rate_per_s ?? 0.35) - p.puke_rate_per_s) < 0.02 &&
+        Math.abs((cfg.puke_recovery_tau_s ?? 900) - p.puke_recovery_tau_s) < 30) {
+      return key;
+    }
+  }
+  return 'custom';
+}
+
+function syncSensitivitySliderLabels() {
+  $('lblThrVal').textContent = `${$('setPukeThr').value} Q`;
+  $('lblRateVal').textContent = `${Number($('setPukeRate').value).toFixed(2)} /s`;
+  $('lblTauVal').textContent = `${$('setPukeTau').value} min`;
+}
+
+async function openSettingsView(push = true) {
+  $('setSensitivity').value = detectSensitivityPreset(meterConfig);
+  $('setPukeThr').value = Math.round(meterConfig.puke_threshold ?? 38);
+  $('setPukeRate').value = (meterConfig.puke_rate_per_s ?? 0.35).toFixed(2);
+  $('setPukeTau').value = Math.round((meterConfig.puke_recovery_tau_s ?? 900) / 60);
+  syncSensitivitySliderLabels();
+
+  $('setMapProvider').value = defaultMapProvider;
+  $('setThemeSel').value = currentTheme;
+  $('setDriverStyle').checked = driverStyleEnabled;
+  $('setFastEma').value = meterConfig.fast_ema_s;
+  $('setSlowEma').value = meterConfig.slow_ema_s;
+  $('setJerkScale').value = meterConfig.jerk_scale_ms3;
+  $('setSwayScale').value = meterConfig.sway_scale_ms2;
+  $('setDeadband').value = (meterConfig.noise_deadband_ms2 ?? 0).toFixed(2);
+  $('setMsg').classList.add('hidden');
+  const est = await getStorageEstimate();
+  $('setQuota').textContent = est.supported
+    ? `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} (${est.persisted ? 'persisted' : 'temp'})`
+    : 'N/A';
+  showView('settings', { push });
+}
+
+async function exportActiveReviewZip({ includeGps }) {
+  if (!activeReviewId) return;
+  const { journey } = await getJourney(activeReviewId);
+  if (!journey) return;
+  const [accel, gravity, gyro, loc, mic] = await Promise.all([
+    getRawStreamRows(activeReviewId, 'accel'),
+    getRawStreamRows(activeReviewId, 'gravity'),
+    getRawStreamRows(activeReviewId, 'gyro'),
+    includeGps ? getRawStreamRows(activeReviewId, 'loc') : Promise.resolve([]),
+    getRawStreamRows(activeReviewId, 'mic')
+  ]);
+  const blob = buildSensorLoggerZip(
+    journey,
+    { accel, gravity, gyro, loc, mic },
+    journey.annotations || [],
+    { includeGps }
+  );
+  const stamp = localFilenameStamp(journey.started_at_iso);
+  const suffix = includeGps ? '' : '_no-gps';
+  const filename = `queaseometer_${stamp}${suffix}.zip`;
+  triggerDownload(blob, filename);
+  const msg = $('exportMsg');
+  msg.textContent = `Exported ${filename} (${formatBytes(blob.size)})`;
+  msg.classList.remove('hidden');
+}
+
+// Visibility / background interruption guard + Wake Lock re-acquire
+document.addEventListener('visibilitychange', () => {
+  if (!activeSession) return;
+  if (document.hidden) {
+    if (!activeSession.paused) pauseRecording('paused_background');
+  } else if (!activeSession.paused) {
+    acquireWakeLock();
+  }
+});
+
+// UI bindings
+document.querySelectorAll('.mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedMode = btn.dataset.mode;
+    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    $('mountTip').innerHTML = MOUNT_HINTS[selectedMode] || MOUNT_HINTS.car;
+    savePref('mode', selectedMode).catch(() => {});
+  });
+});
+
+['chkGps', 'chkMic', 'chkWake'].forEach((id) => {
+  $(id).addEventListener('change', () => {
+    updatePreflight();
+    savePref('sensors', {
+      gps: $('chkGps').checked,
+      mic: $('chkMic').checked,
+      wake: $('chkWake').checked
+    }).catch(() => {});
+  });
+});
+
+$('btnStart').addEventListener('click', () => beginRecording({ simulator: false }));
+$('btnStartSim').addEventListener('click', () => beginRecording({ simulator: true }));
+$('btnMark').addEventListener('click', () => { if (activeSession) logAnnotation(activeSession, 'user_mark'); });
+$('btnPause').addEventListener('click', () => {
+  if (!activeSession) return;
+  if (activeSession.paused) resumeRecording();
+  else pauseRecording('paused_manual');
+});
+$('btnStop').addEventListener('click', () => {
+  if (!activeSession) return;
+  if (!stopArmed) {
+    stopArmed = true;
+    $('btnStop').textContent = 'Confirm?';
+    $('btnStop').classList.add('armed');
+    clearTimeout(stopArmTimer);
+    stopArmTimer = setTimeout(() => {
+      stopArmed = false;
+      $('btnStop').textContent = '■ Stop';
+      $('btnStop').classList.remove('armed');
+    }, 3000);
+    return;
+  }
+  stopArmed = false;
+  finishRecording();
+});
+
+document.querySelectorAll('.rate-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    if (!activeReviewId) return;
+    const rate = btn.dataset.rate;
+    document.querySelectorAll('.rate-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    await updateJourneyFields(activeReviewId, { passenger_rating: rate });
+    await renderSavedList();
+  });
+});
+
+$('revNote').addEventListener('change', async () => {
+  if (!activeReviewId) return;
+  await updateJourneyFields(activeReviewId, { notes: $('revNote').value.trim() });
+});
+
+$('btnExportZip').addEventListener('click', () => exportActiveReviewZip({ includeGps: true }));
+$('btnExportNoGps').addEventListener('click', () => exportActiveReviewZip({ includeGps: false }));
+$('btnBackHome').addEventListener('click', () => { showView('journeys'); renderSavedList(); });
+$('topBackBtn').addEventListener('click', () => {
+  if (window.history.length > 1) window.history.back();
+  else { showView('setup'); renderSavedList(); refreshStorageInfo(); }
+});
+$('btnOpenCompare').addEventListener('click', openCompareView);
+document.querySelectorAll('#bottomNav .nav-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = btn.dataset.nav;
+    if (target === 'segments') {
+      showView('segments');
+      await renderSegmentsView();
+    } else if (target === 'lab') {
+      showView('lab');
+      await renderLabView();
+    } else if (target === 'garage') {
+      await openGarageView(true);
+    } else if (target === 'calibrate') {
+      openCalibrateView(false);
+    } else if (target === 'journeys') {
+      showView('journeys');
+      await renderSavedList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      showView('setup');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+});
+
+$('btnRefreshSegs').addEventListener('click', renderSegmentsView);
+
+$('menuBtn').addEventListener('click', () => setDrawerOpen(!drawerOpen));
+$('btnCloseDrawer').addEventListener('click', () => {
+  if (drawerOpen && window.history.state?.drawer) window.history.back();
+  else setDrawerOpen(false, { push: false });
+});
+$('drawerScrim').addEventListener('click', () => {
+  if (drawerOpen && window.history.state?.drawer) window.history.back();
+  else setDrawerOpen(false, { push: false });
+});
+$('btnDrawerTheme').addEventListener('click', async () => {
+  const next = currentTheme === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  await savePref('theme', next);
+});
+document.querySelectorAll('#navDrawer .drawer-btn[data-drawer]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = btn.dataset.drawer;
+    setDrawerOpen(false, { push: false });
+    if (target === 'compare') {
+      await openCompareView();
+    } else if (target === 'calibrate') {
+      openCalibrateView(false);
+    } else if (target === 'journeys') {
+      showView('journeys', { push: false });
+      await renderSavedList();
+    } else if (target === 'segments') {
+      showView('segments');
+      await renderSegmentsView();
+    } else if (target === 'lab') {
+      showView('lab');
+      await renderLabView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (target === 'disclosure') {
+      showView('lab');
+      await renderLabView();
+      const box = $('labDisclosureBox');
+      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (target === 'garage') {
+      await openGarageView(true);
+    } else if (target === 'settings') {
+      await openSettingsView(true);
+    } else if (target === 'calibrate') {
+      openCalibrateView(false);
+    } else if (target === 'journeys') {
+      showView('journeys');
+      await renderSavedList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      showView('setup');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+});
+
+$('btnSaveGarage').addEventListener('click', async () => {
+  if (!garageState) garageState = await getGarageState();
+  garageState.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
+  garageState.tyre_size = $('garTyreSize').value.trim();
+  garageState.tyre_pressure_kpa = Number($('garPressure').value) || null;
+  garageState.load_note = $('garLoad').value.trim();
+  await saveGarageState(garageState);
+  const m = $('garMsg');
+  m.textContent = 'Vehicle profile saved locally.';
+  m.classList.remove('hidden');
+});
+
+$('btnAddEpoch').addEventListener('click', async () => {
+  const label = $('garNewEpoch').value.trim();
+  if (!label) return;
+  if (!garageState) garageState = await getGarageState();
+  const id = `ep_${Date.now().toString(36)}`;
+  garageState.epochs.unshift({ epoch_id: id, label, started_at_iso: new Date().toISOString() });
+  garageState.active_epoch_id = id;
+  await saveGarageState(garageState);
+  $('garNewEpoch').value = '';
+  renderGarageEpochs();
+});
+
+$('setSensitivity').addEventListener('change', () => {
+  const p = SENSITIVITY_PRESETS[$('setSensitivity').value];
+  if (!p) return;
+  $('setPukeThr').value = p.puke_threshold;
+  $('setPukeRate').value = p.puke_rate_per_s.toFixed(2);
+  $('setPukeTau').value = Math.round(p.puke_recovery_tau_s / 60);
+  syncSensitivitySliderLabels();
+});
+
+['setPukeThr', 'setPukeRate', 'setPukeTau'].forEach((id) => {
+  $(id).addEventListener('input', () => {
+    syncSensitivitySliderLabels();
+    $('setSensitivity').value = 'custom';
+  });
+});
+
+$('setThemeSel').addEventListener('change', async () => {
+  applyTheme($('setThemeSel').value);
+  await savePref('theme', currentTheme);
+});
+
+$('btnSetOpenCalib').addEventListener('click', () => openCalibrateView(true));
+$('btnOpenCalibrate').addEventListener('click', () => openCalibrateView(true));
+$('btnRunCalibrate').addEventListener('click', runStationaryCalibration);
+
+$('btnApplyCalib').addEventListener('click', async () => {
+  if (!savedCalibration) return;
+  meterConfig = { ...meterConfig, noise_deadband_ms2: savedCalibration.suggested_deadband };
+  await savePref('meterConfig', meterConfig);
+  updateHomeCalibBadge();
+  const msg = $('calStatusMsg');
+  msg.textContent = `Applied ${savedCalibration.suggested_deadband.toFixed(2)} m/s² deadband to future recordings.`;
+  msg.classList.remove('hidden');
+});
+
+$('btnClearCalib').addEventListener('click', async () => {
+  savedCalibration = null;
+  meterConfig = { ...meterConfig, noise_deadband_ms2: 0 };
+  await savePref('calibration', null);
+  await savePref('meterConfig', meterConfig);
+  renderCalibrationResult(null);
+  updateHomeCalibBadge();
+  const msg = $('calStatusMsg');
+  msg.textContent = 'Calibration cleared (deadband reset to 0.00 m/s²).';
+  msg.classList.remove('hidden');
+});
+
+$('btnSaveConfig').addEventListener('click', async () => {
+  driverStyleEnabled = $('setDriverStyle').checked;
+  defaultMapProvider = $('setMapProvider').value || 'onemap';
+  meterConfig = {
+    ...meterConfig,
+    puke_threshold: Math.max(15, Math.min(60, Number($('setPukeThr').value) || DEFAULT_METER_CONFIG.puke_threshold)),
+    puke_rate_per_s: Math.max(0.1, Math.min(2.0, Number($('setPukeRate').value) || DEFAULT_METER_CONFIG.puke_rate_per_s)),
+    puke_recovery_tau_s: Math.max(300, Math.min(3600, (Number($('setPukeTau').value) || 15) * 60)),
+    fast_ema_s: Math.max(0.5, Number($('setFastEma').value) || DEFAULT_METER_CONFIG.fast_ema_s),
+    slow_ema_s: Math.max(10, Number($('setSlowEma').value) || DEFAULT_METER_CONFIG.slow_ema_s),
+    jerk_scale_ms3: Math.max(0.5, Number($('setJerkScale').value) || DEFAULT_METER_CONFIG.jerk_scale_ms3),
+    sway_scale_ms2: Math.max(0.05, Number($('setSwayScale').value) || DEFAULT_METER_CONFIG.sway_scale_ms2),
+    noise_deadband_ms2: Math.max(0, Math.min(0.30, Number($('setDeadband').value) || 0))
+  };
+  await savePref('meterConfig', meterConfig);
+  await savePref('driverStyleEnabled', driverStyleEnabled);
+  await savePref('mapProvider', defaultMapProvider);
+  updateHomeCalibBadge();
+  const m = $('setMsg');
+  m.textContent = 'Settings saved locally.';
+  m.classList.remove('hidden');
+});
+
+$('btnResetConfig').addEventListener('click', async () => {
+  meterConfig = { ...DEFAULT_METER_CONFIG };
+  driverStyleEnabled = true;
+  defaultMapProvider = 'onemap';
+  await savePref('meterConfig', meterConfig);
+  await savePref('driverStyleEnabled', true);
+  await savePref('mapProvider', 'onemap');
+  updateHomeCalibBadge();
+  await openSettingsView(false);
+  const m = $('setMsg');
+  m.textContent = 'Reset to defaults.';
+  m.classList.remove('hidden');
+});
+
+$('btnPersist').addEventListener('click', async () => {
+  const res = await requestPersistence();
+  await openSettingsView(false);
+  await refreshStorageInfo();
+  const m = $('setMsg');
+  m.textContent = res.persisted ? 'Persistent storage granted.' : 'Browser kept temporary storage.';
+  m.classList.remove('hidden');
+});
+
+$('btnClearAll').addEventListener('click', async () => {
+  if (!window.confirm('Delete ALL saved rides, Garage data, and settings on this device?')) return;
+  await clearAllData();
+  garageState = await getGarageState();
+  await refreshStorageInfo();
+  await renderSavedList();
+  showView('setup');
+});
+$('cmpSelA').addEventListener('change', renderCompare);
+$('cmpSelB').addEventListener('change', renderCompare);
+
+// Playback cockpit controls
+$('pbPlayBtn').addEventListener('click', togglePlayback);
+$('pbBack10').addEventListener('click', () => { pbState.idx = Math.max(0, pbState.idx - 10); renderPlaybackFrame(); });
+$('pbFwd10').addEventListener('click', () => {
+  if (!lastReviewData) return;
+  pbState.idx = Math.min(lastReviewData.timeline.length - 1, pbState.idx + 10);
+  renderPlaybackFrame();
+});
+$('pbSpeedSel').addEventListener('change', () => { pbState.speed = Number($('pbSpeedSel').value) || 5; });
+$('pbPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
+$('pbNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
+
+// Integrated pointer tap & drag scrubbing directly on the multi-metric timeline canvas
+(() => {
+  const c = $('revTimelineCanvas');
+  if (!c) return;
+  let dragging = false;
+  const scrubToClientX = (clientX) => {
+    if (!lastReviewData || !lastReviewData.timeline.length) return;
+    const rect = c.getBoundingClientRect();
+    const padL = 30;
+    const padR = 34;
+    const pw = Math.max(1, rect.width - padL - padR);
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left - padL) / pw));
+    pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
+    renderPlaybackFrame();
+  };
+  c.addEventListener('pointerdown', (ev) => {
+    dragging = true;
+    if (c.setPointerCapture) { try { c.setPointerCapture(ev.pointerId); } catch {} }
+    scrubToClientX(ev.clientX);
+  });
+  c.addEventListener('pointermove', (ev) => {
+    if (!dragging) return;
+    scrubToClientX(ev.clientX);
+  });
+  const endDrag = () => { dragging = false; };
+  c.addEventListener('pointerup', endDrag);
+  c.addEventListener('pointercancel', endDrag);
+})();
+
+$('tlOverlaySel').addEventListener('change', () => {
+  pbState.tlOverlay = $('tlOverlaySel').value;
+  const leg = $('tlOverlayLegend');
+  if (pbState.tlOverlay === 'speed') { leg.textContent = '● Speed'; leg.style.color = 'var(--accent)'; }
+  else if (pbState.tlOverlay === 'jerk') { leg.textContent = '● Jerk'; leg.style.color = 'var(--watch)'; }
+  else if (pbState.tlOverlay === 'mic') { leg.textContent = '● Mic dBFS'; leg.style.color = '#c084fc'; }
+  else { leg.textContent = ''; }
+  renderPlaybackFrame();
+});
+
+document.querySelectorAll('.tl-zbtn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    pbState.tlZoom = Number(btn.dataset.tlz) || 1;
+    document.querySelectorAll('.tl-zbtn').forEach((b) => b.classList.toggle('active-pill', b === btn));
+    renderPlaybackFrame();
+  });
+});
+
+$('btnTrimToggle').addEventListener('click', () => {
+  if (!lastReviewData) return;
+  pbState.showTrimmed = !pbState.showTrimmed;
+  const hw = lastReviewData.handlingWindows || [];
+  const isHandled = (t) => hw.some((w) => t >= w.start_s && t <= w.end_s);
+  lastReviewData.events = pbState.showTrimmed && hw.length
+    ? (lastReviewData.allEvents || []).filter((e) => !isHandled(e.t))
+    : (lastReviewData.allEvents || []);
+  const btn = $('btnTrimToggle');
+  btn.textContent = pbState.showTrimmed ? `Trimmed (${hw.length})` : `Raw (${hw.length})`;
+  btn.classList.toggle('active-pill', pbState.showTrimmed);
+  renderReviewEvents(lastReviewData.events);
+  renderPlaybackFrame();
+});
+
+$('btnTlExpand').addEventListener('click', openFsTimeline);
+$('btnCloseFs').addEventListener('click', () => {
+  if (pbState.fsOpen && window.history.state?.fs) window.history.back();
+  else closeFsTimeline();
+});
+$('fsPlayBtn').addEventListener('click', togglePlayback);
+$('fsBack10').addEventListener('click', () => { pbState.idx = Math.max(0, pbState.idx - 10); renderPlaybackFrame(); });
+$('fsFwd10').addEventListener('click', () => {
+  if (!lastReviewData) return;
+  pbState.idx = Math.min(lastReviewData.timeline.length - 1, pbState.idx + 10);
+  renderPlaybackFrame();
+});
+$('fsPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
+$('fsNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
+
+(() => {
+  const c = $('fsTimelineCanvas');
+  if (!c) return;
+  let dragging = false;
+  const scrub = (clientX) => {
+    if (!lastReviewData || !lastReviewData.timeline.length) return;
+    const rect = c.getBoundingClientRect();
+    const pw = Math.max(1, rect.width - 64);
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left - 30) / pw));
+    pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
+    renderPlaybackFrame();
+  };
+  c.addEventListener('pointerdown', (ev) => {
+    dragging = true;
+    if (c.setPointerCapture) { try { c.setPointerCapture(ev.pointerId); } catch {} }
+    scrub(ev.clientX);
+  });
+  c.addEventListener('pointermove', (ev) => { if (dragging) scrub(ev.clientX); });
+  c.addEventListener('pointerup', () => { dragging = false; });
+  c.addEventListener('pointercancel', () => { dragging = false; });
+})();
+
+$('segFitBtn').addEventListener('click', () => {
+  segMapState.selectedId = null;
+  segMapState.camLat = null; segMapState.camLon = null; segMapState.camZ = null;
+  document.querySelectorAll('#segList .seg-card').forEach((c) => c.classList.remove('selected'));
+  drawSegmentsMap();
+});
+$('segZoomIn').addEventListener('click', () => { segMapState.camZ = Math.min(18.5, (segMapState.camZ ?? 14) + 0.6); drawSegmentsMap(); });
+$('segZoomOut').addEventListener('click', () => { segMapState.camZ = Math.max(11, (segMapState.camZ ?? 14) - 0.6); drawSegmentsMap(); });
+
+// Pinch & pan on Segments map
+(() => {
+  const canvas = $('segMapCanvas');
+  if (!canvas) return;
+  const ptrs = new Map();
+  let lastDist = null, lastPt = null;
+  const pDist = () => {
+    const a = Array.from(ptrs.values());
+    return a.length >= 2 ? Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y) : null;
+  };
+  canvas.addEventListener('pointerdown', (ev) => {
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (canvas.setPointerCapture) { try { canvas.setPointerCapture(ev.pointerId); } catch {} }
+    if (ptrs.size === 1) { lastPt = { x: ev.clientX, y: ev.clientY }; lastDist = null; }
+    else { lastDist = pDist(); lastPt = null; }
+  });
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!ptrs.has(ev.pointerId) || segMapState.camLat === null) return;
+    ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const rect = canvas.getBoundingClientRect();
+    const sx = canvas.width / Math.max(1, rect.width);
+    const sy = canvas.height / Math.max(1, rect.height);
+    if (ptrs.size >= 2) {
+      const d = pDist();
+      if (d && lastDist && lastDist > 5) {
+        segMapState.camZ = Math.max(11, Math.min(18.5, (segMapState.camZ ?? 14) + Math.log2(d / lastDist)));
+        drawSegmentsMap();
+      }
+      lastDist = d;
+    } else if (ptrs.size === 1 && lastPt) {
+      const dx = (ev.clientX - lastPt.x) * sx;
+      const dy = (ev.clientY - lastPt.y) * sy;
+      if (Math.hypot(dx, dy) > 1) {
+        const fz = Math.max(11, Math.min(18.5, segMapState.camZ ?? 14));
+        const z = Math.max(11, Math.min(18, Math.round(fz)));
+        const tilePx = 256 * Math.pow(2, fz - z);
+        const cur = latLonToTile(segMapState.camLat, segMapState.camLon, z);
+        const next = tileToLatLon(cur.x - dx / tilePx, cur.y - dy / tilePx, z);
+        segMapState.camLat = next.lat; segMapState.camLon = next.lon;
+        drawSegmentsMap();
+      }
+      lastPt = { x: ev.clientX, y: ev.clientY };
+    }
+  });
+  const end = (ev) => {
+    ptrs.delete(ev.pointerId);
+    if (ptrs.size === 1) { const [p] = ptrs.values(); lastPt = { x: p.x, y: p.y }; lastDist = null; }
+    else { lastPt = null; lastDist = null; }
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+})();
+$('pbFollowBtn').addEventListener('click', () => {
+  pbState.follow = !pbState.follow;
+  if (pbState.follow && pbState.camZ !== null && pbState.camZ < 15.5) {
+    pbState.camZ = 16;
+  }
+  $('pbFollowBtn').classList.toggle('active-pill', pbState.follow);
+  renderPlaybackFrame();
+});
+$('pbFitBtn').addEventListener('click', () => {
+  pbState.follow = false;
+  if (lastReviewData?.loc?.length >= 2) {
+    const fit = fitCameraForLocs(lastReviewData.loc, $('revMapCanvas').width, $('revMapCanvas').height);
+    pbState.camLat = fit.lat;
+    pbState.camLon = fit.lon;
+    pbState.camZ = fit.z;
+  } else {
+    pbState.camLat = null; pbState.camLon = null; pbState.camZ = null;
+  }
+  $('pbFollowBtn').classList.remove('active-pill');
+  renderPlaybackFrame();
+});
+$('pbZoomIn').addEventListener('click', () => {
+  pbState.camZ = Math.min(18.5, (pbState.camZ ?? 15) + 0.6);
+  renderPlaybackFrame();
+});
+$('pbZoomOut').addEventListener('click', () => {
+  pbState.camZ = Math.max(11, (pbState.camZ ?? 15) - 0.6);
+  renderPlaybackFrame();
+});
+$('revMapProvider').addEventListener('change', () => renderPlaybackFrame());
+
+// Pinch-to-zoom, 1-finger drag pan, and desktop wheel zoom on Route Path map
+(() => {
+  const canvas = $('revMapCanvas');
+  if (!canvas) return;
+  const activePtrs = new Map();
+  let lastPinchDist = null;
+  let lastPanPt = null;
+
+  const pinchDist = () => {
+    const pts = Array.from(activePtrs.values());
+    if (pts.length < 2) return null;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    activePtrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (canvas.setPointerCapture) { try { canvas.setPointerCapture(ev.pointerId); } catch {} }
+    if (activePtrs.size === 1) {
+      lastPanPt = { x: ev.clientX, y: ev.clientY };
+      lastPinchDist = null;
+    } else if (activePtrs.size >= 2) {
+      lastPinchDist = pinchDist();
+      lastPanPt = null;
+    }
+  });
+
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!activePtrs.has(ev.pointerId)) return;
+    activePtrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+
+    if (activePtrs.size >= 2) {
+      const dist = pinchDist();
+      if (dist && lastPinchDist && lastPinchDist > 5) {
+        const ratio = dist / lastPinchDist;
+        pbState.camZ = Math.max(11, Math.min(18.5, (pbState.camZ ?? 15) + Math.log2(ratio)));
+        renderPlaybackFrame();
+      }
+      lastPinchDist = dist;
+    } else if (activePtrs.size === 1 && lastPanPt && pbState.camLat !== null && pbState.camLon !== null) {
+      const dx = (ev.clientX - lastPanPt.x) * scaleX;
+      const dy = (ev.clientY - lastPanPt.y) * scaleY;
+      if (Math.hypot(dx, dy) > 1) {
+        if (pbState.follow) {
+          pbState.follow = false;
+          $('pbFollowBtn').classList.remove('active-pill');
+        }
+        // Shift camera cleanly in Web Mercator coordinates at current zoom (zero zoom/center snap!)
+        const floatZ = Math.max(11, Math.min(18.5, pbState.camZ ?? 15));
+        const z = Math.max(11, Math.min(18, Math.round(floatZ)));
+        const tilePx = 256 * Math.pow(2, floatZ - z);
+        const cur = latLonToTile(pbState.camLat, pbState.camLon, z);
+        const next = tileToLatLon(cur.x - dx / tilePx, cur.y - dy / tilePx, z);
+        pbState.camLat = next.lat;
+        pbState.camLon = next.lon;
+        renderPlaybackFrame();
+      }
+      lastPanPt = { x: ev.clientX, y: ev.clientY };
+    }
+  });
+
+  const endPtr = (ev) => {
+    activePtrs.delete(ev.pointerId);
+    if (activePtrs.size === 1) {
+      const [pt] = activePtrs.values();
+      lastPanPt = { x: pt.x, y: pt.y };
+      lastPinchDist = null;
+    } else {
+      lastPanPt = null;
+      lastPinchDist = null;
+    }
+  };
+  canvas.addEventListener('pointerup', endPtr);
+  canvas.addEventListener('pointercancel', endPtr);
+
+  canvas.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    const dz = ev.deltaY < 0 ? 0.35 : -0.35;
+    pbState.camZ = Math.max(11, Math.min(18.5, (pbState.camZ ?? 15) + dz));
+    renderPlaybackFrame();
+  }, { passive: false });
+})();
+
+// Desktop / Tablet Left Navigation Rail
+document.querySelectorAll('#navRail .rail-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = btn.dataset.rail;
+    if (target === 'journeys') { showView('journeys'); await renderSavedList(); }
+    else if (target === 'segments') { showView('segments'); await renderSegmentsView(); }
+    else if (target === 'lab') { showView('lab'); await renderLabView(); }
+    else if (target === 'garage') { await openGarageView(true); }
+    else if (target === 'settings') { await openSettingsView(true); }
+    else { showView('setup'); }
+  });
+});
+$('labJourneySel').addEventListener('change', () => renderLabView($('labJourneySel').value));
+
+$('btnToggleSelect').addEventListener('click', async () => {
+  selectMode = !selectMode;
+  selectedIds.clear();
+  resetMultiDelArm();
+  await renderSavedList();
+});
+
+$('btnSelectAll').addEventListener('click', async () => {
+  const list = await listJourneys();
+  selectedIds = new Set(list.map((j) => j.journey_id));
+  await renderSavedList();
+});
+
+$('btnSelectNone').addEventListener('click', async () => {
+  selectedIds.clear();
+  await renderSavedList();
+});
+
+$('btnDeleteSelected').addEventListener('click', async () => {
+  if (selectedIds.size === 0) return;
+  if (!multiDelArmed) {
+    multiDelArmed = true;
+    const btn = $('btnDeleteSelected');
+    btn.textContent = `Confirm? (${selectedIds.size})`;
+    btn.classList.add('armed');
+    clearTimeout(multiDelTimer);
+    multiDelTimer = setTimeout(resetMultiDelArm, 3000);
+    return;
+  }
+  const ids = Array.from(selectedIds);
+  for (const id of ids) await deleteJourney(id);
+  selectedIds.clear();
+  selectMode = false;
+  resetMultiDelArm();
+  await renderSavedList();
+  await refreshStorageInfo();
+});
+
+$('btnDeleteRide').addEventListener('click', async () => {
+  if (!activeReviewId) return;
+  if (!deleteArmed) {
+    deleteArmed = true;
+    const btn = $('btnDeleteRide');
+    btn.textContent = 'Confirm Delete?';
+    btn.classList.add('armed');
+    clearTimeout(deleteArmTimer);
+    deleteArmTimer = setTimeout(resetDeleteArm, 3000);
+    return;
+  }
+  resetDeleteArm();
+  await deleteJourney(activeReviewId);
+  activeReviewId = null;
+  showView('journeys');
+  await renderSavedList();
+  await refreshStorageInfo();
+});
+
+// Boot
+(async function init() {
+  await registerServiceWorker();
+  const savedMode = await getPref('mode', 'car');
+  if (['car', 'bus', 'train'].includes(savedMode)) {
+    selectedMode = savedMode;
+    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === selectedMode));
+    $('mountTip').innerHTML = MOUNT_HINTS[selectedMode];
+  }
+  const savedSensors = await getPref('sensors', null);
+  if (savedSensors) {
+    $('chkGps').checked = !!savedSensors.gps;
+    $('chkMic').checked = !!savedSensors.mic;
+    $('chkWake').checked = savedSensors.wake !== false;
+  }
+  const savedCfg = await getPref('meterConfig', null);
+  if (savedCfg) meterConfig = { ...DEFAULT_METER_CONFIG, ...savedCfg };
+  const savedMp = await getPref('mapProvider', 'onemap');
+  if (['offline', 'osm', 'onemap', 'carto'].includes(savedMp)) defaultMapProvider = savedMp;
+  savedCalibration = await getPref('calibration', null);
+  updateHomeCalibBadge();
+  const savedDs = await getPref('driverStyleEnabled', true);
+  driverStyleEnabled = savedDs !== false;
+  const savedTheme = await getPref('theme', 'dark');
+  applyTheme(savedTheme);
+  garageState = await getGarageState();
+  updatePreflight();
+  await refreshStorageInfo();
+  await renderSavedList();
+
+  // Restore last viewed page on refresh (skip #hud)
+  const hashView = (window.location.hash || '').replace('#', '').replace('-menu', '');
+  const saved = loadLastView();
+  const restoreView = (hashView && hashView !== 'hud' && views[hashView]) ? hashView : (saved?.view || 'setup');
+  const restoreId = saved?.journeyId || null;
+
+  suppressHistory = true;
+  try {
+    if (restoreView === 'journeys') {
+      showView('journeys', { push: false });
+    } else if (restoreView === 'segments') {
+      showView('segments', { push: false });
+      await renderSegmentsView();
+    } else if (restoreView === 'lab') {
+      showView('lab', { push: false });
+      await renderLabView();
+    } else if (restoreView === 'garage') {
+      await openGarageView(false);
+    } else if (restoreView === 'settings') {
+      await openSettingsView(false);
+    } else if (restoreView === 'compare') {
+      await openCompareView();
+    } else if (restoreView === 'review' && restoreId) {
+      await openReview(restoreId);
+    } else {
+      showView('setup', { push: false });
+    }
+  } catch {
+    showView('setup', { push: false });
+  } finally {
+    suppressHistory = false;
+  }
+})();

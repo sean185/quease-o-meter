@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-device="tablet">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Quease-o-meter — Journey Studio</title>
+<link id="appFavicon" rel="icon" type="image/jpeg" href="../assets/queaseometer-icon.jpg" />
+<style>
+__STUDIO_CSS__
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- Tablet Left Navigation Rail -->
+  <nav class="nav-rail" aria-label="Main navigation">
+    <div class="logo" title="Quease-o-meter">
+      <img class="app-icon" src="../assets/queaseometer-icon.jpg" alt="Quease-o-meter" />
+    </div>
+    <button class="rail-btn active" data-tab="record">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+      <span>Record</span>
+    </button>
+    <button class="rail-btn" data-tab="replay">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      <span>Journeys</span>
+    </button>
+    <button class="rail-btn" data-tab="map">
+      <svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+      <span>Segments</span>
+    </button>
+    <button class="rail-btn" data-tab="lab">
+      <svg viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+      <span>Lab</span>
+    </button>
+    <button class="rail-btn" data-tab="garage">
+      <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><path d="M5 16v2.5a1 1 0 001 1h1.5a1 1 0 001-1V16M15.5 16v2.5a1 1 0 001 1H18a1 1 0 001-1V16"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+      <span>Garage</span>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" data-tab="settings" title="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+    <button class="rail-btn" data-tab="disclosure" title="Methodology &amp; disclosure">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+      <span>Disclosure</span>
+    </button>
+    <button class="rail-btn" id="railDev">
+      <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+      <span>Mobile</span>
+    </button>
+  </nav>
+
+  <!-- Tablet Left Journeys Sidebar -->
+  <aside class="journeys-pane" aria-label="Journey history">
+    <div class="hdr">
+      <span>Journeys</span>
+      <span id="journeyCount" style="font-family: ui-monospace, monospace;">0</span>
+    </div>
+    <div class="mode-filter" id="sidebarModeFilter" role="group" aria-label="Filter by mode">
+      <button class="mf-btn active" data-filter="all">All</button>
+      <button class="mf-btn" data-filter="car">Car</button>
+      <button class="mf-btn" data-filter="bus">Bus</button>
+      <button class="mf-btn" data-filter="train">Train</button>
+    </div>
+    <div id="tripBtns" class="journey-list"></div>
+    <div class="jp-resize" id="journeysResize" title="Drag to resize Journeys sidebar"></div>
+  </aside>
+
+  <!-- Unified Top-Left Slide-Over Menu Drawer (Mobile / Tablet) -->
+  <button class="menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navDrawer" title="Open menu">
+    <img class="app-icon" src="../assets/queaseometer-icon.jpg" alt="Quease-o-meter menu" />
+  </button>
+  <div class="drawer-scrim" id="drawerScrim" aria-hidden="true"></div>
+  <aside class="nav-drawer" id="navDrawer" aria-label="App menu" aria-hidden="true">
+    <div class="drawer-hdr">
+      <div class="drawer-brand">
+        <div class="brand-wordmark">Quease-o-meter</div>
+        <div class="sub" style="font-size:0.65rem;">Local Ride Comfort Studio</div>
+      </div>
+    </div>
+    <div class="drawer-sub">Views</div>
+    <button class="drawer-btn active" data-tab="record">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+      <span>Record</span>
+    </button>
+    <button class="drawer-btn" data-tab="replay">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      <span>Journeys</span>
+    </button>
+    <button class="drawer-btn" data-tab="map">
+      <svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
+      <span>Segments</span>
+    </button>
+    <button class="drawer-btn" data-tab="lab">
+      <svg viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+      <span>NVH Lab</span>
+    </button>
+    <button class="drawer-btn" data-tab="garage">
+      <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><path d="M5 16v2.5a1 1 0 001 1h1.5a1 1 0 001-1V16M15.5 16v2.5a1 1 0 001 1H18a1 1 0 001-1V16"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+      <span>Garage <span class="mode-pill car" style="margin-left:4px; font-size:0.55rem; padding:1px 5px;">Car</span></span>
+    </button>
+    <div class="drawer-div"></div>
+    <div class="drawer-sub">App</div>
+    <button class="drawer-btn" data-tab="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      <span>Settings</span>
+    </button>
+    <button class="drawer-btn" data-tab="disclosure">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>
+      <span>Disclosure</span>
+    </button>
+    <button class="drawer-btn" id="drawerThemeBtn" type="button">
+      <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+      <span id="drawerThemeLabel">Toggle Light / Dark</span>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="drawer-btn dev-pill" id="drawerDevBtn" type="button" style="border-style:dashed;">
+      <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+      <span id="drawerDevLabel">Dev: Mobile Preview</span>
+    </button>
+  </aside>
+
+  <!-- Content Column -->
+  <div class="content">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-titles">
+          <div class="row" style="gap:8px; flex-wrap:nowrap; align-items:baseline;">
+            <span class="brand-wordmark hide-mob">Quease-o-meter</span>
+            <h1 id="viewTitle" style="font-size:0.98rem;">Journeys</h1>
+          </div>
+          <button class="mob-journey-btn" id="mobJourneyBtn" type="button" title="Switch journey &amp; filter by mode">
+            <span class="sub-mode-ico" id="subModeIco"></span>
+            <span id="tripSubtitle" style="overflow:hidden; text-overflow:ellipsis;">Journeys · Car / Bus / Train</span>
+            <span class="sub-chev">▾</span>
+          </button>
+        </div>
+        <div class="topbar-journey-inline" id="topbarJourneyMeta">
+          <span class="mode-pill car" id="heroModeBadge" style="display:none;">Car</span>
+          <div class="mode-switch" role="group" aria-label="Journey mode">
+            <button class="ms-btn" data-mode="car" title="Car mode"></button>
+            <button class="ms-btn" data-mode="bus" title="Bus mode"></button>
+            <button class="ms-btn" data-mode="train" title="Train mode"></button>
+          </div>
+          <span class="sub" id="heroTitle" style="display:none;">—</span>
+          <span class="sub" id="heroDur" style="display:none;">00:00</span>
+          <span class="sub" id="heroModeHint" style="display:none;"></span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile Journey Picker Sheet -->
+    <div class="sheet-modal" id="journeySheet" role="dialog" aria-label="Choose journey">
+      <div class="sheet-card">
+        <div class="row between">
+          <h2 style="font-size:0.92rem;">Switch Journey</h2>
+          <button class="icon-btn" id="closeJourneySheet" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="mode-filter" id="sheetModeFilter" role="group" aria-label="Filter by mode">
+          <button class="mf-btn active" data-filter="all">All</button>
+          <button class="mf-btn" data-filter="car">Car</button>
+          <button class="mf-btn" data-filter="bus">Bus</button>
+          <button class="mf-btn" data-filter="train">Train</button>
+        </div>
+        <div class="sheet-list" id="mobTripChips"></div>
+      </div>
+    </div>
+
+    <main class="main" id="mainScroll">
+      <!-- TOP VIEW 0: RECORD A NEW RIDE (Splash / Default Home) -->
+      <section id="pane-record" class="pane active">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>Pick only the sensors you're comfortable logging locally, then start a ride — or jump into a recent journey.</span></div>
+        <div class="record-hero card">
+          <div class="row between" style="gap:8px;">
+            <div>
+              <h2 style="font-size:1.05rem;">Record a New Ride</h2>
+              <div class="sub">Local-first comfort logging · choose exactly what gets captured</div>
+            </div>
+            <span class="st-tag other">Prototype</span>
+          </div>
+
+          <div class="rec-mode-row" id="recModeRow" role="group" aria-label="Transport mode">
+            <button type="button" class="rec-mode-btn active" data-rmode="car">🚗 <span>Car</span></button>
+            <button type="button" class="rec-mode-btn" data-rmode="bus">🚌 <span>Bus</span></button>
+            <button type="button" class="rec-mode-btn" data-rmode="train">🚆 <span>Train</span></button>
+          </div>
+          <div class="callout" id="recMountHint" style="font-size:0.72rem;">
+            <strong>Car mount tip:</strong> Place phone <strong>flat, screen-up, top pointing forward</strong> on a rigid surface (auto-yaw handles slight rotation).
+          </div>
+
+          <div class="rec-sensors">
+            <label class="rec-sensor">
+              <input type="checkbox" id="recImu" checked />
+              <div class="rs-copy"><strong>Motion / IMU</strong><span>100 Hz accel, gravity &amp; gyro · QScore, Jerk, Sway, Vibration FFT</span></div>
+              <span class="rs-pill">Core</span>
+            </label>
+            <label class="rec-sensor">
+              <input type="checkbox" id="recGps" checked />
+              <div class="rs-copy"><strong>GPS Location</strong><span>Route path, speed bins, humps/signals &amp; Segments · OFF = no coordinates stored</span></div>
+              <span class="rs-pill opt">Optional</span>
+            </label>
+            <label class="rec-sensor">
+              <input type="checkbox" id="recMic" checked />
+              <div class="rs-copy"><strong>Microphone Audio</strong><span>Uncalibrated relative dBFS(A) &amp; speech masking · never true dBA</span></div>
+              <span class="rs-pill opt">Optional</span>
+            </label>
+            <label class="rec-sensor">
+              <input type="checkbox" id="recTrim" checked />
+              <div class="rs-copy"><strong>Auto-Trim Handling</strong><span>Exclude phone pickup &amp; handling windows from ride scores</span></div>
+              <span class="rs-pill opt">Auto</span>
+            </label>
+          </div>
+
+          <div class="row between" style="gap:8px; margin-top:4px;">
+            <button type="button" id="startRideBtn" class="primary rec-cta">● Start Ride Simulator</button>
+            <span class="sub" style="font-size:0.67rem; flex:1; min-width:170px;">Static HTML prototype previews live replay of your latest recording. Native Android foreground capture planned (<code>com.sean.queaseometer</code>).</span>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row between">
+            <h2>Recent Journeys</h2>
+            <div class="row" style="gap:6px;">
+              <button type="button" id="recAllJourneysBtn" style="padding:4px 9px; font-size:0.71rem;">All Journeys →</button>
+              <button type="button" id="recSegmentsBtn" style="padding:4px 9px; font-size:0.71rem;">Segments →</button>
+            </div>
+          </div>
+          <div id="recRecentList" class="rec-recent-grid"></div>
+        </div>
+      </section>
+
+      <!-- TOP VIEW 1: UNIFIED JOURNEY COCKPIT -->
+      <section id="pane-replay" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>Relive a ride moment-by-moment — spot where it felt bumpy, loud, or queasy along the route.</span></div>
+        <!-- Single-Row Squished KPI Strip + Cockpit / Compare Toggle -->
+        <div class="journey-hero kpi-hero-bar">
+          <div id="kpiRow" class="kpi-row kpi-inline"></div>
+          <nav class="inner-tabs" aria-label="Journey view">
+            <button class="inner-tab active" data-subtab="cockpit">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="18" height="7" rx="1"/></svg>
+              <span>Cockpit</span>
+            </button>
+            <button class="inner-tab" data-subtab="compare">
+              <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
+              <span>Compare</span>
+            </button>
+          </nav>
+        </div>
+        <div id="breatherTip" class="callout" style="display:none; font-size:0.72rem; border-color:rgba(251,191,36,0.45); background:rgba(251,191,36,0.08);"></div>
+
+        <!-- UNIFIED COCKPIT: Timeline & Transport -> Squashed Live Meter -> Live Map -->
+        <div id="subpane-cockpit" class="subpane active">
+
+          <!-- 1. Play button & Timeline right up top -->
+          <div class="card cockpit-tl-card">
+            <svg id="evBeamSvg" class="ev-beam-svg" aria-hidden="true"></svg>
+            <div class="row between" style="gap:6px;">
+              <div class="row" style="gap:5px; flex:1; min-width:210px;">
+                <button class="nudge nudge-scaled" data-dir="-1" style="padding:4px 7px; font-size:0.71rem;" title="Skip back (scales with playback speed)">−10s</button>
+                <button id="playBtn" class="primary" style="padding:5px 11px; font-size:0.74rem;" title="Play / Pause journey replay">▶ Play</button>
+                <button class="nudge nudge-scaled" data-dir="1" style="padding:4px 7px; font-size:0.71rem;" title="Skip forward (scales with playback speed)">+10s</button>
+                <label class="row" style="gap:3px; font-size:0.65rem; color:var(--muted);" title="Playback speed: how fast replay advances &amp; skip step size">
+                  <span class="hide-mob">Speed</span>
+                  <select id="speedSel" aria-label="Playback speed" style="padding:4px 6px; font-size:0.71rem;"><option value="1">1×</option><option value="5" selected>5×</option><option value="15">15×</option><option value="30">30×</option></select>
+                </label>
+                <input id="scrubber" type="range" min="0" max="100" value="0" aria-label="Timeline position" style="flex:1; min-width:80px; height:22px;" />
+                <span id="timeRead" class="time-read">00:00</span>
+              </div>
+              <div class="row" style="gap:5px;">
+                <button id="trimToggleBtn" class="pill" style="display:none; padding:4px 8px; font-size:0.69rem;" title="Toggle excluding detected phone pickup/handling windows from KPIs, peaks, and context chips">Trimmed</button>
+                <span class="sub hide-mob" style="font-size:0.65rem;" title="Timeline zoom: stretch the time axis horizontally for precision scrubbing">Zoom</span>
+                <div class="zoom-pills" id="tlZoomGroup" title="Timeline zoom: stretch the time axis horizontally for precision scrubbing">
+                  <button class="z-btn active" data-zoom="1" title="Full journey fit (1× width)">1×</button>
+                  <button class="z-btn" data-zoom="2" title="Timeline zoom 2× width">2×</button>
+                  <button class="z-btn" data-zoom="4" title="Timeline zoom 4× width">4×</button>
+                  <button class="z-btn" data-zoom="8" title="Timeline zoom 8× width">8×</button>
+                </div>
+                <button id="openFsBtn" class="primary" style="padding:4px 8px; font-size:0.71rem;" title="Full-width landscape scrubber">⛶ Landscape</button>
+              </div>
+            </div>
+            <div class="tl-viewport" id="tlDetailViewport">
+              <div class="tl-canvas-wrap" id="tlWrapOv">
+                <canvas id="tlCanvas" style="height:104px; cursor:ew-resize;"></canvas>
+                <div class="tl-tooltip" id="tlTipOv"></div>
+              </div>
+            </div>
+            <div class="ev-focus-bar" aria-label="Nearest journey events">
+              <button type="button" class="ev-step-btn" id="evPrevBtn" title="Previous event" aria-label="Previous event">‹</button>
+              <div id="jumpMoments" class="ev-focus-list"></div>
+              <button type="button" class="ev-step-btn" id="evNextBtn" title="Next event" aria-label="Next event">›</button>
+              <div class="row hide-mob" style="font-size:0.64rem; color:var(--muted); gap:7px; flex-shrink:0; margin-left:6px;">
+                <span style="color:var(--calm)">● QScore</span>
+                <span style="color:var(--rough)">--- Buildup %</span>
+                <span style="color:var(--accent)">● Speed</span>
+                <span style="color:var(--speech)">▮ Speech</span>
+                <span id="legendInfra" style="color:var(--hump)">▲ Hump · ● Signal</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mobile-Only Docked 1-Line Live Telemetry Strip (replaces floating map card on phones) -->
+          <button type="button" class="mob-live-strip" id="mobLiveStrip" aria-expanded="false" title="Tap to show/hide extra live metrics">
+            <div class="mls-main">
+              <span class="mls-score" id="mlsScore">● 0.0 <small id="mlsBand">CALM</small></span>
+              <span class="mls-stat"><small>Jerk</small><strong id="mlsFast">0.0</strong></span>
+              <span class="mls-stat"><small>Sway</small><strong id="mlsSlow">0.0</strong></span>
+              <span class="mls-stat"><small>Buildup</small><strong id="mlsLoad">0%</strong></span>
+              <span class="mls-chev">▾</span>
+            </div>
+            <div class="mls-extra">
+              <span class="mls-stat"><small>Speed</small><strong id="mlsSpd">—</strong></span>
+              <span class="mls-stat"><small>Noise</small><strong id="mlsDb">—</strong></span>
+              <span class="mls-stat"><small>Style</small><strong id="mlsStyle">—</strong></span>
+              <span class="mls-stat"><small>Audio</small><strong id="mlsAudio">steady</strong></span>
+            </div>
+          </button>
+
+          <!-- 2. Full-height Live Journey Map with Floating Resizable Live Gauge -->
+          <div class="card cockpit-map-card">
+            <div class="row between cockpit-map-bar" style="gap:6px; flex-shrink:0;">
+              <div class="row" style="gap:5px; flex-wrap:nowrap;">
+                <label class="layer-chip hump"><input type="checkbox" id="pChkHumps" checked /><span class="lc-dot"></span><span>Humps</span></label>
+                <label class="layer-chip light"><input type="checkbox" id="pChkLights" /><span class="lc-dot"></span><span>Signals</span></label>
+                <label class="layer-chip other" title="Overlay faint route lines from your other recorded journeys"><input type="checkbox" id="pChkOthers" /><span class="lc-dot"></span><span>History</span></label>
+              </div>
+              <div class="row" style="gap:5px; flex-wrap:nowrap;">
+                <span id="pathBandBadge" class="badge hide-mob" style="background:var(--calm); color:#04101f;">CALM</span>
+                <button id="pFollowBtn" class="active" style="padding:4px 9px; font-size:0.71rem;" title="Keep map centered on vehicle during playback">Follow</button>
+                <button id="pFitBtn" style="padding:4px 9px; font-size:0.71rem;">Fit</button>
+              </div>
+            </div>
+            <div class="map-box cockpit-map-box">
+              <canvas id="pathCanvas"></canvas>
+              <div class="map-legend">
+                <span style="color:var(--calm); font-weight:700;">● Calm</span>
+                <span style="color:var(--watch); font-weight:700;">● Watch</span>
+                <span style="color:var(--rough); font-weight:700;">● Rough</span>
+              </div>
+              <div class="map-zoom"><button id="pzIn">+</button><button id="pzOut">−</button></div>
+              <div class="map-hud" id="pathHud">Drag · Pinch · Tap path to seek</div>
+
+              <!-- Floating Resizable Live Gauge Overlay -->
+              <div class="map-gauge-overlay" id="mapGaugeOverlay" aria-label="Live comfort gauge">
+                <div class="mgo-resize" id="mgoResize" title="Drag to resize gauge panel">⤡</div>
+                <div class="mgo-hdr" style="padding-left:18px;">
+                  <span id="mgoTitle">Live Meter</span>
+                  <button class="mgo-toggle" id="mgoToggle" type="button" title="Collapse / expand">−</button>
+                </div>
+                <div class="mgo-body">
+                  <div class="mgo-top">
+                    <svg id="gauge" viewBox="0 0 220 135" width="92" height="56" style="flex-shrink:0;">
+                      <path d="M 25 118 A 85 85 0 0 1 195 118" fill="none" stroke="var(--surface-2)" stroke-width="18" stroke-linecap="round"/>
+                      <path id="gaugeArc" d="M 25 118 A 85 85 0 0 1 195 118" fill="none" stroke="var(--calm)" stroke-width="18" stroke-linecap="round" stroke-dasharray="267" stroke-dashoffset="267"/>
+                      <text id="gaugeVal" x="110" y="96" text-anchor="middle" fill="var(--fg)" font-size="38" font-weight="800" font-family="ui-monospace, monospace">0.0</text>
+                      <text id="gaugeBand" x="110" y="118" text-anchor="middle" fill="var(--calm)" font-size="13" font-weight="700">CALM</text>
+                    </svg>
+                    <div class="mgo-bars">
+                      <div class="mgo-bar-row"><span>Jerk</span><div class="meter-bar" style="height:5px;"><div id="fastBar" class="meter-fill" style="background:var(--watch); width:0%;"></div></div><strong id="fastVal">0.0</strong></div>
+                      <div class="mgo-bar-row"><span>Sway</span><div class="meter-bar" style="height:5px;"><div id="slowBar" class="meter-fill" style="background:var(--accent); width:0%;"></div></div><strong id="slowVal">0.0</strong></div>
+                      <div class="mgo-bar-row"><span>Buildup</span><div class="meter-bar" style="height:5px; position:relative;"><div id="pukeBar" class="meter-fill" style="background:var(--rough); width:0%;"></div><div style="position:absolute; left:66.7%; top:0; bottom:0; width:1.5px; background:var(--fg); opacity:0.7;"></div></div><strong id="pukeVal" style="color:var(--rough);">0%</strong></div>
+                    </div>
+                  </div>
+                  <div class="mgo-extra">
+                    <div class="mgo-kv"><span>Spd</span><strong id="spdVal">—</strong></div>
+                    <div class="mgo-kv"><span>Noise</span><strong id="dbVal">—</strong></div>
+                    <div class="mgo-kv"><span>Audio</span><span id="spBadge" class="badge">steady</span></div>
+                    <div class="mgo-kv"><span id="styleRowLabel">Style</span><span id="drvBadge" class="badge">—</span></div>
+                    <div class="mgo-kv" id="yawRow" style="grid-column:1 / -1;"><span>Auto-Yaw</span><strong id="yawVal" style="font-size:0.62rem;">—</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMPARE VIEW -->
+        <div id="subpane-compare" class="subpane">
+          <div class="card">
+            <div class="row between" style="margin-bottom:8px;">
+              <h2>All-Journey Comparison</h2>
+              <span class="sub">Speech-masked dBFS(A) (uncalibrated, not dBA)</span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>Journey</th><th>Mode</th><th class="num">Dur</th><th class="num">Calm %</th><th class="num">P50/P95</th><th class="num">Buildup</th><th class="num">Smoothness</th><th class="num">Speech</th><th class="num">Hump/Sig</th><th class="num">40–60</th></tr>
+                </thead>
+                <tbody id="compBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TOP VIEW 2: SEGMENTS MAP (multi-journey recurring corridors) -->
+      <section id="pane-map" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>See how the same roads feel across repeat passes — great for spotting setup or driving changes.</span></div>
+        <div class="card row between seg-toolbar-card" style="padding:8px 12px; gap:8px;">
+          <span class="sub" id="segToolbarSummary">Select a corridor to highlight its passes</span>
+          <div class="row" style="gap:6px;">
+            <div class="pop-wrap">
+              <button id="pathsPopBtn" type="button" title="Choose which journey paths to overlay">Paths (0/0) ▾</button>
+              <div class="pop-panel" id="pathsPopPanel" role="dialog" aria-label="Journey paths picker">
+                <div class="preset-row">
+                  <button class="preset-btn" type="button" data-preset="seg">Selected Seg</button>
+                  <button class="preset-btn" type="button" data-preset="active">Active</button>
+                  <button class="preset-btn" type="button" data-preset="last5">Last 5</button>
+                  <button class="preset-btn" type="button" data-preset="all">All</button>
+                  <button class="preset-btn" type="button" data-preset="none">None</button>
+                </div>
+                <input id="pathsSearch" type="text" placeholder="Search journeys…" style="width:100%; padding:5px 9px; font-size:0.72rem;" />
+                <div class="mode-filter" id="pathsModeFilter">
+                  <button class="mf-btn active" type="button" data-pfilter="all">All</button>
+                  <button class="mf-btn" type="button" data-pfilter="car">Car</button>
+                  <button class="mf-btn" type="button" data-pfilter="bus">Bus</button>
+                  <button class="mf-btn" type="button" data-pfilter="train">Train</button>
+                </div>
+                <div class="paths-scroll" id="mapTripList"></div>
+              </div>
+            </div>
+            <button id="fitBtn" type="button">Fit</button>
+          </div>
+        </div>
+        <div class="grid-map">
+          <div class="card seg-list-card" style="display:flex; flex-direction:column; gap:8px; overflow-y:auto; max-height:540px;">
+            <div class="row between">
+              <h2>Recurring Corridors</h2>
+              <span class="sub" id="segCountBadge">0</span>
+            </div>
+            <div id="mapSegList" style="display:flex; flex-direction:column; gap:6px;"></div>
+            <div class="sub" style="font-size:0.65rem; margin-top:auto;">Tip: tap <em>Rename</em> to label a corridor locally (e.g. CTE, Upper Thomson Rd). Cached road names load automatically when available.</div>
+          </div>
+          <div class="map-box">
+            <canvas id="mapCanvas"></canvas>
+            <div class="pop-wrap" style="position:absolute; top:10px; left:10px; z-index:6;">
+              <button class="map-layers-btn" id="layersPopBtn" type="button" style="position:static;">Layers ▾</button>
+              <div class="pop-panel left" id="layersPopPanel" style="width:175px;">
+                <label class="chk"><input type="checkbox" id="chkSegs" checked />Corridors</label>
+                <label class="chk"><input type="checkbox" id="chkTrips" />Selected Paths</label>
+                <label class="chk"><input type="checkbox" id="chkHumps" checked />Road Humps</label>
+                <label class="chk"><input type="checkbox" id="chkLights" />Traffic Signals</label>
+              </div>
+            </div>
+            <div class="map-zoom"><button id="zIn">+</button><button id="zOut">−</button></div>
+            <div class="map-hud" id="segMapHud">Drag · Scroll · LTA DataMall</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TOP VIEW 3: NVH LAB (Harshness/Motion first, then Vibration & Noise) -->
+      <section id="pane-lab" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>Why did that ride feel rough or loud? Motion &amp; harshness come first, then vibration and cabin noise.</span></div>
+        <button class="meth-banner" id="openMethBtn" type="button">
+          <span><strong style="color:var(--fg);">NVH Diagnostics &amp; Methodology Lab</strong> — leading with <strong style="color:var(--fg);">Motion / Harshness</strong>, followed by <strong style="color:var(--fg);">Vibration</strong> and <strong style="color:var(--fg);">Noise</strong> (phone sensor proxies).</span>
+          <span class="mb-cta">Exact methodologies &amp; frequency guide →</span>
+        </button>
+
+        <!-- H · MOTION / HARSHNESS (top priority — passenger comfort & sickness proxy) -->
+        <div class="card">
+          <div class="row between" style="margin-bottom:8px;">
+            <div class="row" style="gap:7px;">
+              <span class="st-tag active">H · Motion / Harshness</span>
+              <h2>Impact, Jerk &amp; Low-Freq Sway Proxy</h2>
+              <span class="tip-wrap">
+                <button class="tip-btn" type="button" aria-label="Motion and harshness methodology">?</button>
+                <div class="tip-pop">
+                  <strong>Why first?</strong> Quease-o-meter focuses on passenger motion sickness &amp; smoothness, not certified NVH testing. In classic NVH, <em>harshness</em> covers abrupt tactile impacts (~20–100 Hz); here we pair impulsive jerk (fast EMA <code>τ = 2 s</code>) with low-frequency sway (<code>0.1–0.5 Hz</code>, <code>τ = 45 s</code>) and uncapped <strong>Quease Load %</strong>.
+                </div>
+              </span>
+            </div>
+            <span class="sub">Jerk · 0.1–0.5 Hz sway · Load %</span>
+          </div>
+          <div id="labMotionBody" style="display:flex; flex-direction:column; gap:10px;"></div>
+          <div class="grid-2" style="margin-top:10px;">
+            <div>
+              <div class="row between" style="margin-bottom:5px;">
+                <span style="font-size:0.78rem; font-weight:700; color:var(--fg);">Score Distribution vs. Comfort Zones</span>
+                <span class="sub">Your P50 / P95 marked</span>
+              </div>
+              <canvas id="motionHistCanvas" style="height:195px;"></canvas>
+            </div>
+            <div>
+              <div class="row between" style="margin-bottom:5px;">
+                <span style="font-size:0.78rem; font-weight:700; color:var(--fg);">Motion-Sickness Sensitivity Curve (Wf Shape)</span>
+                <span class="sub">Illustrative ref · peaks ~0.18 Hz</span>
+              </div>
+              <canvas id="wfRefCanvas" style="height:195px;"></canvas>
+            </div>
+          </div>
+          <div id="harshnessRuler" style="margin-top:10px;"></div>
+          <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+            <div class="row between" style="margin-bottom:6px; gap:6px;">
+              <div class="row" style="gap:6px;">
+                <span style="font-size:0.79rem; font-weight:700; color:var(--fg);">EV Lift-Off / Mild-Decel Profile (Δa vs. Onset Jerk)</span>
+                <span class="st-tag fft">Car / EV Proxy</span>
+              </div>
+              <span class="sub" id="liftoffSummary">—</span>
+            </div>
+            <canvas id="liftoffCanvas" style="height:200px;"></canvas>
+            <div class="sub" style="margin-top:5px; font-size:0.68rem;">
+              <strong>Δa (m/s²)</strong> = how strong the pull felt · <strong>Onset Jerk (m/s³)</strong> = how suddenly it hit (silky ≤ 1.0, normal 1–2, abrupt &gt; 2.0).
+              <em>Phone IMU proxy: without OBD/CAN pedal data, cannot separate pure EV regen lift-off from light foot braking or uphill grade.</em>
+            </div>
+          </div>
+        </div>
+
+        <!-- V · VIBRATION -->
+        <div class="card">
+          <div class="row between" style="margin-bottom:8px;">
+            <div class="row" style="gap:7px;">
+              <span class="st-tag fft">V · Vibration</span>
+              <h2>Vertical Vibration Spectrum (20–55 km/h)</h2>
+              <span class="tip-wrap">
+                <button class="tip-btn" type="button" aria-label="Vibration FFT methodology">?</button>
+                <div class="tip-pop">
+                  <strong>Offline Welch FFT band-RMS</strong> (vertical proxy in <code>m/s²</code>, urban 20–55 km/h windows):<br>
+                  • <strong>1–2 Hz:</strong> primary ride / body float proxy<br>
+                  • <strong>4–8 Hz:</strong> human torso resonance proxy<br>
+                  • <strong>10–20 Hz:</strong> secondary ride / tyre &amp; wheel harshness<br>
+                  • <strong>20–45 Hz:</strong> coarse road texture / structure-borne buzz<br><br>
+                  <strong>Limit:</strong> Phone IMU proxy only — not true ISO 2631-1 seat/floor compliance.
+                </div>
+              </span>
+            </div>
+            <span class="sub">Phone IMU proxy · m/s²</span>
+          </div>
+          <div id="labVibInsight" class="callout" style="margin-bottom:10px;"></div>
+          <canvas id="vibCanvas" style="height:230px;"></canvas>
+          <div id="vibShareBar" style="margin-top:10px;"></div>
+          <div class="tier-row" style="margin:8px 0 0;">
+            <span class="tier-chip">1–2 Hz · Primary ride (~1.0–1.5 Hz comfort)</span>
+            <span class="tier-chip">4–8 Hz · Torso resonance (Wk peak ref)</span>
+            <span class="tier-chip">10–20 Hz · Tyre / wheel-hop</span>
+            <span class="tier-chip">20–45 Hz · Road texture (&lt;50 Hz Nyquist)</span>
+          </div>
+        </div>
+
+        <!-- N · NOISE (rich multi-panel cabin acoustics) -->
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="row between">
+            <div class="row" style="gap:7px;">
+              <span class="st-tag audio">N · Noise</span>
+              <h2>Cabin Acoustics &amp; Speech Masking</h2>
+              <span class="tip-wrap">
+                <button class="tip-btn" type="button" aria-label="Cabin noise methodology">?</button>
+                <div class="tip-pop">
+                  <strong>NVH Noise (airborne &amp; structure-borne cabin sound):</strong> Decodes phone mic audio into 1-second frames, applies IEC A-weighting, and <strong>masks out speech &amp; transient sounds</strong> so only steady road/tyre hum remains per speed bin.<br><br>
+                  <strong>Limit:</strong> Phone <code>dBFS(A)</code> is <em>uncalibrated relative digital level</em> — compare deltas across the same phone/mount only, never label as true <code>dBA</code>. Missing mic frames are never treated as silence.
+                </div>
+              </span>
+            </div>
+            <span class="sub">Relative dBFS(A) · not calibrated dBA</span>
+          </div>
+          <div id="labAudioKpis" class="lab-insights" style="grid-template-columns: repeat(4, minmax(0, 1fr));"></div>
+          <div class="grid-2">
+            <div>
+              <div class="row between" style="margin-bottom:6px;">
+                <span style="font-size:0.78rem; font-weight:700; color:var(--fg);">Steady Road Noise vs. Speed</span>
+                <span class="sub">Dashed = +2.5 dB/10 km/h ref slope</span>
+              </div>
+              <canvas id="noiseCanvas" style="height:215px;"></canvas>
+            </div>
+            <div>
+              <div class="row between" style="margin-bottom:6px;">
+                <span style="font-size:0.78rem; font-weight:700; color:var(--fg);">Journey Acoustic Timeline</span>
+                <span class="sub" style="display:flex; gap:8px;">
+                  <span style="color:var(--accent);">● dBFS(A)</span>
+                  <span style="color:var(--watch);">● Low-freq</span>
+                  <span style="color:var(--speech);">▮ Speech</span>
+                </span>
+              </div>
+              <canvas id="noiseTlCanvas" style="height:215px;"></canvas>
+            </div>
+          </div>
+          <div>
+            <div class="row between" style="margin-bottom:6px;">
+              <span style="font-size:0.78rem; font-weight:700; color:var(--fg);">Speed-Bin Breakdown &amp; Sample Coverage</span>
+              <span class="sub">Steady road (teal) vs. speech/event masked (purple)</span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>Speed Bin</th><th class="num">Steady dBFS(A)</th><th class="num">Low-Freq</th><th class="num">Road / Speech</th><th style="min-width:140px;">Coverage</th></tr>
+                </thead>
+                <tbody id="noiseBinBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 4: REPEATABILITY -->
+        <div class="card">
+          <div class="row between" style="margin-bottom:6px;">
+            <div class="row" style="gap:7px;">
+              <span class="st-tag other">Corridors</span>
+              <h2>Recurring Segment Unlock Ladder</h2>
+              <span class="tip-wrap">
+                <button class="tip-btn" type="button" aria-label="Segment unlock ladder methodology">?</button>
+                <div class="tip-pop">
+                  <strong>Why N-gated unlocks?</strong> Single runs can be skewed by traffic, wind, or a lone pothole. Stacking repeated passes on the same road corridor builds statistical confidence for fair before/after comparisons.
+                </div>
+              </span>
+            </div>
+            <span class="sub" id="labSegSummary">Repeat-pass confidence</span>
+          </div>
+          <div class="tier-row">
+            <span class="tier-chip">N=1 · Live meter only</span>
+            <span class="tier-chip">N=3 · Route detected</span>
+            <span class="tier-chip">N=5 · Baseline locked (mod delta)</span>
+            <span class="tier-chip">N=10+ · High-confidence trend</span>
+          </div>
+          <div id="labSegList" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+      </section>
+
+      <!-- TOP VIEW 4: GARAGE (Car mode only) -->
+      <section id="pane-garage" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>Keep tabs on your car setup — start a new epoch whenever tyres, pressure, suspension, or regen change.</span></div>
+        <div class="card">
+          <div class="row between" style="margin-bottom:10px;">
+            <div>
+              <h2>Vehicle &amp; Loadout Epoch <span class="mode-pill car" style="margin-left:6px; vertical-align:middle;">Car only</span></h2>
+              <div class="sub">Saved locally in your browser (localStorage) — never uploaded</div>
+            </div>
+            <div class="row">
+              <span id="epochBadge" class="badge" style="background:var(--primary); color:#04101f;">Epoch 1</span>
+              <button id="newEpochBtn">New Epoch</button>
+              <button id="saveGarageBtn" class="primary">Save</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label>Make &amp; Model</label><input id="gModel" type="text" value="BYD M6 (7-Seater EV MPV)" /></div>
+            <div class="field"><label>Market / Year</label><input id="gYear" type="text" value="Singapore · 2025" /></div>
+            <div class="field"><label>Kerb Weight (kg)</label><input id="gWeight" type="number" value="1900" /></div>
+            <div class="field"><label>Tyre Model</label><input id="gTyre" type="text" value="GitiControl P10 (stock)" /></div>
+            <div class="field"><label>Tyre Size</label><input id="gSize" type="text" value="225/55 R17 XL" /></div>
+            <div class="field"><label>Cold Pressure (kPa)</label><input id="gPressure" type="number" value="260" /></div>
+            <div class="field"><label>Tread Depth (mm)</label><input id="gTread" type="number" step="0.1" value="6.4" /></div>
+            <div class="field"><label>Suspension Setup</label><input id="gSusp" type="text" value="Stock MacPherson / Multi-link" /></div>
+            <div class="field"><label>Coilover Clicks (F/R)</label><input id="gClicks" type="text" placeholder="e.g. N/A or 8F / 8R" value="N/A" /></div>
+            <div class="field"><label>Regen Braking</label><select id="gRegen"><option>High</option><option selected>Standard / Low</option></select></div>
+            <div class="field"><label>Soundproofing</label><select id="gSound"><option selected>None (stock)</option><option>Doors only</option><option>Wheel arches + boot</option><option>Full cabin</option></select></div>
+            <div class="field"><label>Optional VIN (local only)</label><input id="gVin" type="text" maxlength="17" placeholder="17-char VIN (never shared)" /></div>
+          </div>
+          <div class="callout" style="margin-top:12px;">
+            <strong style="color:var(--fg);">Privacy Note:</strong> Keep raw VINs and trip coordinates strictly local. Phone `dBFS(A)` is uncalibrated relative level (never `dBA`).
+          </div>
+        </div>
+        <div class="card">
+          <h2 style="margin-bottom:8px;">Epoch History &amp; Mount Rule</h2>
+          <div id="epochHist" class="sub" style="margin-bottom:10px;"></div>
+          <div class="callout">
+            <strong style="color:var(--fg);">For best results:</strong> Place phone <strong>flat, screen-up, top pointing forward</strong> on a rigid surface (auto-yaw handles slight rotation in Car mode).
+          </div>
+        </div>
+      </section>
+      <!-- TOP VIEW 5: SETTINGS & PREFERENCES -->
+      <section id="pane-settings" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>Tune how the app looks and behaves — map provider, theme, default layers, and local data.</span></div>
+        <div class="row between" style="padding:0 2px;">
+          <div class="row" style="gap:10px;">
+            <button id="settingsBackBtn" type="button" title="Return to previous view">← Back</button>
+            <div class="sub">Saved locally in your browser (localStorage) — no accounts or cloud sync</div>
+          </div>
+        </div>
+
+        <div class="grid-2" style="align-items:stretch;">
+          <!-- Group 1: Appearance & Journey Cards -->
+          <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+            <h2>Appearance &amp; Journey Cards</h2>
+            <div class="form-grid" style="grid-template-columns:repeat(2, minmax(0, 1fr));">
+              <div class="field">
+                <label>Theme</label>
+                <select id="prefThemeMode">
+                  <option value="system">System default</option>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Duration Display</label>
+                <select id="prefDurFmt">
+                  <option value="hms">Compact (18m 39s)</option>
+                  <option value="clock">Clock (18:39)</option>
+                </select>
+              </div>
+              <div class="field" style="grid-column:1 / -1;">
+                <label>Card Title Order</label>
+                <select id="prefTitleOrder">
+                  <option value="time_first">Timestamp first (Dec 21, 20:35 SGT)</option>
+                  <option value="name_first">Name first (PM Drive)</option>
+                </select>
+              </div>
+              <div class="field" style="grid-column:1 / -1;">
+                <label>Card Max Tags</label>
+                <select id="prefCardMaxTags">
+                  <option value="1">1 tag (Buildup only)</option>
+                  <option value="2" selected>2 tags (Clean)</option>
+                  <option value="3">3 tags</option>
+                  <option value="99">All tags</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Group 2: Maps & Playback -->
+          <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+            <h2>Maps &amp; Playback</h2>
+            <div class="form-grid" style="grid-template-columns:repeat(2, minmax(0, 1fr));">
+              <div class="field" style="grid-column:1 / -1;">
+                <label>Map Tile Provider</label>
+                <select id="prefMapProvider">
+                  <option value="onemap">OneMap (Singapore)</option>
+                  <option value="osm">OpenStreetMap</option>
+                  <option value="carto">CartoDB (Theme-matched)</option>
+                  <option value="offline">Offline (No external tiles)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Default Auto-Trim</label>
+                <select id="prefTrimDefault">
+                  <option value="trimmed">Trimmed (exclude handling)</option>
+                  <option value="raw">Raw (include pickup tails)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Default Playback Speed</label>
+                <select id="prefSpeed">
+                  <option value="1">1×</option>
+                  <option value="5">5×</option>
+                  <option value="15">15×</option>
+                  <option value="30">30×</option>
+                </select>
+              </div>
+            </div>
+            <div style="border-top:1px solid var(--border); padding-top:10px; display:flex; flex-direction:column; gap:7px;">
+              <span class="sub" style="font-weight:700; color:var(--fg);">Default Map Layers</span>
+              <div class="row" style="gap:8px;">
+                <label class="chk"><input type="checkbox" id="prefHumps" checked />Humps</label>
+                <label class="chk"><input type="checkbox" id="prefLights" />Signals</label>
+                <label class="chk" title="Overlay faint route lines from your other recorded journeys"><input type="checkbox" id="prefOthers" />Past routes</label>
+                <label class="chk"><input type="checkbox" id="prefFollow" checked />Follow on Play</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 3: Motion Buildup Calibration -->
+        <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="row between" style="gap:8px;">
+            <div>
+              <h2>Motion Buildup % Calibration</h2>
+              <div class="sub">Live recompute across all journeys — lower the threshold for sensitive passengers or kids</div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <select id="prefSensitivity" aria-label="Sensitivity preset" style="font-size:0.74rem; padding:5px 9px;">
+                <option value="standard">Standard (Adult · Thr 38)</option>
+                <option value="sensitive">Sensitive (Thr 28)</option>
+                <option value="toddler">Toddler / Extra Gentle (Thr 20)</option>
+                <option value="custom">Custom</option>
+              </select>
+              <button id="resetCalibBtn" type="button" style="padding:5px 9px; font-size:0.72rem;">Reset</button>
+            </div>
+          </div>
+          <div class="form-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">
+            <div class="field">
+              <label>Threshold: <strong id="calThrVal">38</strong> QScore</label>
+              <input id="calThr" type="range" min="15" max="60" step="1" value="38" style="accent-color:var(--primary);" />
+            </div>
+            <div class="field">
+              <label>Buildup Rate: <strong id="calRateVal">0.35</strong> /s</label>
+              <input id="calRate" type="range" min="0.10" max="2.00" step="0.05" value="0.35" style="accent-color:var(--primary);" />
+            </div>
+            <div class="field">
+              <label>Recovery τ: <strong id="calTauVal">900</strong> s (<span id="calTauMin">15</span> min)</label>
+              <input id="calTau" type="range" min="300" max="3600" step="60" value="900" style="accent-color:var(--primary);" />
+            </div>
+          </div>
+          <label class="chk" style="align-self:flex-start;">
+            <input type="checkbox" id="calCarryover" checked />
+            Carry over decayed Motion Buildup across back-to-back drives (within 4 h)
+          </label>
+          <div class="sub" style="font-size:0.68rem; line-height:1.4;">
+            Mirrors <code>replay.py</code>: quadratic buildup above threshold (<code>((QScore − thr) / 25)² × rate × dt</code>), exponential decay below <code>20</code> and between back-to-back trips.
+          </div>
+        </div>
+
+        <!-- Group 4: Local Data, Privacy & Dev -->
+        <div class="card row between" style="gap:10px;">
+          <div class="row" style="gap:8px;">
+            <span class="sub" style="font-weight:700; color:var(--fg);">Local Data &amp; Privacy:</span>
+            <button id="resetUiBtn" type="button">Reset UI State</button>
+            <button id="clearModesBtn" type="button">Clear Mode Overrides</button>
+            <button id="clearGarageBtn" type="button">Reset Garage Epochs</button>
+          </div>
+          <button id="setDevBtn" class="dev-pill" type="button">Dev: Toggle Tablet / Mobile</button>
+        </div>
+      </section>
+
+      <!-- TOP VIEW 6: METHODOLOGY & LIMITATIONS DISCLOSURE -->
+      <section id="pane-disclosure" class="pane">
+        <div class="view-goal"><svg class="vg-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0012 2z"/></svg><span>How these numbers are calculated — and where phone-sensor proxies stop short of lab gear.</span></div>
+        <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="row between">
+            <div class="row" style="gap:10px;">
+              <button id="disclosureBackBtn" type="button" title="Return to previous view">← Back</button>
+              <div>
+                <h2>Full Methodologies, Caveats &amp; Limitations Disclosure</h2>
+                <div class="sub">Exact rules implemented in <code>src/queaseometer/</code> — honest limits of phone-sensor telemetry</div>
+              </div>
+            </div>
+            <span class="st-tag other">Local Disclosure</span>
+          </div>
+
+          <div class="callout">
+            <strong style="color:var(--fg);">Core Evidence Rule:</strong> All metrics come from a consumer phone’s IMU, GPS, and microphone. They are <strong>repeatable personal proxies</strong> for comparing your own journeys and setups — <em>never</em> certified ISO 2631-1 seat/floor compliance or calibrated SPL <code>dBA</code> measurements.
+          </div>
+
+          <div class="disc-fig">
+            <svg class="disc-desk" viewBox="0 0 680 128" role="img" aria-label="Local-first signal processing pipeline">
+              <defs>
+                <marker id="dArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+                </marker>
+              </defs>
+              <rect x="6" y="34" width="128" height="60" rx="10" fill="var(--surface-solid)" stroke="var(--primary)" stroke-width="1.4"/>
+              <text x="70" y="56" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="700">Phone Sensors</text>
+              <text x="70" y="72" text-anchor="middle" fill="var(--muted)" font-size="9.5">IMU 100 Hz · GPS 1 Hz</text>
+              <text x="70" y="85" text-anchor="middle" fill="var(--muted)" font-size="9.5">Mic (uncalibrated PCM)</text>
+
+              <line x1="134" y1="64" x2="162" y2="64" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#dArr)"/>
+
+              <rect x="166" y="34" width="132" height="60" rx="10" fill="var(--surface-solid)" stroke="var(--watch)" stroke-width="1.4"/>
+              <text x="232" y="56" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="700">Handling Trim</text>
+              <text x="232" y="72" text-anchor="middle" fill="var(--muted)" font-size="9.5">Gyro pitch/roll ≥ 0.85</text>
+              <text x="232" y="85" text-anchor="middle" fill="var(--muted)" font-size="9.5">rad/s · drop pickups</text>
+
+              <line x1="298" y1="64" x2="328" y2="26" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+              <line x1="298" y1="64" x2="328" y2="64" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+              <line x1="298" y1="64" x2="328" y2="102" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+
+              <rect x="332" y="8" width="166" height="32" rx="8" fill="var(--surface-solid)" stroke="var(--calm)" stroke-width="1.2"/>
+              <text x="415" y="28" text-anchor="middle" fill="var(--fg)" font-size="10" font-weight="700">QScore Streaming IIR</text>
+
+              <rect x="332" y="48" width="166" height="32" rx="8" fill="var(--surface-solid)" stroke="var(--primary)" stroke-width="1.2"/>
+              <text x="415" y="68" text-anchor="middle" fill="var(--fg)" font-size="10" font-weight="700">Welch FFT (20–55 km/h)</text>
+
+              <rect x="332" y="88" width="166" height="32" rx="8" fill="var(--surface-solid)" stroke="var(--speech)" stroke-width="1.2"/>
+              <text x="415" y="108" text-anchor="middle" fill="var(--fg)" font-size="10" font-weight="700">Speech-Masked dBFS(A)</text>
+
+              <line x1="498" y1="24" x2="532" y2="56" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+              <line x1="498" y1="64" x2="532" y2="64" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+              <line x1="498" y1="104" x2="532" y2="72" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#dArr)"/>
+
+              <rect x="536" y="34" width="138" height="60" rx="10" fill="var(--surface-solid)" stroke="var(--primary-2)" stroke-width="1.4"/>
+              <text x="605" y="56" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="700">Local Studio</text>
+              <text x="605" y="72" text-anchor="middle" fill="var(--muted)" font-size="9.5">Corridors · Compare</text>
+              <text x="605" y="85" text-anchor="middle" fill="var(--muted)" font-size="9.5">Zero cloud upload</text>
+            </svg>
+            <div class="disc-mob" aria-label="Local-first signal processing pipeline">
+              <div class="dm-step" style="border-color:var(--primary);"><strong>1. Phone Sensors</strong><span>IMU 100 Hz · GPS 1 Hz · Mic (uncalibrated PCM)</span></div>
+              <div class="dm-arrow">↓</div>
+              <div class="dm-step" style="border-color:var(--watch);"><strong>2. Handling Trim</strong><span>Drop pickups where gyro pitch/roll ≥ 0.85 rad/s</span></div>
+              <div class="dm-arrow">↓</div>
+              <div class="dm-branches">
+                <div class="dm-step" style="border-color:var(--calm);"><strong>QScore Streaming IIR</strong><span>Live jerk + 0.1–0.5 Hz sway proxy</span></div>
+                <div class="dm-step" style="border-color:var(--primary);"><strong>Welch FFT (20–55 km/h)</strong><span>Vertical vibration bands in m/s²</span></div>
+                <div class="dm-step" style="border-color:var(--speech);"><strong>Speech-Masked dBFS(A)</strong><span>Relative cabin level (never dBA)</span></div>
+              </div>
+              <div class="dm-arrow">↓</div>
+              <div class="dm-step" style="border-color:var(--primary-2);"><strong>3. Local Studio</strong><span>Corridors · Compare · Zero cloud upload</span></div>
+            </div>
+            <div class="disc-cap">Fig 1 — End-to-end local-first proxy pipeline (raw dumps &amp; coordinates stay on device).</div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <h2 style="font-size:0.86rem;">1. Speech vs. Road Noise Masking (<code>audio.py</code>)</h2>
+            <p class="sub" style="line-height:1.5;">
+              <code>Microphone.mp4</code> is decoded to <strong>8 kHz mono PCM</strong> via <code>ffmpeg</code> and analyzed in <strong>256-sample Hann-windowed FFT frames at 8 frames/sec</strong>. Every 1-second window compares:
+            </p>
+            <ul class="sub" style="margin:0; padding-left:18px; line-height:1.55;">
+              <li><strong>Low-freq road/tyre band (<code>30–320 Hz</code>):</strong> combines <code>rumble</code> (<code>30–140 Hz</code>) + <code>tyre</code> (<code>140–320 Hz</code>).</li>
+              <li><strong>Speech band (<code>320–3400 Hz</code>):</strong> typical human voice and transit PA frequencies.</li>
+              <li><strong>Two features:</strong> <code>speech_minus_low_db</code> (mid-band minus low-band level) and <code>speech_mod_db</code> (<code>pstdev</code> of speech-band dB across the 8 sub-second frames).</li>
+              <li><strong>Masking rule (<code>speech_or_sound</code>):</strong> flagged if <code>(speech_minus_low_db ≥ 1.5 dB AND speech_mod_db ≥ 2.0 dB)</code> <strong>OR</strong> <code>(speech_mod_db ≥ 3.8 dB AND speech_minus_low_db ≥ -8.0 dB)</code>.</li>
+              <li><strong>Known limitations:</strong> Exploratory deterministic heuristic (no ML/VAD). Loud music, turn-signal chimes, horn honks, or rain/wiper clicks can trigger false positives; steady monotone radio can slip into <code>road_steady</code>. Validate edge cases by listening.</li>
+            </ul>
+            <div class="disc-fig">
+              <svg class="disc-desk" viewBox="0 0 600 180" role="img" aria-label="Speech versus road noise masking decision region">
+                <rect x="64" y="16" width="496" height="128" fill="var(--surface-solid)" stroke="var(--border)" stroke-width="1"/>
+                <!-- Region A: mod >= 2.0 (x >= 229.3) and diff >= 1.5 (y <= 44.8) -->
+                <!-- Region B: mod >= 3.8 (x >= 378.1) and diff >= -8.0 (y <= 105.6) -->
+                <!-- x scale: 0..6 dB -> 64..560 (82.67 px/dB), y scale: -14..+6 dB -> 144..16 (6.4 px/dB) -->
+                <path d="M 229.3 16 L 560 16 L 560 105.6 L 378.1 105.6 L 378.1 44.8 L 229.3 44.8 Z" fill="rgba(167,139,250,0.28)" stroke="var(--speech)" stroke-width="1.5"/>
+                <text x="410" y="34" text-anchor="middle" fill="var(--speech)" font-size="10.5" font-weight="700">MASKED: speech_or_sound</text>
+                <text x="470" y="79" text-anchor="middle" fill="var(--speech)" font-size="9.5">Rule B: mod ≥ 3.8 &amp; Δ ≥ −8 dB</text>
+                <text x="305" y="33" text-anchor="middle" fill="var(--speech)" font-size="9">Rule A</text>
+                <text x="195" y="106" text-anchor="middle" fill="var(--calm)" font-size="10.5" font-weight="700">KEPT: road_steady</text>
+                <!-- Grid / tick lines -->
+                <line x1="229.3" y1="16" x2="229.3" y2="144" stroke="var(--border)" stroke-dasharray="3,4"/>
+                <line x1="378.1" y1="16" x2="378.1" y2="144" stroke="var(--border)" stroke-dasharray="3,4"/>
+                <line x1="64" y1="44.8" x2="560" y2="44.8" stroke="var(--border)" stroke-dasharray="3,4"/>
+                <line x1="64" y1="105.6" x2="560" y2="105.6" stroke="var(--border)" stroke-dasharray="3,4"/>
+                <!-- Axis labels -->
+                <text x="64" y="158" text-anchor="middle" fill="var(--muted)" font-size="9">0</text>
+                <text x="229.3" y="158" text-anchor="middle" fill="var(--muted)" font-size="9">2.0</text>
+                <text x="378.1" y="158" text-anchor="middle" fill="var(--muted)" font-size="9">3.8</text>
+                <text x="560" y="158" text-anchor="middle" fill="var(--muted)" font-size="9">6.0 dB</text>
+                <text x="312" y="173" text-anchor="middle" fill="var(--fg)" font-size="10" font-weight="600">speech_mod_db (pstdev across 8 sub-second frames)</text>
+                <text x="58" y="20" text-anchor="end" fill="var(--muted)" font-size="9">+6</text>
+                <text x="58" y="48" text-anchor="end" fill="var(--muted)" font-size="9">+1.5</text>
+                <text x="58" y="109" text-anchor="end" fill="var(--muted)" font-size="9">−8</text>
+                <text x="58" y="144" text-anchor="end" fill="var(--muted)" font-size="9">−14</text>
+                <text x="16" y="80" text-anchor="middle" fill="var(--fg)" font-size="9.5" font-weight="600" transform="rotate(-90 16 80)">speech − low (dB)</text>
+              </svg>
+              <div class="disc-mob" aria-label="Speech versus road noise masking decision region">
+                <svg viewBox="0 0 320 220" role="img" style="max-width:320px;">
+                  <rect x="44" y="14" width="262" height="162" fill="var(--surface-solid)" stroke="var(--border)" stroke-width="1"/>
+                  <!-- x: 0..6 -> 44..306 (43.67 px/dB), y: -14..+6 -> 176..14 (8.1 px/dB) -->
+                  <path d="M 131.3 14 L 306 14 L 306 127.4 L 209.9 127.4 L 209.9 50.45 L 131.3 50.45 Z" fill="rgba(167,139,250,0.32)" stroke="var(--speech)" stroke-width="1.8"/>
+                  <text x="218" y="34" text-anchor="middle" fill="var(--speech)" font-size="11.5" font-weight="700">MASKED: speech</text>
+                  <text x="258" y="92" text-anchor="middle" fill="var(--speech)" font-size="10.5" font-weight="700">Rule B</text>
+                  <text x="258" y="106" text-anchor="middle" fill="var(--speech)" font-size="9.5">mod ≥ 3.8</text>
+                  <text x="170" y="36" text-anchor="middle" fill="var(--speech)" font-size="9.5">Rule A</text>
+                  <text x="122" y="128" text-anchor="middle" fill="var(--calm)" font-size="11.5" font-weight="700">KEPT: road</text>
+                  <line x1="131.3" y1="14" x2="131.3" y2="176" stroke="var(--border)" stroke-dasharray="3,4"/>
+                  <line x1="209.9" y1="14" x2="209.9" y2="176" stroke="var(--border)" stroke-dasharray="3,4"/>
+                  <line x1="44" y1="50.45" x2="306" y2="50.45" stroke="var(--border)" stroke-dasharray="3,4"/>
+                  <line x1="44" y1="127.4" x2="306" y2="127.4" stroke="var(--border)" stroke-dasharray="3,4"/>
+                  <text x="44" y="193" text-anchor="middle" fill="var(--muted)" font-size="10.5">0</text>
+                  <text x="131.3" y="193" text-anchor="middle" fill="var(--muted)" font-size="10.5">2.0</text>
+                  <text x="209.9" y="193" text-anchor="middle" fill="var(--muted)" font-size="10.5">3.8</text>
+                  <text x="298" y="193" text-anchor="end" fill="var(--muted)" font-size="10.5">6 dB</text>
+                  <text x="175" y="212" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="700">speech_mod_db (pstdev)</text>
+                  <text x="38" y="19" text-anchor="end" fill="var(--muted)" font-size="10.5">+6</text>
+                  <text x="38" y="54" text-anchor="end" fill="var(--muted)" font-size="10.5">+1.5</text>
+                  <text x="38" y="131" text-anchor="end" fill="var(--muted)" font-size="10.5">−8</text>
+                  <text x="38" y="176" text-anchor="end" fill="var(--muted)" font-size="10.5">−14</text>
+                </svg>
+              </div>
+              <div class="disc-cap">Fig 2 — Exact <code>audio.py</code> decision boundary separating steady road/tyre hum from speech or transient cabin sounds.</div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <h2 style="font-size:0.86rem;">2. Acoustic Units &amp; Gaps</h2>
+            <ul class="sub" style="margin:0; padding-left:18px; line-height:1.55;">
+              <li><strong><code>dBFS(A)</code> is NOT <code>dBA</code>:</strong> IEC 61672 A-weighting is applied to uncalibrated digital full-scale audio. Compare deltas only using the same phone and mounting position.</li>
+              <li><strong>Missing mic rows are never silence:</strong> Recordings can contain long audio dropouts; gaps are excluded rather than treated as 0 dB / quiet cabin.</li>
+              <li><strong>Reference slope caveat:</strong> The dashed <code>+2.5 dB / 10 km/h</code> line in NVH Lab is a relative speed-scaling reference shape only, not an absolute target in dBA.</li>
+            </ul>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <h2 style="font-size:0.86rem;">3. Live Quease-o-meter (<code>QScore</code>) &amp; Harshness Proxy (<code>replay.py</code>)</h2>
+            <ul class="sub" style="margin:0; padding-left:18px; line-height:1.55;">
+              <li><strong>Streaming IIR (no live FFT lag):</strong> Sample-by-sample biquad bandpass (<code>0.1–0.5 Hz</code>) avoids the 10–25 s window lag of FFTs at low frequency.</li>
+              <li><strong>Fast jerk EMA (<code>τ = 2 s</code>) + Slow sway EMA (<code>τ = 45 s</code>):</strong> Blends abrupt braking/accel jolts with sustained motion-sickness rocking.</li>
+              <li><strong>Quease Load %:</strong> Uncapped cumulative dose-style proxy relative to a calibratable 100% threshold — calibrate over time with passenger feedback.</li>
+              <li><strong>NVH Harshness caveat:</strong> Classic NVH harshness describes sharp tactile transients (~20–100 Hz); our section pairs jerk with low-frequency sway for passenger comfort relevance.</li>
+            </ul>
+            <div class="disc-fig">
+              <svg class="disc-desk" viewBox="0 0 640 132" role="img" aria-label="Live QScore streaming IIR architecture and comfort bands">
+                <rect x="8" y="28" width="118" height="44" rx="8" fill="var(--surface-solid)" stroke="var(--primary)" stroke-width="1.2"/>
+                <text x="67" y="47" text-anchor="middle" fill="var(--fg)" font-size="10" font-weight="700">Accel + Gravity</text>
+                <text x="67" y="61" text-anchor="middle" fill="var(--muted)" font-size="9">100 Hz stream</text>
+
+                <line x1="126" y1="40" x2="156" y2="26" stroke="var(--muted)" stroke-width="1.3"/>
+                <line x1="126" y1="58" x2="156" y2="70" stroke="var(--muted)" stroke-width="1.3"/>
+
+                <rect x="158" y="8" width="166" height="36" rx="8" fill="var(--surface-solid)" stroke="var(--watch)" stroke-width="1.2"/>
+                <text x="241" y="24" text-anchor="middle" fill="var(--fg)" font-size="9.5" font-weight="700">Jerk LPF (5 Hz) → Fast EMA</text>
+                <text x="241" y="37" text-anchor="middle" fill="var(--muted)" font-size="8.8">τ = 2 s · abrupt jolts</text>
+
+                <rect x="158" y="52" width="166" height="36" rx="8" fill="var(--surface-solid)" stroke="var(--primary-2)" stroke-width="1.2"/>
+                <text x="241" y="68" text-anchor="middle" fill="var(--fg)" font-size="9.5" font-weight="700">Biquad 0.1–0.5 Hz → Slow EMA</text>
+                <text x="241" y="81" text-anchor="middle" fill="var(--muted)" font-size="8.8">τ = 45 s · zero FFT lag</text>
+
+                <line x1="324" y1="26" x2="358" y2="46" stroke="var(--muted)" stroke-width="1.3"/>
+                <line x1="324" y1="70" x2="358" y2="54" stroke="var(--muted)" stroke-width="1.3"/>
+
+                <rect x="360" y="24" width="270" height="52" rx="10" fill="var(--surface-solid)" stroke="var(--calm)" stroke-width="1.4"/>
+                <text x="495" y="45" text-anchor="middle" fill="var(--fg)" font-size="10.5" font-weight="700">QScore (0–100) + Quease Load %</text>
+                <text x="495" y="62" text-anchor="middle" fill="var(--muted)" font-size="9">Scale ref: jerk 4.0 m/s³ · uncapped dose proxy</text>
+
+                <!-- Comfort band bar -->
+                <rect x="8" y="102" width="187" height="16" rx="4" fill="rgba(45,212,191,0.28)" stroke="var(--calm)" stroke-width="1"/>
+                <text x="101" y="113.5" text-anchor="middle" fill="var(--calm)" font-size="9" font-weight="700">CALM &lt; 30  (≈ &lt;1.2 m/s³)</text>
+                <rect x="199" y="102" width="187" height="16" rx="4" fill="rgba(251,191,36,0.25)" stroke="var(--watch)" stroke-width="1"/>
+                <text x="292" y="113.5" text-anchor="middle" fill="var(--watch)" font-size="9" font-weight="700">WATCH 30–60  (1.2–2.4 m/s³)</text>
+                <rect x="390" y="102" width="240" height="16" rx="4" fill="rgba(244,63,94,0.26)" stroke="var(--rough)" stroke-width="1"/>
+                <text x="510" y="113.5" text-anchor="middle" fill="var(--rough)" font-size="9" font-weight="700">ROUGH ≥ 60  (≥ 2.4 m/s³)</text>
+              </svg>
+              <div class="disc-mob" aria-label="Live QScore streaming IIR architecture and comfort bands">
+                <div class="dm-step" style="border-color:var(--primary);"><strong>Accel + Gravity (100 Hz)</strong><span>Sample-by-sample live stream</span></div>
+                <div class="dm-arrow">↓</div>
+                <div class="dm-step" style="border-color:var(--watch);"><strong>Jerk LPF (5 Hz) → Fast EMA</strong><span>τ = 2 s · abrupt braking &amp; jolts</span></div>
+                <div class="dm-step" style="border-color:var(--primary-2);"><strong>Biquad 0.1–0.5 Hz → Slow EMA</strong><span>τ = 45 s · zero FFT lag sway</span></div>
+                <div class="dm-arrow">↓</div>
+                <div class="dm-step" style="border-color:var(--calm);"><strong>QScore (0–100) + Quease Load %</strong><span>Scale ref: jerk 4.0 m/s³ · uncapped dose proxy</span></div>
+                <div class="dm-band" style="border-color:var(--calm); background:rgba(45,212,191,0.14);"><strong style="color:var(--calm);">CALM &lt; 30</strong><span>≈ &lt; 1.2 m/s³</span></div>
+                <div class="dm-band" style="border-color:var(--watch); background:rgba(251,191,36,0.13);"><strong style="color:var(--watch);">WATCH 30–60</strong><span>≈ 1.2–2.4 m/s³</span></div>
+                <div class="dm-band" style="border-color:var(--rough); background:rgba(244,63,94,0.14);"><strong style="color:var(--rough);">ROUGH ≥ 60</strong><span>≈ ≥ 2.4 m/s³</span></div>
+              </div>
+              <div class="disc-cap">Fig 3 — Dual-timescale IIR architecture avoiding 10–25 s FFT lag on live motion-sickness feedback.</div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <h2 style="font-size:0.86rem;">4. Vibration FFT, Axes &amp; Mount Requirements</h2>
+            <ul class="sub" style="margin:0; padding-left:18px; line-height:1.55;">
+              <li><strong>Offline Welch FFT bands (<code>20–55 km/h</code>):</strong> <code>1–2 Hz</code> (primary ride), <code>4–8 Hz</code> (torso resonance proxy), <code>10–20 Hz</code> (secondary / tyre harshness), <code>20–45 Hz</code> (road texture, below ~50 Hz Nyquist at 100 Hz IMU).</li>
+              <li><strong>Fixed mount required for directional claims:</strong> Vertical vs. horizontal is separated using <code>Gravity.csv</code> where available; longitudinal/lateral splits and body roll/pitch require a rigid, flat, screen-up mount (or validated auto-yaw lock in Car mode).</li>
+            </ul>
+            <div class="disc-fig">
+              <svg class="disc-desk" viewBox="0 0 640 162" role="img" aria-label="Log-scale vibration and audio frequency bands from 0.1 Hz to 4 kHz">
+                <!-- log10(f) from -1 (0.1 Hz) to 3.6 (4000 Hz) mapped to x: 24..616 (592 px / 4.6 decades = 128.7 px/dec) -->
+                <rect x="24" y="12" width="592" height="122" fill="var(--surface-solid)" stroke="var(--border)" stroke-width="1"/>
+                <!-- IMU Nyquist wall at 50 Hz (log10=1.7 -> x=371.4) -->
+                <line x1="371.4" y1="12" x2="371.4" y2="134" stroke="var(--rough)" stroke-width="1.3" stroke-dasharray="4,3"/>
+                <text x="371.4" y="24" text-anchor="middle" fill="var(--rough)" font-size="8.2" font-weight="700">IMU Nyquist ~50 Hz</text>
+
+                <!-- Row 1: Motion / Vibration (IMU) -->
+                <text x="32" y="34" fill="var(--muted)" font-size="8.5" font-weight="700">IMU · MOTION &amp; VIBRATION</text>
+                <!-- 0.1-0.5 Hz: x 24..114 -->
+                <rect x="24" y="40" width="90" height="22" rx="4" fill="rgba(45,212,191,0.28)" stroke="var(--calm)"/>
+                <text x="69" y="54" text-anchor="middle" fill="var(--fg)" font-size="8.2" font-weight="700">Sway 0.1–0.5</text>
+                <!-- 1-2 Hz: x 153..191 -->
+                <rect x="153" y="40" width="46" height="22" rx="4" fill="rgba(56,189,248,0.26)" stroke="var(--primary)"/>
+                <text x="176" y="54" text-anchor="middle" fill="var(--fg)" font-size="7.6" font-weight="700">1–2</text>
+                <!-- 4-8 Hz: x 230..269 -->
+                <rect x="230" y="40" width="46" height="22" rx="4" fill="rgba(56,189,248,0.34)" stroke="var(--primary)"/>
+                <text x="253" y="54" text-anchor="middle" fill="var(--fg)" font-size="7.6" font-weight="700">4–8</text>
+                <!-- 10-20 Hz: x 281..320 -->
+                <rect x="281" y="40" width="40" height="22" rx="4" fill="rgba(251,191,36,0.28)" stroke="var(--watch)"/>
+                <text x="301" y="54" text-anchor="middle" fill="var(--fg)" font-size="7.2" font-weight="700">10–20</text>
+                <!-- 20-45 Hz: x 320..366 -->
+                <rect x="320" y="40" width="46" height="22" rx="4" fill="rgba(244,63,94,0.26)" stroke="var(--rough)"/>
+                <text x="343" y="54" text-anchor="middle" fill="var(--fg)" font-size="7.2" font-weight="700">20–45</text>
+
+                <!-- Row 2: Cabin Noise (Mic) -->
+                <text x="32" y="84" fill="var(--muted)" font-size="8.5" font-weight="700">MIC · ACOUSTIC BANDS (dBFS(A))</text>
+                <!-- 30-140 Hz: x 343..429 -->
+                <rect x="343" y="90" width="86" height="22" rx="4" fill="rgba(45,212,191,0.24)" stroke="var(--calm)"/>
+                <text x="386" y="104" text-anchor="middle" fill="var(--fg)" font-size="8" font-weight="700">Rumble 30–140</text>
+                <!-- 140-320 Hz: x 429..475 -->
+                <rect x="429" y="90" width="48" height="22" rx="4" fill="rgba(56,189,248,0.26)" stroke="var(--primary)"/>
+                <text x="453" y="104" text-anchor="middle" fill="var(--fg)" font-size="7.5" font-weight="700">Tyre</text>
+                <!-- 320-3400 Hz: x 475..607 -->
+                <rect x="477" y="90" width="130" height="22" rx="4" fill="rgba(167,139,250,0.28)" stroke="var(--speech)"/>
+                <text x="542" y="104" text-anchor="middle" fill="var(--fg)" font-size="8" font-weight="700">Speech / PA 320–3400</text>
+
+                <!-- Log tick labels -->
+                <text x="24" y="148" text-anchor="start" fill="var(--muted)" font-size="8.5">0.1 Hz</text>
+                <text x="153" y="148" text-anchor="middle" fill="var(--muted)" font-size="8.5">1 Hz</text>
+                <text x="281" y="148" text-anchor="middle" fill="var(--muted)" font-size="8.5">10 Hz</text>
+                <text x="410" y="148" text-anchor="middle" fill="var(--muted)" font-size="8.5">100 Hz</text>
+                <text x="539" y="148" text-anchor="middle" fill="var(--muted)" font-size="8.5">1 kHz</text>
+                <text x="616" y="148" text-anchor="end" fill="var(--muted)" font-size="8.5">4 kHz</text>
+              </svg>
+              <div class="disc-mob" aria-label="Vibration and audio frequency bands">
+                <div class="dm-lbl">IMU · Motion &amp; Vibration (capped at ~50 Hz Nyquist)</div>
+                <div class="dm-band" style="border-color:var(--calm); background:rgba(45,212,191,0.12);"><strong>0.1–0.5 Hz</strong><span>Low-freq sway (motion sickness)</span></div>
+                <div class="dm-band" style="border-color:var(--primary); background:rgba(56,189,248,0.11);"><strong>1–2 Hz</strong><span>Primary body ride</span></div>
+                <div class="dm-band" style="border-color:var(--primary); background:rgba(56,189,248,0.16);"><strong>4–8 Hz</strong><span>Torso resonance proxy</span></div>
+                <div class="dm-band" style="border-color:var(--watch); background:rgba(251,191,36,0.12);"><strong>10–20 Hz</strong><span>Secondary / tyre harshness</span></div>
+                <div class="dm-band" style="border-color:var(--rough); background:rgba(244,63,94,0.13);"><strong>20–45 Hz</strong><span>Road texture (&lt; 50 Hz Nyquist)</span></div>
+                <div class="dm-lbl">Mic · Cabin Noise (uncalibrated dBFS(A))</div>
+                <div class="dm-band" style="border-color:var(--calm); background:rgba(45,212,191,0.12);"><strong>30–140 Hz</strong><span>Cabin rumble</span></div>
+                <div class="dm-band" style="border-color:var(--primary); background:rgba(56,189,248,0.11);"><strong>140–320 Hz</strong><span>Tyre hum</span></div>
+                <div class="dm-band" style="border-color:var(--speech); background:rgba(167,139,250,0.14);"><strong>320–3400 Hz</strong><span>Speech / PA (masked)</span></div>
+              </div>
+              <div class="disc-cap">Fig 4 — Log-scale frequency map comparing phone IMU vibration bands (capped by ~50 Hz Nyquist) against microphone audio bands.</div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <h2 style="font-size:0.86rem;">5. GPS Gaps, Transit Modes &amp; Privacy</h2>
+            <ul class="sub" style="margin:0; padding-left:18px; line-height:1.55;">
+              <li><strong>GPS gaps (<code>&gt; 5 s</code>):</strong> Broken into dashed chords (expected inside tunnels like KPE or underground MRT lines) and excluded from speed-paired stats and segment overlap.</li>
+              <li><strong>Modes:</strong> Car enables Driver Style, Auto-Yaw Lock, road hump tags, and Garage. Bus and Train operate as passenger comfort proxies without Garage/auto-yaw.</li>
+              <li><strong>Privacy:</strong> Raw Sensor Logger dumps, VINs, and trip coordinates stay strictly local (gitignored). <span id="privacyTileNote">Loading online map tiles sends tile-area requests to your selected provider (OneMap, OpenStreetMap, or CartoDB). Choose <em>Offline</em> for zero network requests.</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Fullscreen Landscape Timeline Scrubber Modal -->
+<div class="fs-modal" id="fsModal" role="dialog" aria-label="Fullscreen Timeline Scrubber">
+  <div class="fs-modal-inner">
+    <div class="fs-hdr">
+      <div style="min-width:0;">
+        <div style="font-weight:700; font-size:0.9rem;" id="fsTitle">Timeline Scrubber</div>
+        <div class="sub" id="fsReadout">00:00 · Proxy 0.0 · Buildup 0% · — km/h</div>
+      </div>
+      <div class="row" style="gap:6px; flex-shrink:0;">
+        <div class="zoom-pills" id="fsZoomGroup">
+          <button class="z-btn active" data-zoom="1">1×</button>
+          <button class="z-btn" data-zoom="2">2×</button>
+          <button class="z-btn" data-zoom="4">4×</button>
+          <button class="z-btn" data-zoom="8">8×</button>
+        </div>
+        <button id="fsCloseBtn">✕ Close</button>
+      </div>
+    </div>
+    <div class="fs-canvas-box" id="fsViewport">
+      <div class="tl-canvas-wrap" id="tlWrapFs" style="height:100%;">
+        <canvas id="fsCanvas" style="height:100%; min-height:180px; cursor:ew-resize;"></canvas>
+        <div class="tl-tooltip" id="tlTipFs"></div>
+      </div>
+    </div>
+    <div class="fs-footer">
+      <div class="row" style="gap:8px; width:100%;">
+        <button class="nudge" data-nudge="-10">−10s</button>
+        <button class="nudge" data-nudge="-5">−5s</button>
+        <button id="fsPlayBtn" class="primary">▶ Play</button>
+        <button class="nudge" data-nudge="5">+5s</button>
+        <button class="nudge" data-nudge="10">+10s</button>
+        <input id="fsScrubber" type="range" min="0" max="100" value="0" style="flex:1; height:30px;" />
+        <span id="fsTimeRead" class="time-read">00:00</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Exact Methodology & Frequency Guide Modal -->
+<div class="meth-modal" id="methModal" role="dialog" aria-modal="true" aria-label="Exact methodologies and frequency ranges">
+  <div class="meth-dialog">
+    <div class="row between">
+      <div>
+        <h2 style="font-size:1.02rem;">Exact Methodologies &amp; Frequency Guide</h2>
+        <div class="sub">Transparent, on-device signal processing — separating verified proxies from exploratory research</div>
+      </div>
+      <button id="closeMethBtn" type="button">✕ Close</button>
+    </div>
+
+    <div class="callout">
+      <strong style="color:var(--fg);">Honest Measurement Rule:</strong> All metrics here are derived from a phone’s IMU, GPS, and microphone. They are <strong>repeatable proxies</strong> for comparing your own journeys/setups — <em>not</em> certified ISO 2631-1 seat/floor compliance or calibrated SPL <code>dBA</code> readings.
+    </div>
+
+    <div>
+      <h3>1. Live Quease-o-meter Gauge (Streaming Time-Domain)</h3>
+      <ul>
+        <li><strong>Why IIR filters instead of FFT live?</strong> Resolving <code>0.2 Hz</code> (5 s period) in an FFT needs 10–25 s windows, adding heavy lag. Streaming biquad IIR filters + EMAs run sample-by-sample with minimal latency.</li>
+        <li><strong>Fast jerk EMA (<code>τ = 2 s</code>):</strong> Tracks sharp braking, regen lift-off, acceleration surges, and sudden bumps.</li>
+        <li><strong>Slow sway bandpass (<code>0.1–0.5 Hz</code>, <code>τ = 45 s</code>):</strong> Tracks the low-frequency rocking/sway band most associated with motion sickness.</li>
+        <li><strong>Quease Load % (uncapped proxy):</strong> Cumulative dose-style proxy relative to a calibratable 100% threshold — never silently capped at 100% so rough segments stay visible.</li>
+      </ul>
+    </div>
+
+    <div>
+      <h3>2. Frequency Ranges Explained (Tracked vs. Other Useful Bands)</h3>
+      <div style="overflow-x:auto;">
+        <table class="freq-table">
+          <thead>
+            <tr><th>Band</th><th>Domain</th><th>What you feel / hear</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="freq-chip">0.1–0.5 Hz</td><td>Motion (IMU)</td>
+              <td>Slow pitch, surge &amp; lateral sway (2–10 s period). Primary nausea-trigger band in cars, buses, and trains.</td>
+              <td><span class="st-tag active">Live Gauge</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">0.5–1.0 Hz</td><td>Motion (IMU)</td>
+              <td>Transition band: rhythmic stop-and-go crawling, gentle rolling hills, and slow suspension heave.</td>
+              <td><span class="st-tag other">Other / Watch</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">1–2 Hz</td><td>Motion (IMU)</td>
+              <td>Body float &amp; primary suspension damping (bounce after humps or expansion joints).</td>
+              <td><span class="st-tag fft">Lab FFT</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">4–8 Hz</td><td>Motion (IMU)</td>
+              <td>Torso / seat-resonance band (related to ISO 2631 <code>Wk</code> sensitivity; phone IMU is a proxy only).</td>
+              <td><span class="st-tag fft">Lab FFT</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">8–12 Hz</td><td>Motion (IMU)</td>
+              <td>Secondary ride / unsprung wheel-hop &amp; stiff-bus axle chatter over patchy asphalt.</td>
+              <td><span class="st-tag other">Other / Explore</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">10–20 Hz</td><td>Motion (IMU)</td>
+              <td>Tyre sidewall stiffness &amp; wheel harshness proxy. Tight run-to-run spread makes it ideal for tyre/pressure comparisons.</td>
+              <td><span class="st-tag fft">Lab FFT</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">20–45 Hz</td><td>Motion (IMU)</td>
+              <td>Coarse road texture buzz &amp; structural hum (also noticeable on steel rail corrugations).</td>
+              <td><span class="st-tag fft">Lab FFT</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">50–250 Hz</td><td>Cabin Audio</td>
+              <td>Low-frequency boom, tyre cavity resonance, bus diesel rumble, or tunnel pressure drone.</td>
+              <td><span class="st-tag audio">Audio Lab</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">300 Hz–4 kHz</td><td>Cabin Audio</td>
+              <td>Human speech &amp; transit PA announcements — used to <strong>mask speech</strong> out of steady road-noise curves.</td>
+              <td><span class="st-tag audio">Masking</span></td>
+            </tr>
+            <tr>
+              <td class="freq-chip">&gt; 4 kHz</td><td>Cabin Audio</td>
+              <td>Wind hiss, wet road spray, EV inverter/brake whine, and high-frequency rail flange squeal.</td>
+              <td><span class="st-tag other">Other / Explore</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <h3>3. Cabin Audio &amp; Speech Masking</h3>
+      <ul>
+        <li>Microphone MP4 audio is analyzed in 1-second frames with IEC A-weighting to produce relative <code>dBFS(A)</code>.</li>
+        <li>Frames flagged as speech/events are masked out before computing speed-bin medians so talking doesn't skew road-noise baselines.</li>
+        <li><strong>Missing mic gaps are never treated as silence.</strong> Only compare <code>dBFS(A)</code> deltas using the same phone and mounting position.</li>
+      </ul>
+    </div>
+
+    <div>
+      <h3>4. Mode Differences &amp; Repeat-Pass Unlocks</h3>
+      <ul>
+        <li><strong>Car:</strong> Rigid flat mount assumed; enables <code>Driver Style</code>, auto-yaw heading lock, road hump tags, and <strong>Garage</strong> loadout epochs.</li>
+        <li><strong>Bus / Train:</strong> Passenger comfort proxy; hides Garage/auto-yaw, labels smoothness neutrally, and expects underground GPS gaps (drawn dashed on the map).</li>
+        <li><strong>Segment Unlocks:</strong> <code>N=1</code> live meter → <code>N=3</code> route detected → <code>N=5</code> baseline locked (mod delta ready) → <code>N=10+</code> high-confidence trend.</li>
+      </ul>
+    </div>
+
+    <div class="row between" style="border-top:1px solid var(--border); padding-top:10px;">
+      <span class="sub">Want exact thresholds, speech-masking rules, and full sensor caveats?</span>
+      <button id="openFullDisclosureBtn" class="primary" type="button">Open Full Disclosure →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+__STUDIO_JS__
+</script>
+</body>
+</html>

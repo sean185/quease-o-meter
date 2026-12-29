@@ -1,0 +1,19 @@
+{
+  "name": "Quease-o-meter",
+  "short_name": "Quease-o-meter",
+  "description": "Local-first live ride comfort & motion-sickness meter. All recordings stay on your device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1117",
+  "theme_color": "#0b1117",
+  "icons": [
+    {
+      "src": "./icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Raw Recordings, Derived Reports & Local Data
+dumps/
+drop-off/
+archive/
+reports/
+*.zip
+*.mp4
+
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+build/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs & Temp
+*.log
+tmp/

@@ -1,0 +1,69 @@
+# Decision Log
+
+Chronological record of architectural, measurement, and product decisions with rationale and source.
+
+## 19 December 2026 — Consolidation & Live Nausea-o-Meter Direction
+
+| Decision | Rationale |
+|---|---|
+| **Primary goal is a live nausea-o-meter**, validated first by replaying Sensor Logger ZIP dumps as a simulated live stream. | Proves the scoring behavior and UX offline before investing in native mobile sensor capture. |
+| **Use streaming time-domain IIR filters (not raw FFTs) for the live meter**, reserving FFT/PSD for offline post-segment diagnostics. | Resolving 0.2 Hz (5 s period) in an FFT needs 10–25 s windows, adding lag and edge artifacts; IIR weighting filters + EMAs run sample-by-sample at 100 Hz. |
+| **Make gauge windows, decay half-lives, and axis/jerk weights calibratable.** | While frequency bands (`0.1–0.5 Hz`, `1–2 Hz`, `4–8 Hz`) are established, individual sensitivity, short-horizon nausea feel, and multi-axis blending are not fixed laws. |
+| **Plan OneMap Strava-style road segments with velocity-based polyline snapping.** | Standardizes testing across repeated runs for gamification, setup comparisons (tyres, regen, coilovers, soundproofing), and future cross-vehicle comparisons. Velocity-based interpolation bridges 10–14 s GPS gaps cleanly. |
+| **Fold in LTA DataMall datasets as road-context layers** (humps, speed-regulating strips, approved roadworks, incidents/congestion, signal fixtures). | Helps distinguish road/infrastructure events from driving inputs. Match roadworks by road + date and corroborate location; note signal fixtures cannot indicate light color during a pass. |
+| **Keep raw dumps and derived reports out of Git.** | Added `dumps/`, `drop-off/`, `archive/`, `reports/`, `*.zip`, `*.mp4` to `.gitignore`. |
+
+## 18–19 November 2026 — Original Prototype Decisions
+
+| Decision | Rationale |
+|---|---|
+| **Keep Sensor Logger for capture and process locally.** Preserve original ZIPs and version derived reports. | Reanalysis can rerun the same raw input when calculations evolve. |
+| **Lead UI with findings and recording quality; keep technical timeline collapsed.** | Helps users review evidence without treating every spike as an incident. |
+| **Require fixed, screen-up, top-forward mount confirmation** before interpreting vehicle axes. | Total rotation alone cannot establish body roll. |
+| **Flag phone-impact candidates and microphone gaps; compare noise over repeatable segments.** | Phone can move independently of vehicle; missing sound readings cannot count as silence. |
+| **Use a Singapore BYD M6 reference profile** (`225/55 R17`, cold pressure tracked per epoch). | Provides wheel-speed estimates and vehicle context; verify actual variant/load/conditions per trip. |
+| **Keep recordings, reports, and credentials out of Git.** | Default map tiles reveal map area—local analysis does not imply zero network traffic. |
+| **Longer-term cross-vehicle benchmark remains exploratory.** | Only after repeatability and passenger correlation are proven. |
+
+## Open Decisions
+
+- Which OneMap API endpoints to use (base tiles, routing/polyline, address lookup) and caching strategy to minimize network/privacy leakage.
+- Exact live nausea-o-meter parameter defaults (fast EMA `τ₁`, slow EMA `τ₂`, axis/jerk blend weights).
+
+## 20 December 2026 — Long-Term App Plan & Product Decisions
+
+| Decision | Rationale |
+|---|---|
+| **Build v1 for personal use (BYD M6, Android `SM-S938B`) with future-proof app architecture.** | Avoid over-engineering accounts/cloud before proving real-world utility, while keeping data models (`VehicleProfile`, `LoadoutEpoch`, `Segment`) multi-user ready. |
+| **Target a native Android app; Sensor Logger is the offline proving ground.** | Native app reads IMU/GPS/mic directly for live HUD + background segment detection. Require a **flat, rigid, unmoving surface** (flag wobbly vent/arm mounts automatically via `Gravity` + `Orientation` stability checks). |
+| **OneMap Strava-style shared segments for competition & standardization.** | Auto-detect recurring daily routes (e.g., home carpark corridor) and snap to OneMap polylines for apples-to-apples comparisons and long-term road-degradation tracking. |
+| **Progressive `N`-gated unlocks + Loadout Epochs + change-point prompting.** | Gamifies statistical rigor (`N=1` live meter → `N=3` route detected → `N=5` baseline locked & mod delta unlocked → `N=10+` high-confidence). Prompt user to start (or back-date) a new **Loadout Epoch** when rolling variance/mean shifts significantly (hardware mod, tyre wear, or driving-pattern shift). |
+| **Add Driver Style Profile (`Gentle → Aggressive`).** | Rates driving inputs separately from road/car response (validated by Dec 19 family trip `P50 jerk 0.47 m/s³` vs. solo `0.91–0.92 m/s³`). |
+| **Lightweight post-drive passenger feedback loop.** | Start with generic thresholds; let user quickly rate each drive (`fine / queasy / puked`) to progressively calibrate personal `Puke Load %` thresholds. |
+| **100% deterministic, on-device analytics (no AI agent in the loop).** | DSP filters, Welch FFT, speech masking, IMU-GPS gating, change-point detection (CUSUM / rolling z-score), and threshold calibration all run fast and deterministically on-device. LLMs are strictly optional for human-friendly coaching text later. |
+| **App display name: `Quease-o-meter`** · Repo slug: `quease-o-meter` · Python: `queaseometer` · Android ID: `com.sean.queaseometer`. | Clear search/GitHub slate (avoided `EasyQueasy` due to existing open-source Android motion-sickness app `Kalabasa/EasyQueasy`, and avoided `Merlion` due to STB trademark rules). Playful, unmistakable live-gauge name. Keep `Steady Pom Pi Pi` as the top calm-drive badge and `Giddy or not?` for post-drive passenger feedback. |
+
+## 21 December 2026 — Multi-Mode Journeys & Mobile UX Overhaul
+
+| Decision | Rationale |
+|---|---|
+| **Rename `Drives` → `Journeys` with distinct `Car`, `Bus`, and `Train` modes.** | Generalizes the app beyond personal driving to public transit commutes. Mode controls labels and context (e.g. `Driver Style` + auto-yaw + road humps in Car; `Ride Smoothness` + stops in Bus; `Rail Smoothness` + expected underground GPS gaps in Train). |
+| **Put the journey's visual path inside Journey inner tabs (`Overview`, `Path & Map`, `Timeline`, `Compare`).** | Keeps the top-level nav focused (`Journey`, `Segments`, `Lab`, `Garage`) while letting users inspect a single journey's comfort-colored OneMap path with a live-synced playhead right alongside its gauge and timeline. |
+| **Pin Mobile Bottom Navigation outside the scroll container and add Landscape Timeline Expand.** | Fixes inconsistent disappearing bottom nav on both Dev Mobile preview and real phone viewports (`<=720px`). Adds pointer/touch drag scrubbing, `1×–8×` zoom, `−10s/+10s` nudges, and a rotated fullscreen landscape scrubber for comfortable portrait-phone scrubbing. |
+
+## 25 December 2026 — Level 2.5 Instrumentation Target
+
+| Decision | Rationale |
+|---|---|
+| **Target Level 2.5 on the ride-comfort rigor scale for v1** (phone-first + optional low-cost fixed BLE IMU for A/B checks). | Phone dumps already deliver ~100 Hz IMU (`2.4–5.2%` cross-trip band spread). External IMUs (e.g., WitMotion `WT901BLECL` / `WT9011DCL`, ~US\$30–45) are only warranted for decoupling from the phone HUD or running temporary floor-vs.-headrest transfer calibrations (on an *unoccupied* seat). Avoid Level 4/5 hardware costs. |
+| **Defer cabin cameras / rPPG; keep biometrics opt-in and secondary to kinematics.** | Research shows ~1–3 min early ANS lead time (HRV/EDA/skin temp) and ~70–80% multimodal accuracy, but high false positives from cabin temp/lighting/individual variance — exposure time and kinematics still carry heavier weight. |
+
+## 29 December 2026 — Local-First PWA Route (`pwa/`)
+
+| Decision | Rationale |
+|---|---|
+| **Ship a standalone, zero-dependency local-first PWA (`pwa/`) before investing in native Android (`com.sean.queaseometer`).** | Validates live HUD readability, Wake Lock, IIR/EMA tuning, and passenger feedback ~3–5× faster on `SM-S938B` via USB `adb reverse` (`localhost:8000`) with zero backend and IndexedDB persistence (`queaseometer_db` v2). Native Android remains the future path only when background/screen-off capture or true 100 Hz `20–45 Hz` buzz FFTs are needed. |
+| **Bundle only permanent surface features (`RoadHump` + `SpeedRegulatingStrip`) into `pwa/sg-infra.json` (85.5 KB) via `export_pwa_infra.py`.** | Skips live DataMall CORS/API-key issues and skips large `TrafficLight` (45k aspects, cannot tell light color) and temporary `road_works`. Zero personal data; 100% offline bump attribution (`road_hump` / `speed_strip` / `unmapped_bump`). |
+| **Default PWA map to keyless public OneMap tiles (`Default` / `Night`) with offline vector fallback, pinch-to-zoom, and smooth Web Mercator camera panning.** | Public SLA OneMap map tiles require no API key (only routing/search REST APIs do). `Offline`, `OSM`, and `Carto` remain selectable anytime. |
+| **Add Stationary Noise-Floor Calibration panel and lead Settings with Passenger Sensitivity presets (`Standard` / `Sensitive` / `Toddler`).** | Real `SM-S938B` Chrome drives showed `0.1 m/s²` Generic Sensor quantization (`71–80%` duplicate rows) inflating stationary/gentle scores. Calibratable noise-floor deadband keeps measurements honest across browsers/phones while tucking low-level DSP params into collapsed Advanced DSP. |
+| **Keep PWA responsive across Mobile (`<=720px` bottom nav + slide-over drawer) and Tablet/Desktop (`>=721px` left Navigation Rail).** | Aligns mobile PWA, tablet, and desktop UX consistently with Android Back-button (`popstate`) support, 2-tap destructive guards, and swipe-left trash reveal. |
