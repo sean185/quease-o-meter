@@ -752,6 +752,7 @@ async function renderSavedList() {
           <span class="pill ${calmPillCls}">${calmLabel}</span>
         </div>
         <div class="journey-meta-row">
+          ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
           <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
           <span class="mono">${dur}</span>
           <span>·</span>
@@ -4181,6 +4182,45 @@ $('btnDeleteRide').addEventListener('click', async () => {
   await refreshStorageInfo();
 });
 
+async function seedSampleJourneyIfFirstInstall() {
+  try {
+    const alreadySeeded = await getPref('sample_seeded_v1', false);
+    if (alreadySeeded) return;
+    const existing = await listJourneys();
+    if (existing.length > 0) {
+      await savePref('sample_seeded_v1', true);
+      return;
+    }
+    const resp = await fetch('./sample-journey.json');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (!data?.journey?.journey_id || !Array.isArray(data.timeline)) return;
+    const jid = data.journey.journey_id;
+    const unpackXyz = (arr) => (arr || []).map((r) => ({ time_ns: '', t: r[0], x: r[1], y: r[2], z: r[3] }));
+    const unpackLoc = (arr) => (arr || []).map((r) => ({
+      time_ns: '',
+      t: r[0],
+      lat: r[1],
+      lon: r[2],
+      speed: r[3],
+      bearing: r[4],
+      altitude: null,
+      accuracy: r[5]
+    }));
+    const st = data.streams || {};
+    await Promise.all([
+      saveRawChunk(jid, 'accel', 0, unpackXyz(st.accel)),
+      saveRawChunk(jid, 'gravity', 0, unpackXyz(st.gravity)),
+      saveRawChunk(jid, 'gyro', 0, unpackXyz(st.gyro)),
+      saveRawChunk(jid, 'loc', 0, unpackLoc(st.loc))
+    ]);
+    await saveJourney(data.journey, data.timeline);
+    await savePref('sample_seeded_v1', true);
+  } catch {
+    // Non-fatal: app boots normally even if sample asset cannot be fetched
+  }
+}
+
 // Boot
 (async function init() {
   await registerServiceWorker();
@@ -4241,6 +4281,7 @@ $('btnDeleteRide').addEventListener('click', async () => {
     $('chkMount').checked = isRigid;
   }
   updatePreflight();
+  await seedSampleJourneyIfFirstInstall();
   await refreshStorageInfo();
   await renderSavedList();
 

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const META_URL = './__pwa_meta.json';
 const ASSETS = [
@@ -11,6 +11,7 @@ const ASSETS = [
   './storage.js',
   './zip-export.js',
   './sg-infra.json',
+  './sample-journey.json',
   './manifest.webmanifest',
   './manifest-dev.webmanifest',
   './icon-512.png',
