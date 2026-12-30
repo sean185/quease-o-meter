@@ -76,6 +76,10 @@ let pbState = { playing: false, idx: 0, speed: 5, follow: true, camLat: null, ca
 let segMapState = { segs: [], withLoc: [], selectedId: null, camLat: null, camLon: null, camZ: null, names: {} };
 let calState = { running: false, result: null };
 let stopArmed = false;
+let cancelArmed = false;
+let cancelArmTimer = null;
+let autoDimSec = 0;
+let hudDimTimer = null;
 let deleteArmed = false;
 let deleteArmTimer = null;
 let selectMode = false;
@@ -312,6 +316,131 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
     drawOverlay();
   }
 }
+function clearHudDim() {
+  clearTimeout(hudDimTimer);
+  hudDimTimer = null;
+  $('hudDimOverlay')?.classList.add('hidden');
+}
+
+function resetHudDimTimer() {
+  clearHudDim();
+  if (currentView !== 'hud' || !activeSession || activeSession.paused || autoDimSec <= 0) return;
+  hudDimTimer = setTimeout(() => {
+    if (currentView === 'hud' && activeSession && !activeSession.paused && autoDimSec > 0) {
+      $('hudDimOverlay')?.classList.remove('hidden');
+    }
+  }, autoDimSec * 1000);
+}
+
+function renderLiveHudMap(s) {
+  const card = $('hudMapCard');
+  const canvas = $('hudMapCanvas');
+  if (!card || !canvas || !s) return;
+  if (!s.sensorsEnabled.gps) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = cssVar('--canvas-bg');
+  ctx.fillRect(0, 0, W, H);
+
+  const pts = s.liveLoc || [];
+  if (!pts.length) {
+    ctx.fillStyle = cssVar('--muted');
+    ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Waiting for GPS fix…', W / 2, H / 2);
+    return;
+  }
+
+  const latest = pts[pts.length - 1];
+  const z = 16;
+  const tilePx = 256;
+  const centerTile = latLonToTile(latest.lat, latest.lon, z);
+  const ox = W * 0.5;
+  const oy = H * 0.5;
+  const project = (lat, lon) => {
+    const t = latLonToTile(lat, lon, z);
+    return [ox + (t.x - centerTile.x) * tilePx, oy + (t.y - centerTile.y) * tilePx];
+  };
+
+  const drawOverlay = () => {
+    if (pts.length >= 2) {
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = project(pts[i - 1].lat, pts[i - 1].lon);
+        const [x1, y1] = project(pts[i].lat, pts[i].lon);
+        ctx.strokeStyle = qColor(pts[i].q ?? 0);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+    }
+    const [px, py] = project(latest.lat, latest.lon);
+    const metersPerPx = (156543.03392 * Math.cos((latest.lat * Math.PI) / 180)) / (2 ** z);
+    const accR = Math.max(10, Math.min(44, (latest.accuracy || 10) / Math.max(0.1, metersPerPx)));
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.20)';
+    ctx.beginPath();
+    ctx.arc(px, py, accR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(px, py, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  };
+
+  const provider = defaultMapProvider || 'onemap';
+  if (provider !== 'offline') {
+    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
+    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
+    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
+    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
+    const n = 2 ** z;
+    ctx.globalAlpha = 0.82;
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const wrappedX = ((tx % n) + n) % n;
+        const url = mapTileUrl(provider, z, wrappedX, ty, currentTheme);
+        const dx = ox + (tx - centerTile.x) * tilePx;
+        const dy = oy + (ty - centerTile.y) * tilePx;
+        let entry = tileImgCache.get(url);
+        if (entry && entry.loaded) {
+          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
+        } else if (!entry) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          entry = { img, loaded: false };
+          tileImgCache.set(url, entry);
+          if (tileImgCache.size > 240) {
+            const oldest = tileImgCache.keys().next().value;
+            tileImgCache.delete(oldest);
+          }
+          img.onload = () => {
+            entry.loaded = true;
+            if (currentView === 'hud' && activeSession === s) renderLiveHudMap(s);
+          };
+          img.onerror = () => { entry.failed = true; };
+          img.src = url;
+        }
+      }
+    }
+    ctx.globalAlpha = 1.0;
+  }
+  drawOverlay();
+}
+
 let stopArmTimer = null;
 
 let currentView = 'setup';
@@ -465,12 +594,12 @@ window.addEventListener('popstate', async (ev) => {
     window.history.pushState({ view: 'hud' }, '', '#hud');
     if (!stopArmed) {
       stopArmed = true;
-      $('btnStop').textContent = 'Confirm?';
+      $('btnStop').textContent = 'Confirm Stop & Save?';
       $('btnStop').classList.add('armed');
       clearTimeout(stopArmTimer);
       stopArmTimer = setTimeout(() => {
         stopArmed = false;
-        $('btnStop').textContent = '■ Stop';
+        $('btnStop').textContent = 'Stop & Save Recording';
         $('btnStop').classList.remove('armed');
       }, 3000);
     }
@@ -958,19 +1087,6 @@ function startRawDiagLoop(s) {
     $('diagAccel').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestAccel) : 'OFF';
     $('diagGrav').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGrav) : 'OFF';
     $('diagGyro').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGyro) : 'OFF';
-    $('diagMic').textContent = !s.sensorsEnabled.mic
-      ? 'OFF'
-      : (s.paused || s.latestDbfs === null ? 'GAP' : `${s.latestDbfs.toFixed(1)} dBFS`);
-    if (!s.sensorsEnabled.gps) {
-      $('diagGps').textContent = 'OFF';
-    } else if (s.latestGps) {
-      const g = s.latestGps;
-      const spd = (g.speed !== null && Number.isFinite(g.speed)) ? `${(g.speed * 3.6).toFixed(1)} km/h` : '--';
-      $('diagGps').textContent = `${g.lat.toFixed(4)}, ${g.lon.toFixed(4)} · ±${Math.round(g.accuracy || 0)}m · ${spd}`;
-    } else {
-      $('diagGps').textContent = 'Waiting for fix…';
-    }
-    $('diagCounts').textContent = `${s.ts.accel.length} · ${s.ts.gravity.length} · ${s.ts.gyro.length} · ${s.ts.loc.length} · ${s.ts.mic.length}`;
     s.diagRafId = requestAnimationFrame(draw);
   };
   s.diagRafId = requestAnimationFrame(draw);
@@ -989,7 +1105,6 @@ async function flushBuffers(s) {
   }
   if (tasks.length > 0) {
     await Promise.all(tasks);
-    $('hudChunks').textContent = `${s.chunksFlushed} chunks saved`;
   }
 }
 
@@ -1030,8 +1145,10 @@ function stopSensors(s) {
 
 function startSimStream(s) {
   s.source = 'simulator';
-  $('hudSource').textContent = 'Source: simulator';
   let simT = 0;
+  let simLat = 1.29430;
+  let simLon = 103.85860;
+  let lastGpsSec = -1;
   s.simTimer = setInterval(() => {
     if (s.paused) return;
     const t = (performance.now() - s.t0Perf) / 1000;
@@ -1050,6 +1167,20 @@ function startSimStream(s) {
     s.buffers.gravity.push({ time_ns: timeNs, t, x: 0, y: 0, z: 9.81 });
     s.ts.accel.push(t);
     s.recentAccelTs.push(t);
+    if (s.sensorsEnabled.gps && Math.floor(t) !== lastGpsSec) {
+      lastGpsSec = Math.floor(t);
+      const spd = 11.5 + Math.sin(simT * 0.25) * 2.5;
+      simLat += (spd * 0.72) / 111320;
+      simLon += (spd * 0.69) / 111320;
+      s.latestSpeedMs = spd;
+      s.latestGps = { lat: simLat, lon: simLon, accuracy: 5, speed: spd };
+      s.liveLoc.push({ lat: simLat, lon: simLon, q: s.latestQ ?? 0, accuracy: 5 });
+      if (s.liveLoc.length > 1500) s.liveLoc.shift();
+      s.buffers.loc.push({ time_ns: timeNs, t, lat: +simLat.toFixed(6), lon: +simLon.toFixed(6), altitude: null, accuracy: 5, speed: +spd.toFixed(2), bearing: 44 });
+      s.ts.loc.push(t);
+      $('hudSpeed').textContent = `${(spd * 3.6).toFixed(1)} km/h`;
+      renderLiveHudMap(s);
+    }
     if (s.sensorsEnabled.mic && Math.floor(simT * 50) % 5 === 0) {
       const db = -43 + Math.random() * 6;
       s.latestDbfs = db;
@@ -1080,7 +1211,6 @@ async function requestIosMotionPermissionIfNeeded() {
 async function startImu(s) {
   if (!s.sensorsEnabled.imu) {
     s.source = 'none';
-    $('hudSource').textContent = 'Source: IMU off';
     return;
   }
   const onAccelReading = (ax, ay, az) => {
@@ -1105,7 +1235,6 @@ async function startImu(s) {
       la.start();
       s.sensors.push(la);
       s.source = 'GenericSensor';
-      $('hudSource').textContent = 'Source: Generic Sensor';
 
       if ('GravitySensor' in window) {
         const gs = new GravitySensor({ frequency: 60 });
@@ -1188,13 +1317,11 @@ async function startImu(s) {
     window.addEventListener('devicemotion', handler);
     s.deviceMotionHandler = handler;
     s.source = 'DeviceMotion';
-    $('hudSource').textContent = 'Source: DeviceMotion';
     return;
   }
 
   showHudError('No motion sensors available on this browser. Try the desk simulator.');
   s.source = 'unavailable';
-  $('hudSource').textContent = 'Source: none';
 }
 
 function startGps(s) {
@@ -1213,6 +1340,8 @@ function startGps(s) {
       const c = pos.coords;
       s.latestSpeedMs = c.speed;
       s.latestGps = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed };
+      s.liveLoc.push({ lat: c.latitude, lon: c.longitude, q: s.latestQ ?? 0, accuracy: c.accuracy });
+      if (s.liveLoc.length > 1500) s.liveLoc.shift();
       s.buffers.loc.push({
         time_ns: timeNs, t,
         lat: c.latitude, lon: c.longitude,
@@ -1223,8 +1352,9 @@ function startGps(s) {
       $('hudGps').textContent = `±${Math.round(c.accuracy || 0)}m`;
       $('hudGps').className = 'badge badge-ok';
       if (c.speed !== null && Number.isFinite(c.speed)) {
-        $('hudSpeed').textContent = `Speed: ${(c.speed * 3.6).toFixed(1)} km/h`;
+        $('hudSpeed').textContent = `${(c.speed * 3.6).toFixed(1)} km/h`;
       }
+      renderLiveHudMap(s);
     },
     (err) => {
       $('hudGps').textContent = 'GPS GAP';
@@ -1338,33 +1468,39 @@ async function beginRecording({ simulator = false } = {}) {
     simTimer: null,
     uiTimer: null,
     flushTimer: null,
+    liveLoc: [],
+    latestQ: 0,
     source: simulator ? 'simulator' : 'live'
   };
   activeSession = s;
   stopArmed = false;
-  $('btnStop').textContent = '■ Stop';
+  cancelArmed = false;
+  $('btnStop').textContent = 'Stop & Save Recording';
   $('btnStop').classList.remove('armed');
+  $('btnCancel').textContent = 'Cancel';
+  $('btnCancel').classList.remove('armed');
   $('btnPause').textContent = 'Pause';
   $('recDot').classList.remove('paused');
   $('gapBanner').classList.add('hidden');
   $('hudMode').textContent = s.mode[0].toUpperCase() + s.mode.slice(1);
   $('hudTimer').textContent = '00:00';
-  $('hudChunks').textContent = '0 chunks saved';
-  $('markCount').textContent = '0';
-  $('hudSpeed').textContent = 'Speed: -- km/h';
+  $('hudDimTimer').textContent = '00:00';
+  $('hudSpeed').textContent = '-- km/h';
   $('hudRawSamples').textContent = '0 smp';
-  $('rawDiagLine').setAttribute('points', '0,44 300,44');
+  $('rawDiagLine').setAttribute('points', '0,42 300,42');
+  $('hudMic').classList.toggle('hidden', !sensorsEnabled.mic);
 
   showView('hud');
+  renderLiveHudMap(s);
+  resetHudDimTimer();
   await acquireWakeLock();
   startRawDiagLoop(s);
 
   if (simulator) {
     startSimStream(s);
-    $('hudGps').textContent = 'GPS SIM';
-    $('hudGps').className = 'badge badge-muted';
+    $('hudGps').textContent = sensorsEnabled.gps ? 'GPS SIM' : 'GPS OFF';
+    $('hudGps').className = sensorsEnabled.gps ? 'badge badge-ok' : 'badge badge-muted';
     if (sensorsEnabled.mic) $('hudMic').className = 'badge badge-ok';
-    else { $('hudMic').textContent = 'MIC OFF'; $('hudMic').className = 'badge badge-muted'; }
   } else {
     if (iosPermErr) showHudError(iosPermErr);
     else await startImu(s);
@@ -1374,7 +1510,9 @@ async function beginRecording({ simulator = false } = {}) {
 
   s.uiTimer = setInterval(() => {
     const t = (performance.now() - s.t0Perf) / 1000;
-    $('hudTimer').textContent = formatMmss(t);
+    const mmss = formatMmss(t);
+    $('hudTimer').textContent = mmss;
+    $('hudDimTimer').textContent = mmss;
     const cutoff = t - 2.0;
     while (s.recentAccelTs.length > 0 && s.recentAccelTs[0] < cutoff) s.recentAccelTs.shift();
     const hz = s.paused ? 0 : Math.round(s.recentAccelTs.length / 2.0);
@@ -1383,7 +1521,7 @@ async function beginRecording({ simulator = false } = {}) {
     hzEl.className = hz >= 35 ? 'badge badge-ok' : 'badge badge-warn';
 
     if (s.paused) {
-      $('hudMic').textContent = s.sensorsEnabled.mic ? 'MIC GAP' : 'MIC OFF';
+      if (s.sensorsEnabled.mic) $('hudMic').textContent = 'MIC GAP';
       return;
     }
 
@@ -1393,6 +1531,7 @@ async function beginRecording({ simulator = false } = {}) {
     }
 
     const snap = s.meter.snapshot(t, 1.0);
+    s.latestQ = snap.nausea_proxy;
     snap.speed_kmh = s.latestSpeedMs !== null ? Number((s.latestSpeedMs * 3.6).toFixed(1)) : null;
     snap.dbfs = s.latestDbfs !== null ? Number(s.latestDbfs.toFixed(2)) : null;
     s.timeline.push(snap);
@@ -1411,13 +1550,13 @@ function logAnnotation(s, text) {
   const t = (performance.now() - s.t0Perf) / 1000;
   const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
   s.marks.push({ time_ns: timeNs, t: Number(t.toFixed(3)), text });
-  $('markCount').textContent = String(s.marks.filter((m) => !m.text.startsWith('paused_')).length);
 }
 
 async function pauseRecording(reason = 'paused_manual') {
   const s = activeSession;
   if (!s || s.paused) return;
   s.paused = true;
+  clearHudDim();
   s.gaps += 1;
   logAnnotation(s, reason);
   await flushBuffers(s);
@@ -1435,7 +1574,29 @@ async function resumeRecording() {
   logAnnotation(s, 'resumed');
   $('recDot').classList.remove('paused');
   $('btnPause').textContent = 'Pause';
+  resetHudDimTimer();
   await acquireWakeLock();
+}
+
+async function cancelRecording() {
+  const s = activeSession;
+  if (!s) return;
+  clearInterval(s.uiTimer);
+  clearInterval(s.flushTimer);
+  clearTimeout(stopArmTimer);
+  clearTimeout(cancelArmTimer);
+  stopArmed = false;
+  cancelArmed = false;
+  clearHudDim();
+  stopSensors(s);
+  await releaseWakeLock();
+  activeSession = null;
+  try {
+    await deleteJourney(s.journeyId);
+  } catch { /* ignore */ }
+  showView('setup');
+  await refreshStorageInfo();
+  await renderSavedList();
 }
 
 async function finishRecording() {
@@ -1443,6 +1604,11 @@ async function finishRecording() {
   if (!s) return;
   clearInterval(s.uiTimer);
   clearInterval(s.flushTimer);
+  clearTimeout(stopArmTimer);
+  clearTimeout(cancelArmTimer);
+  stopArmed = false;
+  cancelArmed = false;
+  clearHudDim();
   stopSensors(s);
   await releaseWakeLock();
   await flushBuffers(s);
@@ -3047,6 +3213,7 @@ async function openSettingsView(push = true) {
   $('setThemeSel').value = themePref;
   if ($('setDateFmt')) $('setDateFmt').value = dateFmtPref;
   if ($('setDurFmt')) $('setDurFmt').value = durFmtPref;
+  if ($('setAutoDim')) $('setAutoDim').value = String(autoDimSec);
   updateGarageSummaries();
   updateHomeCalibBadge();
   await readPwaMeta();
@@ -3173,7 +3340,6 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
 
 $('btnStart').addEventListener('click', () => beginRecording({ simulator: false }));
 $('btnStartSim').addEventListener('click', () => beginRecording({ simulator: true }));
-$('btnMark').addEventListener('click', () => { if (activeSession) logAnnotation(activeSession, 'user_mark'); });
 document.querySelectorAll('#hudFeelRow .feel-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (!activeSession) return;
@@ -3182,6 +3348,15 @@ document.querySelectorAll('#hudFeelRow .feel-btn').forEach((btn) => {
     setTimeout(() => btn.classList.remove('pulsed'), 260);
   });
 });
+$('view-hud')?.addEventListener('pointerdown', () => {
+  if (activeSession && !activeSession.paused) resetHudDimTimer();
+});
+$('hudDimOverlay')?.addEventListener('pointerdown', (ev) => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  resetHudDimTimer();
+});
+$('hudDimOverlay')?.addEventListener('keydown', () => resetHudDimTimer());
 $('selPlacement')?.addEventListener('change', async () => {
   const pl = $('selPlacement').value;
   if (selectedMode === 'car' && PLACEMENT_HINTS[pl]) {
@@ -3198,16 +3373,33 @@ $('btnPause').addEventListener('click', () => {
   if (activeSession.paused) resumeRecording();
   else pauseRecording('paused_manual');
 });
+$('btnCancel')?.addEventListener('click', () => {
+  if (!activeSession) return;
+  if (!cancelArmed) {
+    cancelArmed = true;
+    $('btnCancel').textContent = 'Confirm Discard?';
+    $('btnCancel').classList.add('armed');
+    clearTimeout(cancelArmTimer);
+    cancelArmTimer = setTimeout(() => {
+      cancelArmed = false;
+      $('btnCancel').textContent = 'Cancel';
+      $('btnCancel').classList.remove('armed');
+    }, 3000);
+    return;
+  }
+  cancelArmed = false;
+  cancelRecording();
+});
 $('btnStop').addEventListener('click', () => {
   if (!activeSession) return;
   if (!stopArmed) {
     stopArmed = true;
-    $('btnStop').textContent = 'Confirm?';
+    $('btnStop').textContent = 'Confirm Stop & Save?';
     $('btnStop').classList.add('armed');
     clearTimeout(stopArmTimer);
     stopArmTimer = setTimeout(() => {
       stopArmed = false;
-      $('btnStop').textContent = '■ Stop';
+      $('btnStop').textContent = 'Stop & Save Recording';
       $('btnStop').classList.remove('armed');
     }, 3000);
     return;
@@ -3356,6 +3548,11 @@ $('setDurFmt')?.addEventListener('change', async () => {
   durFmtPref = $('setDurFmt').value || 'short';
   await savePref('durFmt', durFmtPref);
   await renderSavedList();
+});
+
+$('setAutoDim')?.addEventListener('change', async () => {
+  autoDimSec = Number($('setAutoDim').value) || 0;
+  await savePref('autoDimSec', autoDimSec);
 });
 
 $('btnRevPrev')?.addEventListener('click', () => stepReviewJourney(-1));
@@ -4259,6 +4456,7 @@ async function seedSampleJourneyIfFirstInstall() {
   }
   dateFmtPref = await getPref('dateFmt', 'ymd_24');
   durFmtPref = await getPref('durFmt', 'short');
+  autoDimSec = Number(await getPref('autoDimSec', 0)) || 0;
 
   // Distinguish active local dev/test PWA from production GitHub Pages PWA
   const isDevHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.local');

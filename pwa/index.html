@@ -298,9 +298,9 @@
           </div>
           <div class="hud-badges">
             <span id="hudHz" class="badge mono">-- Hz</span>
-            <span id="hudWake" class="badge">AWAKE</span>
             <span id="hudGps" class="badge">GPS</span>
-            <span id="hudMic" class="badge">MIC OFF</span>
+            <span id="hudMic" class="badge hidden">MIC</span>
+            <span id="hudWake" class="badge">AWAKE</span>
           </div>
         </div>
 
@@ -350,31 +350,30 @@
           <div class="spark-box">
             <div class="row-between spark-hdr">
               <span>Last 60 s QScore · <span class="diag-key">raw |a|</span></span>
-              <span id="hudChunks" class="mono">0 chunks</span>
+              <span id="hudRawSamples" class="mono">0 smp</span>
             </div>
-            <svg viewBox="0 0 300 46" class="spark-svg" aria-label="Rolling QScore sparkline and live raw sensor feed">
+            <svg viewBox="0 0 300 44" class="spark-svg" aria-label="Rolling QScore sparkline and live raw sensor feed">
               <polyline id="rawDiagLine" class="raw-diag-line" points="0,42 300,42" />
               <polyline id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="2" points="0,42 300,42" />
             </svg>
           </div>
 
-          <div id="hudHintRow" class="muted hud-speed-row">
-            <span id="hudSpeed" class="mono">Speed: -- km/h</span>
-            <span id="hudRawSamples" class="mono">0 samples</span>
-            <span id="hudSource">Source: --</span>
-          </div>
-
-          <!-- Always-visible compact live raw sensor feed (full XYZ untruncated) -->
-          <div class="diag-details" aria-label="Live sensor feed">
-            <div class="diag-grid">
+          <!-- Always-visible compact live raw XYZ sensor feed (untruncated) -->
+          <div class="diag-details" aria-label="Live raw XYZ sensor feed">
+            <div class="diag-grid diag-grid-xyz">
               <div class="diag-cell diag-span2"><span class="diag-lbl">Accel (m/s²)</span><span id="diagAccel" class="diag-val mono">--</span></div>
               <div class="diag-cell diag-span2"><span class="diag-lbl">Gravity (m/s²)</span><span id="diagGrav" class="diag-val mono">--</span></div>
               <div class="diag-cell diag-span2"><span class="diag-lbl">Gyro (rad/s)</span><span id="diagGyro" class="diag-val mono">--</span></div>
-              <div class="diag-cell"><span class="diag-lbl">Mic</span><span id="diagMic" class="diag-val mono">--</span></div>
-              <div class="diag-cell"><span class="diag-lbl">GPS</span><span id="diagGps" class="diag-val mono">--</span></div>
-              <div class="diag-cell diag-span2"><span class="diag-lbl">Rows (A·Gr·Gy·L·M)</span><span id="diagCounts" class="diag-val mono">0 · 0 · 0 · 0 · 0</span></div>
             </div>
           </div>
+        </div>
+
+        <div id="hudMapCard" class="card hud-map-card">
+          <div class="row-between">
+            <span class="hud-map-title">Live GPS</span>
+            <span id="hudSpeed" class="mono hud-map-meta">-- km/h</span>
+          </div>
+          <canvas id="hudMapCanvas" class="hud-map-canvas" width="640" height="220" aria-label="Live GPS route map"></canvas>
         </div>
       </div>
 
@@ -394,10 +393,19 @@
           </button>
         </div>
 
-        <div class="hud-actions">
-          <button type="button" id="btnMark" class="btn-action">Mark (<span id="markCount" class="mono">0</span>)</button>
+        <button type="button" id="btnStop" class="btn-primary btn-stop-primary">Stop &amp; Save Recording</button>
+
+        <div class="hud-secondary-actions">
           <button type="button" id="btnPause" class="btn-action">Pause</button>
-          <button type="button" id="btnStop" class="btn-action btn-stop">■ Stop</button>
+          <button type="button" id="btnCancel" class="btn-action btn-cancel">Cancel</button>
+        </div>
+      </div>
+
+      <div id="hudDimOverlay" class="hud-dim-overlay hidden" role="button" tabindex="0" aria-label="Screen dimmed while recording. Tap anywhere to wake.">
+        <div class="hud-dim-inner">
+          <span class="hud-dim-dot"></span>
+          <span id="hudDimTimer" class="mono">00:00</span>
+          <span class="hud-dim-hint">Recording · Tap to wake</span>
         </div>
       </div>
     </section>
@@ -930,6 +938,15 @@
             </select>
           </label>
         </div>
+        <label class="cmp-lbl">Auto-Dim While Recording
+          <select id="setAutoDim" class="text-input">
+            <option value="0" selected>Off</option>
+            <option value="15">After 15 s</option>
+            <option value="30">After 30 s</option>
+            <option value="60">After 60 s</option>
+          </select>
+          <span class="field-hint">Covers the screen with a dark overlay during recording to cut night glare. Tap anywhere to wake.</span>
+        </label>
       </div>
 
       <div class="card">
