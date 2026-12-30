@@ -16,7 +16,7 @@ import {
   saveRawChunk,
   updateJourneyFields
 } from './storage.js';
-import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=40';
+import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=50';
 
 const ARC_LEN = 270.18;
 const CHUNK_INTERVAL_MS = 10000;
@@ -693,10 +693,17 @@ function resetDeleteArm() {
 function resetMultiDelArm() {
   multiDelArmed = false;
   clearTimeout(multiDelTimer);
-  const btn = $('btnDeleteSelected');
-  if (btn) {
-    btn.textContent = `Delete (${selectedIds.size})`;
-    btn.classList.remove('armed');
+  const count = selectedIds.size;
+  const delBtn = $('btnDeleteSelected');
+  if (delBtn) {
+    delBtn.textContent = `Delete (${count})`;
+    delBtn.classList.remove('armed');
+    delBtn.disabled = count === 0;
+  }
+  const expBtn = $('btnExportSelected');
+  if (expBtn) {
+    expBtn.textContent = `Export (${count})`;
+    expBtn.disabled = count === 0;
   }
 }
 
@@ -3100,7 +3107,11 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     selectedMode = btn.dataset.mode;
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    $('mountTip').innerHTML = MOUNT_HINTS[selectedMode] || MOUNT_HINTS.car;
+    $('btnSetupGarage')?.classList.toggle('hidden', selectedMode !== 'car');
+    const pl = $('selPlacement')?.value;
+    $('mountTip').innerHTML = (selectedMode === 'car' && PLACEMENT_HINTS[pl])
+      ? PLACEMENT_HINTS[pl]
+      : (MOUNT_HINTS[selectedMode] || MOUNT_HINTS.car);
     savePref('mode', selectedMode).catch(() => {});
   });
 });
@@ -3894,6 +3905,142 @@ $('btnSelectNone').addEventListener('click', async () => {
   await renderSavedList();
 });
 
+function openBulkExportModal() {
+  if (selectedIds.size === 0) return;
+  const n = selectedIds.size;
+  if ($('bulkExpSub')) $('bulkExpSub').textContent = `Choose export format for ${n} selected journey${n === 1 ? '' : 's'}`;
+  if ($('btnConfirmBulkExp')) $('btnConfirmBulkExp').textContent = `Download (${n})`;
+  syncBulkExportOpts();
+  $('bulkExportModal')?.classList.remove('hidden');
+}
+
+function closeBulkExportModal() {
+  $('bulkExportModal')?.classList.add('hidden');
+}
+
+function syncBulkExportOpts() {
+  const fmt = document.querySelector('input[name="bulkExpFmt"]:checked')?.value || 'zip';
+  $('bulkZipOpts')?.classList.toggle('hidden', fmt !== 'zip');
+}
+
+$('btnExportSelected')?.addEventListener('click', openBulkExportModal);
+$('btnCloseBulkExp')?.addEventListener('click', closeBulkExportModal);
+$('btnCancelBulkExp')?.addEventListener('click', closeBulkExportModal);
+$('bulkExportModal')?.addEventListener('click', (ev) => {
+  if (ev.target === $('bulkExportModal')) closeBulkExportModal();
+});
+document.querySelectorAll('input[name="bulkExpFmt"]').forEach((r) => {
+  r.addEventListener('change', syncBulkExportOpts);
+});
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && $('bulkExportModal') && !$('bulkExportModal').classList.contains('hidden')) {
+    closeBulkExportModal();
+  }
+});
+
+$('btnConfirmBulkExp')?.addEventListener('click', async () => {
+  if (selectedIds.size === 0) return;
+  const fmt = document.querySelector('input[name="bulkExpFmt"]:checked')?.value || 'zip';
+  const includeImu = $('bulkChkImu') ? $('bulkChkImu').checked : true;
+  const includeMic = $('bulkChkMic') ? $('bulkChkMic').checked : true;
+  const includeAnnotations = $('bulkChkAnn') ? $('bulkChkAnn').checked : true;
+  const gpsMode = $('bulkGpsMode')?.value || 'speed_only';
+  const ids = Array.from(selectedIds);
+  closeBulkExportModal();
+
+  const expBtn = $('btnExportSelected');
+  const statusEl = $('importStatus');
+  if (expBtn) { expBtn.disabled = true; expBtn.textContent = 'Exporting…'; }
+  if (statusEl) {
+    statusEl.classList.remove('hidden', 'text-calm', 'text-rough');
+    statusEl.textContent = `Exporting 0 / ${ids.length} journeys…`;
+  }
+  try {
+    if (fmt === 'summary_json') {
+      const summaries = [];
+      for (let i = 0; i < ids.length; i++) {
+        if (statusEl) statusEl.textContent = `Summarizing ${i + 1} / ${ids.length} journeys…`;
+        const { journey } = await getJourney(ids[i]);
+        if (!journey) continue;
+        summaries.push(buildPrivacySafeSummary(journey, null, null));
+      }
+      if (!summaries.length) throw new Error('No journeys found to export.');
+      const payload = {
+        schema: 'queaseometer_bulk_summary_v1',
+        exported_at_iso: new Date().toISOString(),
+        count: summaries.length,
+        journeys: summaries
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const stamp = localFilenameStamp(new Date().toISOString());
+      const fname = `queaseometer_summaries_${stamp}_${summaries.length}j.json`;
+      triggerDownload(blob, fname);
+      if (statusEl) {
+        statusEl.textContent = `Exported ${summaries.length} summaries → ${fname} (${formatBytes(blob.size)})`;
+        statusEl.classList.add('text-calm');
+      }
+      return;
+    }
+
+    const entries = [];
+    const usedNames = new Set();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (statusEl) statusEl.textContent = `Exporting ${i + 1} / ${ids.length} journeys…`;
+      const { journey } = await getJourney(id);
+      if (!journey) continue;
+      const [accel, gravity, gyro, loc, mic] = await Promise.all([
+        includeImu ? getRawStreamRows(id, 'accel') : Promise.resolve([]),
+        includeImu ? getRawStreamRows(id, 'gravity') : Promise.resolve([]),
+        includeImu ? getRawStreamRows(id, 'gyro') : Promise.resolve([]),
+        gpsMode !== 'none' ? getRawStreamRows(id, 'loc') : Promise.resolve([]),
+        includeMic ? getRawStreamRows(id, 'mic') : Promise.resolve([])
+      ]);
+      const blob = buildSensorLoggerZip(
+        journey,
+        { accel, gravity, gyro, loc, mic },
+        journey.annotations || [],
+        { includeImu, gpsMode, includeMic, includeAnnotations }
+      );
+      const stamp = localFilenameStamp(journey.started_at_iso);
+      const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
+      let fname = `queaseometer_${stamp}${suffix}.zip`;
+      let n = 2;
+      while (usedNames.has(fname)) {
+        fname = `queaseometer_${stamp}_${n}${suffix}.zip`;
+        n++;
+      }
+      usedNames.add(fname);
+      entries.push({ filename: fname, journey, blob });
+    }
+    if (!entries.length) throw new Error('No journeys found to export.');
+    if (entries.length === 1) {
+      triggerDownload(entries[0].blob, entries[0].filename);
+      if (statusEl) {
+        statusEl.textContent = `Exported ${entries[0].filename} (${formatBytes(entries[0].blob.size)})`;
+        statusEl.classList.add('text-calm');
+      }
+    } else {
+      const bulkBlob = await buildBulkJourneysZip(entries, { gpsMode });
+      const stamp = localFilenameStamp(new Date().toISOString());
+      const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
+      const bulkName = `queaseometer_bulk_${stamp}_${entries.length}j${suffix}.zip`;
+      triggerDownload(bulkBlob, bulkName);
+      if (statusEl) {
+        statusEl.textContent = `Exported ${entries.length} journeys → ${bulkName} (${formatBytes(bulkBlob.size)})`;
+        statusEl.classList.add('text-calm');
+      }
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = `Bulk export failed: ${err?.message || err}`;
+      statusEl.classList.add('text-rough');
+    }
+  } finally {
+    resetMultiDelArm();
+  }
+});
+
 $('btnDeleteSelected').addEventListener('click', async () => {
   if (selectedIds.size === 0) return;
   if (!multiDelArmed) {
@@ -3942,6 +4089,7 @@ $('btnDeleteRide').addEventListener('click', async () => {
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === selectedMode));
     $('mountTip').innerHTML = MOUNT_HINTS[selectedMode];
   }
+  $('btnSetupGarage')?.classList.toggle('hidden', selectedMode !== 'car');
   const savedSensors = await getPref('sensors', null);
   if (savedSensors) {
     $('chkGps').checked = !!savedSensors.gps;

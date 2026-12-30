@@ -59,10 +59,7 @@
         <button type="button" id="topBackBtn" class="icon-btn hidden" aria-label="Go back" title="Go back">
           <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        <div style="min-width:0;">
-          <div class="brand-title">Quease-o-meter</div>
-          <div id="topbarSub" class="brand-sub">Local-first live journey meter</div>
-        </div>
+        <div class="brand-title">Quease-o-meter</div>
       </div>
       <div class="topbar-right">
         <span id="connPill" class="pill pill-muted mono" title="PWA offline cache status">PWA</span>
@@ -70,105 +67,111 @@
     </header>
 
     <!-- STATE 1: SETUP (IDLE) -->
-    <section id="view-setup" class="view">
-      <div class="card card-compact">
-        <div class="row-between">
-          <div>
-            <h1>Record a New Journey</h1>
-            <p class="sub">Saved locally on this device · zero cloud upload</p>
-          </div>
-          <button type="button" id="btnOpenCalibrate" class="btn-mini">Calibrate</button>
-        </div>
+    <section id="view-setup" class="view view-flat">
+      <div>
+        <h1>Record a New Journey</h1>
+        <p class="sub">Saved locally on this device · zero cloud upload</p>
+      </div>
 
-        <div class="mode-grid" id="modeGroup" role="group" aria-label="Transport mode">
-          <button type="button" class="mode-btn active" data-mode="car">Car</button>
-          <button type="button" class="mode-btn" data-mode="bus">Bus</button>
-          <button type="button" class="mode-btn" data-mode="train">Train</button>
-        </div>
-
-        <button type="button" id="btnSetupGarage" class="nav-row-btn" aria-label="Edit vehicle and loadout epoch in Garage">
-          <span class="row-tight" style="min-width:0;">
-            <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
-            <span class="nav-row-text">
-              <span class="nav-row-title">Vehicle &amp; Setup</span>
-              <span id="setupGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
-            </span>
-          </span>
-          <span class="row-tight muted" style="font-size:12px; gap:4px;">
-            <span>Garage</span>
-            <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-          </span>
+      <div class="mode-grid" id="modeGroup" role="group" aria-label="Transport mode">
+        <button type="button" class="mode-btn active" data-mode="car">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11"/><rect x="3" y="11" width="18" height="6.5" rx="1.8"/><path d="M6 17.5V20M18 17.5V20"/><circle cx="7" cy="14.2" r="1" fill="currentColor" stroke="none"/><circle cx="17" cy="14.2" r="1" fill="currentColor" stroke="none"/></svg>
+          <span>Car</span>
         </button>
+        <button type="button" class="mode-btn" data-mode="bus">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="14" rx="2.5"/><path d="M4 11h16M7 18v2M17 18v2"/><circle cx="8" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="14.5" r="1" fill="currentColor" stroke="none"/></svg>
+          <span>Bus</span>
+        </button>
+        <button type="button" class="mode-btn" data-mode="train">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M9 17l-2 4M15 17l2 4M8 20h8"/><circle cx="9" cy="13.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="13.5" r="1" fill="currentColor" stroke="none"/></svg>
+          <span>Train</span>
+        </button>
+      </div>
 
-        <div class="placement-box">
-          <div class="placement-row">
-            <label for="selPlacement" class="placement-lbl">Placement</label>
-            <div class="placement-select-wrap">
-              <select id="selPlacement" class="placement-select" aria-label="Phone placement">
-                <option value="console_rigid">Center Console / Flatbed</option>
-                <option value="dash_vent">Dashboard / Vent Mount</option>
-                <option value="front_seat_cushion">Front Seat (Cushion)</option>
-                <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
-                <option value="handheld">Handheld / Pocket</option>
-              </select>
-              <svg class="placement-chev" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-            </div>
+      <button type="button" id="btnSetupGarage" class="nav-row-btn" aria-label="Edit vehicle and loadout epoch in Garage">
+        <span class="row-tight" style="min-width:0; gap:12px;">
+          <span class="nav-ico-tile" aria-hidden="true">
+            <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11"/><rect x="3" y="11" width="18" height="6.5" rx="1.8"/><path d="M6 17.5V20M18 17.5V20"/><circle cx="7" cy="14.2" r="1" fill="currentColor" stroke="none"/><circle cx="17" cy="14.2" r="1" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="nav-row-text">
+            <span class="nav-row-title">Vehicle &amp; Setup</span>
+            <span id="setupGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+          </span>
+        </span>
+        <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+      </button>
+
+      <div class="placement-box">
+        <div class="placement-row">
+          <label for="selPlacement" class="placement-lbl">Placement</label>
+          <div class="placement-select-wrap">
+            <select id="selPlacement" class="placement-select" aria-label="Phone placement">
+              <option value="console_rigid">Center Console / Flatbed</option>
+              <option value="dash_vent">Dashboard / Vent Mount</option>
+              <option value="front_seat_cushion">Front Seat (Cushion)</option>
+              <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
+              <option value="handheld">Handheld / Pocket</option>
+            </select>
+            <svg class="placement-chev" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           </div>
-          <p id="mountTip" class="placement-tip">Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.</p>
-          <label class="placement-check">
-            <span>Rigid flat mount confirmed</span>
+        </div>
+        <p id="mountTip" class="placement-tip">Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.</p>
+        <label class="placement-check">
+          <span>Rigid flat mount confirmed</span>
+          <span class="tile-switch" aria-hidden="true"></span>
+          <input type="checkbox" id="chkMount" checked />
+        </label>
+      </div>
+
+      <div class="sensor-grid">
+        <label class="sensor-chip" title="IMU (Inertial Measurement Unit) — your phone's accelerometer & gyroscope">
+          <div class="sensor-head">
+            <div class="sensor-title">IMU <span class="tag">Core</span></div>
             <span class="tile-switch" aria-hidden="true"></span>
-            <input type="checkbox" id="chkMount" checked />
-          </label>
-        </div>
+          </div>
+          <span id="pfImu" class="sensor-status">Checking</span>
+          <input type="checkbox" id="chkImu" checked />
+        </label>
 
-        <div class="sensor-grid">
-          <label class="sensor-chip" title="IMU (Inertial Measurement Unit) — your phone's accelerometer & gyroscope">
-            <div class="sensor-head">
-              <div class="sensor-title">IMU <span class="tag">Core</span></div>
-              <span class="tile-switch" aria-hidden="true"></span>
-            </div>
-            <span id="pfImu" class="sensor-status">Checking</span>
-            <input type="checkbox" id="chkImu" checked />
-          </label>
+        <label class="sensor-chip">
+          <div class="sensor-head">
+            <div class="sensor-title">GPS</div>
+            <span class="tile-switch" aria-hidden="true"></span>
+          </div>
+          <span id="pfGps" class="sensor-status">Ready</span>
+          <input type="checkbox" id="chkGps" checked />
+        </label>
 
-          <label class="sensor-chip">
-            <div class="sensor-head">
-              <div class="sensor-title">GPS</div>
-              <span class="tile-switch" aria-hidden="true"></span>
-            </div>
-            <span id="pfGps" class="sensor-status">Ready</span>
-            <input type="checkbox" id="chkGps" checked />
-          </label>
+        <label class="sensor-chip" title="Browser mic recording can trigger car Bluetooth hands-free call mode">
+          <div class="sensor-head">
+            <div class="sensor-title">Mic dBFS</div>
+            <span class="tile-switch" aria-hidden="true"></span>
+          </div>
+          <span id="pfMic" class="sensor-status status-muted">Off</span>
+          <input type="checkbox" id="chkMic" />
+        </label>
 
-          <label class="sensor-chip" title="Browser mic recording can trigger car Bluetooth hands-free call mode">
-            <div class="sensor-head">
-              <div class="sensor-title">Mic dBFS</div>
-              <span class="tile-switch" aria-hidden="true"></span>
-            </div>
-            <span id="pfMic" class="sensor-status status-muted">Off</span>
-            <input type="checkbox" id="chkMic" />
-          </label>
+        <label class="sensor-chip">
+          <div class="sensor-head">
+            <div class="sensor-title">Wake Lock</div>
+            <span class="tile-switch" aria-hidden="true"></span>
+          </div>
+          <span id="pfWake" class="sensor-status">Checking</span>
+          <input type="checkbox" id="chkWake" checked />
+        </label>
+      </div>
 
-          <label class="sensor-chip">
-            <div class="sensor-head">
-              <div class="sensor-title">Wake Lock</div>
-              <span class="tile-switch" aria-hidden="true"></span>
-            </div>
-            <span id="pfWake" class="sensor-status">Checking</span>
-            <input type="checkbox" id="chkWake" checked />
-          </label>
-        </div>
+      <button type="button" id="btnStart" class="btn-primary">
+        <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg>
+        <span>Start Live Recording</span>
+      </button>
 
-        <button type="button" id="btnStart" class="btn-primary">
-          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor" stroke="none"/></svg>
-          <span>Start Live Recording</span>
+      <div class="setup-footer">
+        <button type="button" id="btnStartSim" class="btn-link">Desk simulator</button>
+        <button type="button" id="btnOpenCalibrate" class="btn-link muted" style="color:var(--muted);">
+          <span id="calBadgeHome">Noise floor: uncalibrated</span>
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
         </button>
-
-        <div class="setup-footer">
-          <button type="button" id="btnStartSim" class="btn-link">Desk simulator</button>
-          <span id="calBadgeHome" class="sub" style="margin:0;">Noise floor: uncalibrated</span>
-        </div>
       </div>
 
       <p class="disclaimer">
@@ -243,38 +246,44 @@
     </section>
 
     <!-- DEDICATED TOP-LEVEL VIEW: JOURNEYS HISTORY -->
-    <section id="view-journeys" class="view hidden">
-      <div class="card">
-        <div class="row-between" style="flex-wrap:wrap;">
-          <div class="row-tight">
-            <h1>Journeys</h1>
-            <span id="savedCount" class="pill pill-muted mono">0</span>
-          </div>
-          <div class="row-tight">
-            <button type="button" id="btnImportZip" class="btn-mini">Import ZIP</button>
-            <input type="file" id="importZipInput" accept=".zip,application/zip" multiple class="hidden" />
-            <button type="button" id="btnToggleSelect" class="btn-mini hidden">Select</button>
-          </div>
+    <section id="view-journeys" class="view view-flat hidden">
+      <div>
+        <div class="row-tight">
+          <h1>Journeys</h1>
+          <span id="savedCount" class="count-badge mono">0</span>
         </div>
-        <p class="sub" style="margin-top:-6px;">Stored locally in IndexedDB on this device</p>
-        <p id="importStatus" class="sub hidden" style="margin:0;"></p>
-        <button type="button" id="btnOpenCompare" class="nav-row-btn hidden">
-          <span class="row-tight">
-            <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
-            <span>Compare Journeys</span>
+        <p class="sub">Stored locally in IndexedDB on this device</p>
+      </div>
+      <button type="button" id="btnOpenCompare" class="nav-row-btn hidden">
+        <span class="row-tight" style="gap:12px;">
+          <span class="nav-ico-tile" aria-hidden="true">
+            <svg class="nav-ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20v-4"/></svg>
           </span>
-          <svg class="nav-ico muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-        </button>
-        <div id="multiDeleteBar" class="multi-bar hidden">
-          <div class="row-tight">
-            <button type="button" id="btnSelectAll" class="btn-mini">All</button>
-            <button type="button" id="btnSelectNone" class="btn-mini">None</button>
-          </div>
-          <button type="button" id="btnDeleteSelected" class="btn-mini btn-mini-danger">Delete (0)</button>
+          <span class="nav-row-text">
+            <span class="nav-row-title">Compare Journeys</span>
+            <span class="nav-row-sub">Overlay two runs side-by-side</span>
+          </span>
+        </span>
+        <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+      </button>
+      <div class="row-2">
+        <button type="button" id="btnImportZip" class="btn-secondary">Import ZIP</button>
+        <input type="file" id="importZipInput" accept=".zip,application/zip" multiple class="hidden" />
+        <button type="button" id="btnToggleSelect" class="btn-secondary hidden">Select</button>
+      </div>
+      <p id="importStatus" class="sub hidden" style="margin:0;"></p>
+      <div id="multiDeleteBar" class="multi-bar hidden">
+        <div class="row-tight">
+          <button type="button" id="btnSelectAll" class="btn-mini">All</button>
+          <button type="button" id="btnSelectNone" class="btn-mini">None</button>
         </div>
-        <div id="savedList" class="saved-list">
-          <p class="sub">No journeys saved on this device yet.</p>
+        <div class="row-tight">
+          <button type="button" id="btnExportSelected" class="btn-mini pb-play" disabled>Export (0)</button>
+          <button type="button" id="btnDeleteSelected" class="btn-mini btn-mini-danger" disabled>Delete (0)</button>
         </div>
+      </div>
+      <div id="savedList" class="saved-list joined-list">
+        <p class="sub">No journeys saved on this device yet.</p>
       </div>
     </section>
 
@@ -530,7 +539,7 @@
           <summary class="acc-summary">
             <span>Detected Events</span>
             <span class="acc-summary-right">
-              <span id="revEvCount" class="pill pill-muted mono">0</span>
+              <span id="revEvCount" class="count-badge mono">0</span>
               <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </span>
           </summary>
@@ -652,85 +661,81 @@
     </section>
 
     <!-- STATE 5: SEGMENTS -->
-    <section id="view-segments" class="view hidden">
-      <div class="card">
-        <div class="row-between" style="flex-wrap:wrap;">
-          <div>
-            <h1>Segments</h1>
-            <p class="sub">Auto-discovered recurring corridors (~60 m cells) · zero API keys</p>
-          </div>
-          <div id="segToolbar" class="pb-btn-group">
-            <button type="button" id="segFitBtn" class="btn-mini">Fit</button>
-            <button type="button" id="segZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
-            <button type="button" id="segZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
-            <button type="button" id="btnRefreshSegs" class="btn-mini">Refresh</button>
-          </div>
+    <section id="view-segments" class="view view-flat hidden">
+      <div class="row-between" style="flex-wrap:wrap;">
+        <div>
+          <h1>Segments</h1>
+          <p class="sub">Auto-discovered recurring corridors (~60 m cells) · zero API keys</p>
         </div>
-
-        <div id="segEmptyState" class="empty-state hidden">
-          <p id="segEmptyText">Record at least 2 journeys with GPS enabled to auto-discover recurring corridors.</p>
-          <button type="button" id="btnSegRecordGps" class="btn-primary" style="max-width:260px;">Record with GPS</button>
+        <div id="segToolbar" class="pb-btn-group">
+          <button type="button" id="segFitBtn" class="btn-mini">Fit</button>
+          <button type="button" id="segZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
+          <button type="button" id="segZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
+          <button type="button" id="btnRefreshSegs" class="btn-mini">Refresh</button>
         </div>
+      </div>
 
-        <canvas id="segMapCanvas" width="640" height="340" class="map-canvas"></canvas>
-        <div id="segMapNote" class="sub">Tap any corridor below to focus it on the map, or rename it locally.</div>
-        <div id="segList" class="saved-list"></div>
+      <div id="segEmptyState" class="empty-state hidden">
+        <p id="segEmptyText">Record at least 2 journeys with GPS enabled to auto-discover recurring corridors.</p>
+        <button type="button" id="btnSegRecordGps" class="btn-primary" style="max-width:260px;">Record with GPS</button>
+      </div>
 
-        <div class="callout">
-          <p><strong>Progressive confidence unlocks:</strong></p>
-          <div class="unlock-pills">
-            <span class="pill"><span class="mono">N=2</span> Shared Spot</span>
-            <span class="pill"><span class="mono">N=3</span> Route Detected</span>
-            <span class="pill"><span class="mono">N=5</span> Baseline Locked</span>
-            <span class="pill"><span class="mono">N=10+</span> High Confidence</span>
-          </div>
+      <canvas id="segMapCanvas" width="640" height="340" class="map-canvas"></canvas>
+      <div id="segMapNote" class="sub">Tap any corridor below to focus it on the map, or rename it locally.</div>
+      <div id="segList" class="saved-list"></div>
+
+      <div class="callout">
+        <p><strong>Progressive confidence unlocks:</strong></p>
+        <div class="unlock-pills">
+          <span class="pill"><span class="mono">N=2</span> Shared Spot</span>
+          <span class="pill"><span class="mono">N=3</span> Route Detected</span>
+          <span class="pill"><span class="mono">N=5</span> Baseline Locked</span>
+          <span class="pill"><span class="mono">N=10+</span> High Confidence</span>
         </div>
       </div>
     </section>
 
     <!-- STATE 6: LAB & METHODOLOGY -->
-    <section id="view-lab" class="view hidden">
-      <div class="card">
-        <div class="row-between" style="flex-wrap:wrap; gap:10px;">
-          <div>
-            <h1>NVH &amp; Motion Lab</h1>
-            <p class="sub">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
+    <section id="view-lab" class="view view-flat hidden">
+      <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+        <div>
+          <h1>NVH &amp; Motion Lab</h1>
+          <p class="sub">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
+        </div>
+        <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
+      </div>
+
+      <div class="lab-charts-grid">
+        <div class="audit-box">
+          <div class="chart-hdr">
+            <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
+            <span id="labHistMeta" class="chart-meta">--</span>
           </div>
-          <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
+          <canvas id="labHistCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
         </div>
 
-        <div class="lab-charts-grid">
-          <div class="audit-box">
-            <div class="chart-hdr">
-              <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
-              <span id="labHistMeta" class="chart-meta">--</span>
-            </div>
-            <canvas id="labHistCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+        <div class="audit-box">
+          <div class="chart-hdr">
+            <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
+            <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
           </div>
+          <canvas id="labWfCanvas" width="600" height="190" class="map-canvas" style="aspect-ratio: 600 / 190; cursor:default; touch-action:auto;"></canvas>
+        </div>
 
-          <div class="audit-box">
-            <div class="chart-hdr">
-              <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
-              <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
-            </div>
-            <canvas id="labWfCanvas" width="600" height="190" class="map-canvas" style="aspect-ratio: 600 / 190; cursor:default; touch-action:auto;"></canvas>
+        <div class="audit-box">
+          <div class="chart-hdr">
+            <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
+            <span id="labVibMeta" class="chart-meta">--</span>
           </div>
+          <canvas id="labVibCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+        </div>
 
-          <div class="audit-box">
-            <div class="chart-hdr">
-              <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
-              <span id="labVibMeta" class="chart-meta">--</span>
-            </div>
-            <canvas id="labVibCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+        <div class="audit-box">
+          <div class="chart-hdr">
+            <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
+            <span id="labNoiseMeta" class="chart-meta">Uncalibrated ≠ dBA</span>
           </div>
-
-          <div class="audit-box">
-            <div class="chart-hdr">
-              <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
-              <span id="labNoiseMeta" class="chart-meta">Uncalibrated ≠ dBA</span>
-            </div>
-            <canvas id="labNoiseCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
-          </div>
+          <canvas id="labNoiseCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
         </div>
       </div>
 
@@ -778,11 +783,11 @@
 
     <!-- STATE 7: GARAGE -->
     <section id="view-garage" class="view hidden">
+      <div>
+        <h1>Garage</h1>
+        <p class="sub">Vehicle profile &amp; Loadout Epochs (auto-tagged on every new journey)</p>
+      </div>
       <div class="card">
-        <div>
-          <h1>Garage</h1>
-          <p class="sub">Vehicle profile &amp; Loadout Epochs (auto-tagged on every new journey)</p>
-        </div>
         <div class="form-stack">
           <div class="row-2">
             <label class="cmp-lbl">Vehicle Name
@@ -836,37 +841,42 @@
     </section>
 
     <!-- STATE 8: SETTINGS -->
-    <section id="view-settings" class="view hidden">
-      <div class="card">
-        <div>
-          <h1>Settings</h1>
-          <p class="sub">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
-        </div>
-
-        <div class="stack-sm">
-          <button type="button" id="btnSettingsGarage" class="nav-row-btn">
-            <span class="row-tight" style="min-width:0;">
-              <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 11l1.6-4.4A2 2 0 018.5 5h7a2 2 0 011.9 1.6L19 11"/><path d="M3 14.5v-1a2.5 2.5 0 012.5-2.5h13a2.5 2.5 0 012.5 2.5v1a1.5 1.5 0 01-1.5 1.5H4.5A1.5 1.5 0 013 14.5z"/><circle cx="7.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
-              <span class="nav-row-text">
-                <span class="nav-row-title">Vehicle &amp; Garage</span>
-                <span id="settingsGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
-              </span>
-            </span>
-            <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-          </button>
-
-          <button type="button" id="btnSetOpenCalib" class="nav-row-btn">
-            <span class="row-tight" style="min-width:0;">
-              <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
-              <span class="nav-row-text">
-                <span class="nav-row-title">Device &amp; Calibration</span>
-                <span id="settingsCalibLabel" class="nav-row-sub">Noise floor: uncalibrated</span>
-              </span>
-            </span>
-            <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
-          </button>
-        </div>
+    <section id="view-settings" class="view view-flat hidden">
+      <div>
+        <h1>Settings</h1>
+        <p class="sub">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
       </div>
+
+      <div class="section-kicker">Vehicle &amp; Device</div>
+      <div class="stack-sm">
+        <button type="button" id="btnSettingsGarage" class="nav-row-btn">
+          <span class="row-tight" style="min-width:0; gap:12px;">
+            <span class="nav-ico-tile" aria-hidden="true">
+              <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11"/><rect x="3" y="11" width="18" height="6.5" rx="1.8"/><path d="M6 17.5V20M18 17.5V20"/><circle cx="7" cy="14.2" r="1" fill="currentColor" stroke="none"/><circle cx="17" cy="14.2" r="1" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span class="nav-row-text">
+              <span class="nav-row-title">Vehicle &amp; Garage</span>
+              <span id="settingsGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+            </span>
+          </span>
+          <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </button>
+
+        <button type="button" id="btnSetOpenCalib" class="nav-row-btn">
+          <span class="row-tight" style="min-width:0; gap:12px;">
+            <span class="nav-ico-tile" aria-hidden="true">
+              <svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+            </span>
+            <span class="nav-row-text">
+              <span class="nav-row-title">Device &amp; Calibration</span>
+              <span id="settingsCalibLabel" class="nav-row-sub">Noise floor: uncalibrated</span>
+            </span>
+          </span>
+          <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <div class="section-kicker">Preferences</div>
 
       <div class="card">
         <div class="row-between">
@@ -1064,6 +1074,59 @@
       <span>Buildup <strong id="fsLoad" class="mono">--</strong></span>
       <span>Spd <strong id="fsSpd" class="mono">--</strong></span>
       <span>Mic <strong id="fsMic" class="mono">--</strong></span>
+    </div>
+  </div>
+
+  <!-- Bulk Export Format Popup Modal -->
+  <div id="bulkExportModal" class="dialog-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="bulkExpTitle">
+    <div class="dialog-card">
+      <div class="row-between">
+        <div>
+          <h2 id="bulkExpTitle">Export Journeys</h2>
+          <p id="bulkExpSub" class="sub">Choose format for selected journeys</p>
+        </div>
+        <button type="button" id="btnCloseBulkExp" class="icon-btn" aria-label="Close export dialog">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="stack-sm" role="radiogroup" aria-label="Export format">
+        <label class="choice-card">
+          <input type="radio" name="bulkExpFmt" value="zip" checked />
+          <div>
+            <div class="sensor-title">Raw Sensor ZIPs (.zip)</div>
+            <div class="sensor-sub">Full replayable Sensor Logger archive per journey</div>
+          </div>
+        </label>
+        <label class="choice-card">
+          <input type="radio" name="bulkExpFmt" value="summary_json" />
+          <div>
+            <div class="sensor-title">Privacy-Safe Summaries (.json)</div>
+            <div class="sensor-sub">Lightweight KPIs, ratings &amp; notes — zero raw streams</div>
+          </div>
+        </label>
+      </div>
+
+      <div id="bulkZipOpts" class="audit-box">
+        <div class="audit-title">ZIP Stream &amp; GPS Options</div>
+        <div class="export-checks">
+          <label class="check-inline"><input type="checkbox" id="bulkChkImu" checked /><span>IMU</span></label>
+          <label class="check-inline"><input type="checkbox" id="bulkChkMic" checked /><span>Mic dBFS</span></label>
+          <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks</span></label>
+        </div>
+        <label class="field-label">Location / GPS
+          <select id="bulkGpsMode" class="field-select" aria-label="Bulk export GPS mode">
+            <option value="speed_only" selected>Speed Only (strip lat/lon)</option>
+            <option value="full">Full GPS (coords + speed)</option>
+            <option value="none">No GPS (omit Location.csv)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row-2">
+        <button type="button" id="btnCancelBulkExp" class="btn-secondary">Cancel</button>
+        <button type="button" id="btnConfirmBulkExp" class="btn-primary">Download</button>
+      </div>
     </div>
   </div>
 

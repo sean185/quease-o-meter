@@ -226,6 +226,37 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
 }
 
 /**
+ * Bundle multiple already-built journey ZIP blobs + a summary manifest.json
+ * into a single outer ZIP archive so mobile/desktop browsers trigger one clean download.
+ */
+export async function buildBulkJourneysZip(entries, options = {}) {
+  const files = [];
+  const manifest = {
+    source: 'quease-o-meter-pwa',
+    schema_version: '1.1',
+    exported_at_iso: new Date().toISOString(),
+    gps_mode: options.gpsMode || 'speed_only',
+    count: entries.length,
+    journeys: entries.map((e) => ({
+      filename: e.filename,
+      journey_id: e.journey.journey_id,
+      started_at_iso: e.journey.started_at_iso,
+      mode: e.journey.mode,
+      duration_s: e.journey.duration_s,
+      calm_pct: e.journey.summary?.calm_pct ?? null,
+      p50_score: e.journey.summary?.p50_score ?? null,
+      passenger_rating: e.journey.passenger_rating || null
+    }))
+  };
+  files.push({ name: 'manifest.json', content: JSON.stringify(manifest, null, 2) });
+  for (const e of entries) {
+    const buf = new Uint8Array(await e.blob.arrayBuffer());
+    files.push({ name: e.filename, content: buf });
+  }
+  return buildZipBlob(files);
+}
+
+/**
  * Build a tiny privacy-safe JSON summary (zero GPS coordinates, zero raw CSV rows)
  * suitable for sharing car fingerprints & ride verdicts with friends.
  */
