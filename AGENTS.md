@@ -19,6 +19,11 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - Always resample irregular-`dt` IMU streams onto a uniform time grid before FFT (dropped browser frames stretch raw-index frequencies by `median_hz / mean_hz`).
    - Never use `Gravity.csv` tilt angle as static car body roll (sensor fusion leans ~45°/g toward apparent gravity); use gravity-projected gyro tilt-rate compliance (`|ω_tilt| / |a_h|`) instead.
 3. **Separate verified evidence from exploratory research.** Label claims accurately (`verified`, `working`, `research`, `unconfirmed`). Do not silently invent outside specs or vendor quotes.
+4. **PWA UX & visual invariants (`pwa/`).**
+   - **Subjective HUD feel tags only:** Reserve Live HUD quick-feel buttons for subjective passenger sensations (`Queasy`, `Dizzy`, `Uncomfy`) — never duplicate auto-detected motion events (`Harsh Jolt`, `Brake Lurch`). Keep the raw XYZ sensor feed visible and untruncated.
+   - **Typography & theming:** Use system UI sans-serif for all headings, labels, status words, pills, and buttons; reserve `.mono` (`tabular-nums`) strictly for numeric readouts, timestamps, XYZ vectors, and metrics. Default theme to `Auto (System)` (`prefers-color-scheme`), verify WCAG AA contrast in both Dark and Light modes, keep touch targets ≥44px, and enforce uniform vertical spacing across mobile and desktop.
+   - **Timestamps & durations:** Default journey timestamps to decreasing significance (`YYYY/MM/DD HH:mm:ss`, 24-hour) and durations to explicit minute/second units without hours (`19m 05s` / `17s`), configurable in Settings.
+   - **Single navigation surface & SW versioning:** Keep one unified 5-tab nav (`Record`, `Journeys`, `Segments`, `Lab`, `Settings`; Garage inside Settings + Record shortcut; Disclosure inside Lab). Bump `APP_VERSION` in `pwa/sw.js` on every PWA edit so clients refresh cached assets cleanly.
 
 ## Source-of-Truth Hierarchy
 
@@ -29,7 +34,7 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
 
 ## Verification Gate & Blind Spots
 
-- Enforce privacy & sprawl guards via `.git/hooks/pre-commit` and run Python tests (`pytest` / `python -m unittest`) when code under `src/` or `tests/` changes.
+- Enforce privacy & sprawl guards via `.git/hooks/pre-commit` and run Python tests with `PYTHONPATH=src` (`$env:PYTHONPATH='src'; python -m unittest discover -s tests -v` on Windows PowerShell) when code changes or before committing.
 - **Blind spots (automation cannot prove):** Unit tests cannot prove mount orientation, acoustic calibration (`dBFS` != `dBA`), speech masking, or real-world motion-sickness correlation. Label phone-derived metrics as proxies and validate against physical ride replays.
 
 ## Session-End Latch
