@@ -1,4 +1,4 @@
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v55';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const META_URL = './__pwa_meta.json';
 const ASSETS = [
@@ -13,7 +13,9 @@ const ASSETS = [
   './sg-infra.json',
   './manifest.webmanifest',
   './manifest-dev.webmanifest',
-  './icon.jpg'
+  './icon-512.png',
+  './icon-192.png',
+  './icon-maskable.png'
 ];
 
 self.addEventListener('install', (event) => {

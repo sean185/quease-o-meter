@@ -101,7 +101,7 @@ function latLonToTile(lat, lon, z) {
 }
 
 function qScoreColor(q) {
-  if (q === null || q === undefined) return '#38bdf8';
+  if (q === null || q === undefined) return cssVar('--accent');
   if (q < 30) return '#34d399';
   if (q < 60) return '#fbbf24';
   return '#f87171';
@@ -167,7 +167,7 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
   const W = canvas.width;
   const H = canvas.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   const fit = fitCameraForLocs(locRows, W, H);
@@ -213,7 +213,7 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
         const [x, y] = toXY(lat, lon);
         ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
       }
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.fillStyle = cssVar('--accent');
       for (const [lat, lon] of (infra.layers.SpeedRegulatingStrip || [])) {
         if (lat < latMin || lat > latMax || lon < lonMin || lon > lonMax) continue;
         const [x, y] = toXY(lat, lon);
@@ -316,6 +316,7 @@ let stopArmTimer = null;
 
 let currentView = 'setup';
 let suppressHistory = false;
+let palettePref = 'electric';
 let themePref = 'system';
 let currentTheme = 'dark';
 let dateFmtPref = 'ymd_24';
@@ -362,16 +363,25 @@ function formatDuration(sec) {
 
 function resolveTheme(pref) {
   if (pref === 'light') return 'light';
-  if (pref === 'dark') return 'dark';
+  if (pref === 'dark') return pref;
   return (colorSchemeMq && colorSchemeMq.matches) ? 'light' : 'dark';
 }
 
+function applyPalette(value) {
+  const select = $('setPaletteSel');
+  select.value = value;
+  palettePref = select.value || 'electric';
+  select.value = palettePref;
+  document.documentElement.dataset.palette = palettePref;
+  applyTheme(themePref);
+}
+
 function applyTheme(pref) {
-  themePref = (pref === 'light' || pref === 'dark' || pref === 'system') ? pref : 'system';
+  themePref = ['light', 'dark', 'system'].includes(pref) ? pref : 'system';
   currentTheme = resolveTheme(themePref);
   document.documentElement.setAttribute('data-theme', currentTheme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', currentTheme === 'light' ? '#f4f7fa' : '#0b1117');
+  if (meta) meta.setAttribute('content', cssVar('--bg'));
 }
 
 if (colorSchemeMq && colorSchemeMq.addEventListener) {
@@ -2499,7 +2509,7 @@ function drawSegmentsMap() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   const allPts = [];
@@ -2579,7 +2589,7 @@ function drawSegmentsMap() {
   // Draw discovered shared corridors
   for (const sg of segMapState.segs) {
     const isSel = sg.id === segMapState.selectedId;
-    ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.85)' : 'rgba(52, 211, 153, 0.65)';
+    ctx.fillStyle = isSel ? cssVar('--accent') : 'rgba(52, 211, 153, 0.65)';
     for (const [lat, lon] of (sg.cell_coords || [])) {
       const [x, y] = toXY(lat, lon);
       ctx.beginPath();
@@ -2670,7 +2680,7 @@ function drawLabWfCurve() {
   const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   const pad = { l: 44, r: 22, t: 22, b: 34 };
@@ -2719,7 +2729,7 @@ function drawLabHistogram(timeline, summary) {
   const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   if (!timeline || timeline.length < 3) {
@@ -2779,7 +2789,7 @@ function drawLabVibChart(vib) {
   const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   if (!vib || !vib.available) {
@@ -2834,7 +2844,7 @@ function drawLabNoiseChart(timeline) {
   const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = currentTheme === 'light' ? '#eef3f8' : '#0a1016';
+  ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
   const bins = [
@@ -3284,6 +3294,11 @@ $('setSensitivity').addEventListener('change', () => {
     syncSensitivitySliderLabels();
     $('setSensitivity').value = 'custom';
   });
+});
+
+$('setPaletteSel').addEventListener('change', async () => {
+  applyPalette($('setPaletteSel').value);
+  await savePref('palette', palettePref);
 });
 
 $('setThemeSel').addEventListener('change', async () => {
@@ -4105,7 +4120,16 @@ $('btnDeleteRide').addEventListener('click', async () => {
   const savedDs = await getPref('driverStyleEnabled', true);
   driverStyleEnabled = savedDs !== false;
   const savedTheme = await getPref('theme', 'system');
-  applyTheme(savedTheme);
+  // v53 stored Black as an appearance. Preserve its dark background on upgrade.
+  if (savedTheme === 'black') {
+    await savePref('palette', 'black');
+    await savePref('theme', 'dark');
+    applyTheme('dark');
+    applyPalette('black');
+  } else {
+    applyTheme(savedTheme);
+    applyPalette(await getPref('palette', 'electric'));
+  }
   dateFmtPref = await getPref('dateFmt', 'ymd_24');
   durFmtPref = await getPref('durFmt', 'short');
 
