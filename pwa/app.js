@@ -1,5 +1,5 @@
 import { annotateEventsWithInfra, buildJourneyVerdict, compareJourneys, computeCarFingerprint, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=60';
-import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=36';
+import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=61';
 import {
   clearAllData,
   deleteJourney,
@@ -80,6 +80,7 @@ let cancelArmed = false;
 let cancelArmTimer = null;
 let autoDimSec = 0;
 let hudDimTimer = null;
+let hudDialPref = 'logo';
 let deleteArmed = false;
 let deleteArmTimer = null;
 let selectMode = false;
@@ -1032,33 +1033,76 @@ function showHudError(msg) {
   el.classList.remove('hidden');
 }
 
+function applyHudDial(mode) {
+  hudDialPref = mode === 'bubble' ? 'bubble' : 'logo';
+  $('hudDialLogo')?.classList.toggle('hidden', hudDialPref !== 'logo');
+  $('hudDialBubble')?.classList.toggle('hidden', hudDialPref !== 'bubble');
+  if ($('setHudDial')) $('setHudDial').value = hudDialPref;
+}
+
+function scoreColor(val) {
+  if (val < 30) return 'var(--calm)';
+  if (val < 60) return 'var(--watch)';
+  return 'var(--rough)';
+}
+
 function updateGaugeUi(snap) {
   const q = snap.nausea_proxy;
   const col = snap.band === 'calm' ? 'var(--calm)' : (snap.band === 'watch' ? 'var(--watch)' : 'var(--rough)');
   $('gaugeVal').textContent = Math.round(q);
   const bEl = $('gaugeBand');
   bEl.textContent = snap.band.toUpperCase();
-  bEl.setAttribute('fill', col);
-  const arc = $('gaugeArc');
-  arc.setAttribute('stroke', col);
-  arc.setAttribute('stroke-dashoffset', (ARC_LEN * (1 - q / 100)).toFixed(1));
+  bEl.style.color = col;
 
-  $('valJerk').textContent = `${snap.jerk_ema.toFixed(2)} m/s³`;
+  // Splash-Road living dial: needle angle (-95 deg Calm left -> 0 deg Watch top -> +95 deg Rough right)
+  const angle = -95 + (Math.max(0, Math.min(100, q)) / 100) * 190;
+  $('hudNeedle')?.setAttribute('transform', `rotate(${angle.toFixed(1)} 60 60)`);
+  $('hudSegCalm')?.setAttribute('opacity', q < 30 ? '1' : '0.35');
+  $('hudSegWatch')?.setAttribute('opacity', (q >= 30 && q < 60) ? '1' : '0.35');
+  $('hudSegRough')?.setAttribute('opacity', q >= 60 ? '1' : '0.35');
+  const splash = $('hudSplash');
+  if (splash) {
+    splash.setAttribute('opacity', q >= 60 ? '1' : (q >= 45 ? '0.35' : '0.08'));
+    splash.style.transform = q >= 60 ? 'scale(1.06)' : 'scale(0.86)';
+  }
+
+  // Update sparkline & bubble colors to match live comfort band
+  $('sparkLine')?.setAttribute('stroke', col);
+  const areaEl = $('sparkArea');
+  if (areaEl) areaEl.style.fill = col;
+  $('hudBubbleDot')?.setAttribute('fill', col);
+  $('hudBubbleHalo')?.setAttribute('fill', col);
+
+  const jScore = Math.round(Math.min(100, Math.max(0, snap.fast_score)));
+  const jCol = scoreColor(jScore);
+  $('valJerk').textContent = String(jScore);
   const jBar = $('barJerk');
-  jBar.style.width = `${Math.min(100, (snap.fast_score))}%`;
-  jBar.style.background = col;
+  jBar.style.width = `${jScore}%`;
+  jBar.style.background = jCol;
+  jBar.style.borderBottomColor = jCol;
 
-  $('valSway').textContent = `${snap.sway_rms.toFixed(3)} m/s²`;
-  $('barSway').style.width = `${Math.min(100, snap.slow_score)}%`;
+  const sScore = Math.round(Math.min(100, Math.max(0, snap.slow_score)));
+  const sCol = scoreColor(sScore);
+  $('valSway').textContent = String(sScore);
+  const sBar = $('barSway');
+  sBar.style.width = `${sScore}%`;
+  sBar.style.background = sCol;
+  sBar.style.borderBottomColor = sCol;
 
-  $('valBuild').textContent = `${Math.round(snap.puke_load_pct)}%`;
-  $('barBuild').style.width = `${Math.min(100, snap.puke_load_pct)}%`;
+  const bScore = Math.round(Math.min(100, Math.max(0, snap.puke_load_pct)));
+  $('valBuild').textContent = `${bScore}%`;
+  const bBar = $('barBuild');
+  bBar.style.width = `${bScore}%`;
+  const bCol = bScore >= 60 ? 'var(--rough)' : 'var(--watch)';
+  bBar.style.background = bCol;
+  bBar.style.borderBottomColor = bCol;
 }
 
 function updateSparkline(sparkArr) {
   const n = Math.max(1, sparkArr.length - 1);
-  const pts = sparkArr.map((v, i) => `${((i / n) * 300).toFixed(1)},${(44 - (v / 100) * 40).toFixed(1)}`).join(' ');
-  $('sparkLine').setAttribute('points', pts);
+  const pts = sparkArr.map((v, i) => `${((i / n) * 240).toFixed(1)},${(50 - (Math.min(100, Math.max(0, v)) / 100) * 44).toFixed(1)}`).join(' ');
+  $('sparkLine')?.setAttribute('points', pts);
+  $('sparkArea')?.setAttribute('points', `0,54 ${pts} 240,54`);
 }
 
 function fmtVec3(v) {
@@ -1067,8 +1111,54 @@ function fmtVec3(v) {
 }
 
 function startRawDiagLoop(s) {
-  const draw = () => {
+  let roadOffset = 0;
+  let lastFrameMs = performance.now();
+  let bx = 0;
+  let by = 0;
+
+  const draw = (now) => {
     if (!activeSession || activeSession !== s) return;
+    const dt = Math.min(0.1, Math.max(0, (now - lastFrameMs) / 1000));
+    lastFrameMs = now;
+
+    // Speed-proportional road dashes on Splash-Road dial (stops cleanly at 0 km/h)
+    const roadEl = $('hudRoadDash');
+    if (roadEl && !s.paused && hudDialPref === 'logo') {
+      const spdMs = (s.latestSpeedMs !== null && Number.isFinite(s.latestSpeedMs) && s.latestSpeedMs > 0.3) ? s.latestSpeedMs : 0;
+      if (spdMs > 0) {
+        roadOffset = (roadOffset + spdMs * dt * 2.4) % 22;
+        roadEl.setAttribute('stroke-dashoffset', (-roadOffset).toFixed(1));
+      }
+    }
+
+    // Live 2D G-Bubble Spirit Level (gravity-projected horizontal X/Y, liquid-damped)
+    if (hudDialPref === 'bubble' && !s.paused && s.latestAccel) {
+      const a = s.latestAccel;
+      let hx = a.x;
+      let hy = a.y;
+      if (s.latestGrav) {
+        const g = s.latestGrav;
+        const gn = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z);
+        if (gn > 1e-6) {
+          const gux = g.x / gn, guy = g.y / gn, guz = g.z / gn;
+          const av = a.x * gux + a.y * guy + a.z * guz;
+          hx = a.x - av * gux;
+          hy = a.y - av * guy;
+        }
+      }
+      // Map ~3.0 m/s² (~0.3g) to 36px radius
+      const tx = Math.max(-36, Math.min(36, (hx / 3.0) * 36));
+      const ty = Math.max(-36, Math.min(36, (-hy / 3.0) * 36));
+      bx += (tx - bx) * 0.25;
+      by += (ty - by) * 0.25;
+      const cx = (50 + bx).toFixed(1);
+      const cy = (50 + by).toFixed(1);
+      $('hudBubbleDot')?.setAttribute('cx', cx);
+      $('hudBubbleDot')?.setAttribute('cy', cy);
+      $('hudBubbleHalo')?.setAttribute('cx', cx);
+      $('hudBubbleHalo')?.setAttribute('cy', cy);
+    }
+
     const buf = s.rawDiag;
     if (buf && buf.length > 1) {
       const n = buf.length - 1;
@@ -1077,11 +1167,11 @@ function startRawDiagLoop(s) {
       const scale = Math.min(peak, 8.0);
       const pts = new Array(buf.length);
       for (let i = 0; i < buf.length; i++) {
-        const x = ((i / n) * 300).toFixed(1);
-        const y = (44 - Math.min(1, buf[i] / scale) * 40).toFixed(1);
+        const x = ((i / n) * 240).toFixed(1);
+        const y = (50 - Math.min(1, buf[i] / scale) * 44).toFixed(1);
         pts[i] = `${x},${y}`;
       }
-      $('rawDiagLine').setAttribute('points', pts.join(' '));
+      $('rawDiagLine')?.setAttribute('points', pts.join(' '));
       $('hudRawSamples').textContent = `${s.ts.accel.length} smp`;
     }
     $('diagAccel').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestAccel) : 'OFF';
@@ -1487,8 +1577,11 @@ async function beginRecording({ simulator = false } = {}) {
   $('hudDimTimer').textContent = '00:00';
   $('hudSpeed').textContent = '-- km/h';
   $('hudRawSamples').textContent = '0 smp';
-  $('rawDiagLine').setAttribute('points', '0,42 300,42');
+  $('rawDiagLine')?.setAttribute('points', '0,50 240,50');
+  $('sparkLine')?.setAttribute('points', '0,50 240,50');
+  $('sparkArea')?.setAttribute('points', '0,54 240,54');
   $('hudMic').classList.toggle('hidden', !sensorsEnabled.mic);
+  applyHudDial(hudDialPref);
 
   showView('hud');
   renderLiveHudMap(s);
@@ -3215,6 +3308,7 @@ async function openSettingsView(push = true) {
   $('setThemeSel').value = themePref;
   if ($('setDateFmt')) $('setDateFmt').value = dateFmtPref;
   if ($('setDurFmt')) $('setDurFmt').value = durFmtPref;
+  if ($('setHudDial')) $('setHudDial').value = hudDialPref;
   if ($('setAutoDim')) $('setAutoDim').value = String(autoDimSec);
   updateGarageSummaries();
   updateHomeCalibBadge();
@@ -3349,6 +3443,10 @@ document.querySelectorAll('#hudFeelRow .feel-btn').forEach((btn) => {
     btn.classList.add('pulsed');
     setTimeout(() => btn.classList.remove('pulsed'), 260);
   });
+});
+$('hudDialToggle')?.addEventListener('click', async () => {
+  applyHudDial(hudDialPref === 'logo' ? 'bubble' : 'logo');
+  await savePref('hudDial', hudDialPref);
 });
 $('view-hud')?.addEventListener('pointerdown', () => {
   if (activeSession && !activeSession.paused) resetHudDimTimer();
@@ -3550,6 +3648,11 @@ $('setDurFmt')?.addEventListener('change', async () => {
   durFmtPref = $('setDurFmt').value || 'short';
   await savePref('durFmt', durFmtPref);
   await renderSavedList();
+});
+
+$('setHudDial')?.addEventListener('change', async () => {
+  applyHudDial($('setHudDial').value);
+  await savePref('hudDial', hudDialPref);
 });
 
 $('setAutoDim')?.addEventListener('change', async () => {
@@ -4458,6 +4561,7 @@ async function seedSampleJourneyIfFirstInstall() {
   }
   dateFmtPref = await getPref('dateFmt', 'ymd_24');
   durFmtPref = await getPref('durFmt', 'short');
+  applyHudDial(await getPref('hudDial', 'logo'));
   autoDimSec = Number(await getPref('autoDimSec', 0)) || 0;
 
   // Distinguish active local dev/test PWA from production GitHub Pages PWA

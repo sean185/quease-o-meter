@@ -312,50 +312,92 @@
         <div id="hudError" class="err-banner hidden"></div>
 
         <div class="card hud-card">
-          <div class="hud-hero">
-            <div class="gauge-wrap">
-              <svg viewBox="0 0 220 134" class="gauge-svg" aria-label="Live QScore gauge">
-                <path d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round" />
-                <path id="gaugeArc" d="M 24 116 A 86 86 0 0 1 196 116" fill="none" stroke="var(--calm)" stroke-width="14" stroke-linecap="round" stroke-dasharray="270.18" stroke-dashoffset="270.18" />
-                <text id="gaugeVal" x="110" y="92" text-anchor="middle" fill="var(--fg)" font-size="42" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">0</text>
-                <text id="gaugeBand" x="110" y="116" text-anchor="middle" fill="var(--calm)" font-size="13" font-weight="700" letter-spacing="0.08em">CALM</text>
+          <div class="hud-cockpit">
+            <!-- Left Dial: Tap to switch between Splash-Road (Logo) & G-Bubble (Spirit Level) -->
+            <button type="button" id="hudDialToggle" class="hud-dial-btn" title="Tap to switch dial theme (Splash-Road / G-Bubble)" aria-label="Switch live dial theme">
+              <!-- Theme 1: Splash-Road Living Dial (Logo Theme) -->
+              <svg id="hudDialLogo" viewBox="0 0 120 120" class="hud-dial-svg" aria-label="Splash-Road live comfort dial">
+                <rect x="2" y="2" width="116" height="116" rx="24" fill="#07182e" />
+                <g id="hudSegCalm" opacity="1">
+                  <path d="M 30 88 A 40 40 0 0 1 30 32" fill="none" stroke="#1ee045" stroke-width="18" stroke-linecap="butt" />
+                  <path d="M 15 54 q 2.5 -3.5 5 0 M 22 54 q 2.5 -3.5 5 0" fill="none" stroke="#07182e" stroke-width="2.2" stroke-linecap="round" />
+                  <path d="M 16 60 q 5 6 10 0 Z" fill="#07182e" />
+                </g>
+                <g id="hudSegWatch" opacity="0.38">
+                  <path d="M 34 28 A 40 40 0 0 1 86 28" fill="none" stroke="#ffe119" stroke-width="18" stroke-linecap="butt" />
+                  <circle cx="55" cy="18" r="2" fill="#07182e" />
+                  <circle cx="65" cy="18" r="2" fill="#07182e" />
+                  <line x1="53" y1="24" x2="67" y2="24" stroke="#07182e" stroke-width="2.4" stroke-linecap="round" />
+                </g>
+                <g id="hudSegRough" opacity="0.38">
+                  <path d="M 90 32 A 40 40 0 0 1 90 88" fill="none" stroke="#ff3333" stroke-width="18" stroke-linecap="butt" />
+                  <path d="M 92 50 l 4 4 M 96 50 l -4 4 M 99 50 l 4 4 M 103 50 l -4 4" stroke="#07182e" stroke-width="2" stroke-linecap="round" />
+                  <circle cx="97.5" cy="61" r="4" fill="#07182e" />
+                </g>
+                <g id="hudSplash" opacity="0.08" class="hud-splash">
+                  <path d="M 98 61 C 106 66 112 76 110 86 C 109 92 103 91 103 86 C 102 95 96 98 94 92 C 92 86 95 72 98 61 Z" fill="#d4ff00" />
+                  <circle cx="111" cy="70" r="2.2" fill="#d4ff00" />
+                  <circle cx="105" cy="98" r="1.8" fill="#d4ff00" />
+                </g>
+                <path d="M 84 94 A 40 40 0 0 1 36 94" fill="none" stroke="#4a5c72" stroke-width="16" stroke-linecap="butt" />
+                <path id="hudRoadDash" d="M 81 94 A 40 40 0 0 1 39 94" fill="none" stroke="#f1f5f9" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" />
+                <g id="hudNeedle" transform="rotate(-95 60 60)" class="hud-needle">
+                  <line x1="60" y1="60" x2="60" y2="35" stroke="#ffffff" stroke-width="4" stroke-linecap="round" />
+                  <circle cx="60" cy="60" r="7" fill="#07182e" stroke="#ffffff" stroke-width="3.5" />
+                </g>
               </svg>
-            </div>
 
-            <div class="bars bars-side">
-              <div class="bar-group">
-                <div class="row-between bar-lbl">
-                  <span>Jerk</span>
-                  <span id="valJerk" class="mono">0.00</span>
-                </div>
-                <div class="bar-track"><div id="barJerk" class="bar-fill" style="width:0%"></div></div>
-              </div>
-              <div class="bar-group">
-                <div class="row-between bar-lbl">
-                  <span>Sway</span>
-                  <span id="valSway" class="mono">0.000</span>
-                </div>
-                <div class="bar-track"><div id="barSway" class="bar-fill" style="width:0%"></div></div>
-              </div>
-              <div class="bar-group">
-                <div class="row-between bar-lbl">
-                  <span>Buildup</span>
-                  <span id="valBuild" class="mono">0%</span>
-                </div>
-                <div class="bar-track"><div id="barBuild" class="bar-fill bar-warn" style="width:0%"></div></div>
-              </div>
-            </div>
-          </div>
+              <!-- Theme 2: Live G-Bubble Spirit Level -->
+              <svg id="hudDialBubble" viewBox="0 0 100 100" class="hud-dial-svg hidden" aria-label="Live G-force spirit level">
+                <circle cx="50" cy="50" r="46" fill="var(--surface)" stroke="var(--border)" stroke-width="1.8" />
+                <circle cx="50" cy="50" r="30" fill="none" stroke="var(--watch)" stroke-opacity="0.45" stroke-width="1.3" stroke-dasharray="3 3" />
+                <circle cx="50" cy="50" r="15" fill="var(--calm-soft)" stroke="var(--calm-border)" stroke-width="1.3" />
+                <line x1="50" y1="6" x2="50" y2="94" stroke="var(--border-subtle)" stroke-width="1" />
+                <line x1="6" y1="50" x2="94" y2="50" stroke="var(--border-subtle)" stroke-width="1" />
+                <circle id="hudBubbleHalo" cx="50" cy="50" r="11" fill="var(--calm)" fill-opacity="0.22" />
+                <circle id="hudBubbleDot" cx="50" cy="50" r="5.5" fill="var(--calm)" stroke="var(--card)" stroke-width="1.6" />
+              </svg>
+            </button>
 
-          <div class="spark-box">
-            <div class="row-between spark-hdr">
-              <span>Last 60 s QScore · <span class="diag-key">raw |a|</span></span>
-              <span id="hudRawSamples" class="mono">0 smp</span>
+            <!-- Right Column: QScore Centered Over Live Chart + 3 Linear-Gauge Metric Tiles -->
+            <div class="hud-cockpit-right">
+              <div class="hud-chart-hero">
+                <svg viewBox="0 0 240 54" preserveAspectRatio="none" class="hud-chart-bg" aria-label="Rolling 60 s QScore and live raw acceleration">
+                  <polyline id="rawDiagLine" class="raw-diag-line" points="0,50 240,50" />
+                  <polygon id="sparkArea" class="hud-spark-area" points="0,54 240,54" />
+                  <polyline id="sparkLine" fill="none" stroke="var(--calm)" stroke-width="2" points="0,50 240,50" />
+                </svg>
+                <div class="hud-chart-center">
+                  <span id="gaugeVal" class="mono hud-q-num">0</span>
+                  <span id="gaugeBand" class="hud-q-band">CALM</span>
+                </div>
+                <span id="hudRawSamples" class="mono hud-chart-smp">0 smp</span>
+              </div>
+
+              <div class="hud-metric-tiles">
+                <div class="hud-mtile">
+                  <div id="barJerk" class="hud-mtile-fill" style="width:0%"></div>
+                  <div class="hud-mtile-body">
+                    <span class="hud-mtile-lbl">Jolts</span>
+                    <strong id="valJerk" class="mono hud-mtile-val">0</strong>
+                  </div>
+                </div>
+                <div class="hud-mtile">
+                  <div id="barSway" class="hud-mtile-fill" style="width:0%"></div>
+                  <div class="hud-mtile-body">
+                    <span class="hud-mtile-lbl">Sway</span>
+                    <strong id="valSway" class="mono hud-mtile-val">0</strong>
+                  </div>
+                </div>
+                <div class="hud-mtile">
+                  <div id="barBuild" class="hud-mtile-fill hud-mtile-fill-warn" style="width:0%"></div>
+                  <div class="hud-mtile-body">
+                    <span class="hud-mtile-lbl">Buildup</span>
+                    <strong id="valBuild" class="mono hud-mtile-val">0%</strong>
+                  </div>
+                </div>
+              </div>
             </div>
-            <svg viewBox="0 0 300 44" class="spark-svg" aria-label="Rolling QScore sparkline and live raw sensor feed">
-              <polyline id="rawDiagLine" class="raw-diag-line" points="0,42 300,42" />
-              <polyline id="sparkLine" fill="none" stroke="var(--accent)" stroke-width="2" points="0,42 300,42" />
-            </svg>
           </div>
 
           <!-- Always-visible compact live raw XYZ sensor feed (untruncated) -->
@@ -939,15 +981,23 @@
             </select>
           </label>
         </div>
-        <label class="cmp-lbl">Auto-Dim While Recording
-          <select id="setAutoDim" class="text-input">
-            <option value="0" selected>Off</option>
-            <option value="15">After 15 s</option>
-            <option value="30">After 30 s</option>
-            <option value="60">After 60 s</option>
-          </select>
-          <span class="field-hint">Covers the screen with a dark overlay during recording to cut night glare. Tap anywhere to wake.</span>
-        </label>
+        <div class="row-2">
+          <label class="cmp-lbl">Live HUD Dial
+            <select id="setHudDial" class="text-input">
+              <option value="logo" selected>Splash-Road (Logo)</option>
+              <option value="bubble">G-Bubble (Spirit Level)</option>
+            </select>
+          </label>
+          <label class="cmp-lbl">Auto-Dim Recording
+            <select id="setAutoDim" class="text-input">
+              <option value="0" selected>Off</option>
+              <option value="15">After 15 s</option>
+              <option value="30">After 30 s</option>
+              <option value="60">After 60 s</option>
+            </select>
+          </label>
+        </div>
+        <span class="field-hint">Tap the dial during recording to switch between Splash-Road and G-Bubble. Auto-Dim adds a dark tap-to-wake overlay.</span>
       </div>
 
       <div class="card">
@@ -1005,7 +1055,7 @@
               </label>
               <label class="cmp-lbl">Slow Sway Window τ₂ (s)
                 <input id="setSlowEma" type="number" step="5" min="10" max="180" class="text-input" />
-                <span class="field-hint">Memory window for 0.1–0.5 Hz sway (default 45 s).</span>
+                <span class="field-hint">Memory window for 0.1–0.5 Hz sway RMS (default 20 s).</span>
               </label>
             </div>
             <div class="row-2">

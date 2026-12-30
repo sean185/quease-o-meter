@@ -1,4 +1,4 @@
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const META_URL = './__pwa_meta.json';
 const ASSETS = [

@@ -11,7 +11,7 @@ export const DEFAULT_METER_CONFIG = Object.freeze({
   sway_low_hz: 0.1,
   sway_high_hz: 0.5,
   fast_ema_s: 2.0,
-  slow_ema_s: 45.0,
+  slow_ema_s: 20.0,
   jerk_scale_ms3: 4.0,
   sway_scale_ms2: 0.30,
   w_fast: 0.55,
@@ -168,7 +168,8 @@ export class LiveMeter {
       if (dt >= 0.001 && dt <= 0.25) {
         const jh = Math.abs((hs - this.prevHs) / dt);
         const aFast = 1.0 - Math.exp(-dt / this.cfg.fast_ema_s);
-        const aSlow = 1.0 - Math.exp(-dt / this.cfg.slow_ema_s);
+        // Halve tau on squared signal so sqrt(swaySqEma) decays with true RMS time constant slow_ema_s
+        const aSlow = 1.0 - Math.exp(-dt / Math.max(this.cfg.slow_ema_s * 0.5, 0.5));
         this.fastEma += aFast * (jh - this.fastEma);
         this.swaySqEma += aSlow * (sw * sw - this.swaySqEma);
       }
