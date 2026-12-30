@@ -207,17 +207,21 @@ button, input, select {
 
 /* Layout Shell */
 .desktop-shell {
-  min-height: 100dvh;
+  min-height: 100%;
 }
 
 .app {
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 14px calc(82px + env(safe-area-inset-bottom));
+  padding: max(12px, env(safe-area-inset-top)) 14px calc(76px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+body.is-hud .app {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 .topbar {
@@ -943,8 +947,8 @@ h2 {
    LIVE HUD — Glanceable Cockpit + Compact Live Raw Feed
    ===================================================== */
 .view-hud-shell {
-  min-height: calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  justify-content: space-between;
+  min-height: auto;
+  justify-content: flex-start;
 }
 
 .hud-main {

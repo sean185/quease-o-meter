@@ -443,6 +443,7 @@ function showView(name, { push = true, journeyId = null } = {}) {
   if (currentView === 'review' && name !== 'review') stopPlayback();
   Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== name));
   currentView = name;
+  document.body.classList.toggle('is-hud', name === 'hud');
   syncBottomNav(name);
   saveLastView(name, journeyId || activeReviewId);
   if (push && !suppressHistory && window.history?.pushState) {
