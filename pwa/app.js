@@ -1972,13 +1972,45 @@ function syncReviewPager() {
   if (posEl) posEl.innerHTML = `<span class="mono">${idx + 1} / ${reviewJourneyOrder.length}</span> · Swipe`;
 }
 
+let reviewStepping = false;
+
 async function stepReviewJourney(delta) {
-  if (!activeReviewId || reviewJourneyOrder.length < 2) return;
+  if (reviewStepping || !activeReviewId || reviewJourneyOrder.length < 2) return;
   const idx = reviewJourneyOrder.indexOf(activeReviewId);
   const targetIdx = idx + delta;
   if (idx === -1 || targetIdx < 0 || targetIdx >= reviewJourneyOrder.length) return;
-  stopPlayback();
-  await openReview(reviewJourneyOrder[targetIdx], { push: false });
+  reviewStepping = true;
+  const revEl = $('view-review');
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  try {
+    stopPlayback();
+    if (revEl && !reduced) {
+      revEl.style.transition = '';
+      revEl.style.transform = '';
+      revEl.style.opacity = '';
+      revEl.classList.remove('swipe-anim', 'swipe-out-left', 'swipe-out-right');
+      revEl.classList.add(delta > 0 ? 'swipe-out-left' : 'swipe-out-right');
+      await new Promise((r) => setTimeout(r, 135));
+    }
+    await openReview(reviewJourneyOrder[targetIdx], { push: false });
+    if (revEl && !reduced) {
+      revEl.classList.remove('swipe-out-left', 'swipe-out-right', 'swipe-anim');
+      revEl.style.transition = 'none';
+      revEl.style.transform = delta > 0 ? 'translateX(24%)' : 'translateX(-24%)';
+      revEl.style.opacity = '0';
+      void revEl.offsetWidth; // force reflow before spring-in
+      revEl.style.transition = '';
+      revEl.classList.add('swipe-anim');
+      revEl.style.transform = 'translateX(0)';
+      revEl.style.opacity = '1';
+      await new Promise((r) => setTimeout(r, 230));
+      revEl.classList.remove('swipe-anim');
+      revEl.style.transform = '';
+      revEl.style.opacity = '';
+    }
+  } finally {
+    reviewStepping = false;
+  }
 }
 
 async function openReview(journeyId, { push = true } = {}) {
@@ -3327,31 +3359,85 @@ $('setDurFmt')?.addEventListener('change', async () => {
 $('btnRevPrev')?.addEventListener('click', () => stepReviewJourney(-1));
 $('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
 
-// Swipe left/right on Review to switch between saved journeys (ignoring timeline/map/inputs)
+// Interactive finger-following swipe left/right on Review to switch between saved journeys
 (() => {
   const revEl = $('view-review');
   if (!revEl) return;
   let sx = 0;
   let sy = 0;
   let tracking = false;
+  let locked = false;
+  let lastDx = 0;
+
+  const snapBack = () => {
+    revEl.classList.add('swipe-anim');
+    revEl.style.transform = 'translateX(0)';
+    revEl.style.opacity = '1';
+    setTimeout(() => {
+      revEl.classList.remove('swipe-anim');
+      revEl.style.transform = '';
+      revEl.style.opacity = '';
+    }, 220);
+  };
+
   revEl.addEventListener('touchstart', (ev) => {
-    if (ev.touches.length !== 1) { tracking = false; return; }
+    if (reviewStepping || ev.touches.length !== 1 || reviewJourneyOrder.length < 2) {
+      tracking = false;
+      return;
+    }
     if (ev.target.closest('.tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
       tracking = false;
       return;
     }
     sx = ev.touches[0].clientX;
     sy = ev.touches[0].clientY;
+    lastDx = 0;
+    locked = false;
     tracking = true;
+    revEl.classList.remove('swipe-anim', 'swipe-out-left', 'swipe-out-right');
   }, { passive: true });
-  revEl.addEventListener('touchend', (ev) => {
-    if (!tracking || !ev.changedTouches.length) return;
-    tracking = false;
-    const dx = ev.changedTouches[0].clientX - sx;
-    const dy = ev.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      stepReviewJourney(dx < 0 ? 1 : -1);
+
+  revEl.addEventListener('touchmove', (ev) => {
+    if (!tracking || !ev.touches.length) return;
+    const dx = ev.touches[0].clientX - sx;
+    const dy = ev.touches[0].clientY - sy;
+    if (!locked) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        tracking = false;
+        return;
+      }
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        locked = true;
+      } else {
+        return;
+      }
     }
+    lastDx = dx;
+    const idx = reviewJourneyOrder.indexOf(activeReviewId);
+    const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= reviewJourneyOrder.length - 1);
+    const clamped = atEdge ? dx * 0.25 : Math.max(-180, Math.min(180, dx * 0.72));
+    revEl.style.transform = `translateX(${clamped.toFixed(1)}px)`;
+    revEl.style.opacity = atEdge ? '1' : String(Math.max(0.55, 1 - Math.abs(clamped) / 360));
+  }, { passive: true });
+
+  revEl.addEventListener('touchend', () => {
+    if (!tracking) return;
+    tracking = false;
+    if (!locked) return;
+    const idx = reviewJourneyOrder.indexOf(activeReviewId);
+    const delta = lastDx < 0 ? 1 : -1;
+    const canStep = Math.abs(lastDx) >= 64 && (idx + delta >= 0) && (idx + delta < reviewJourneyOrder.length);
+    if (canStep) {
+      stepReviewJourney(delta);
+    } else {
+      snapBack();
+    }
+  }, { passive: true });
+
+  revEl.addEventListener('touchcancel', () => {
+    if (tracking && locked) snapBack();
+    tracking = false;
+    locked = false;
   }, { passive: true });
 })();
 
