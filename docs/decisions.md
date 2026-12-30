@@ -81,3 +81,12 @@ Chronological record of architectural, measurement, and product decisions with r
 | **[verified] Offer Black (High Contrast) independently of the four palettes and tint light surfaces by palette.** | Keeps Auto as the default. Local Edge checks covered the 12 appearance and palette combinations and offline restoration of Black with Arctic Blue. |
 | **[verified] v54 supersedes v53 by making Black a fifth colour palette.** | Appearance remains Auto, Light or Dark. Edge verified system switching and offline migration from the old Black appearance to Dark with the Black palette. |
 | **[verified] Add Carbon as a softer neutral palette alongside Black.** | Charcoal and silver surfaces keep comfort colours distinct. Light and dark token checks passed in Edge, and Carbon persisted through an offline reload. |
+
+## 31 December 2026 — Adaptive Car Fingerprint, First-Install Sample & Live HUD Redesign (`v56–v60`)
+
+| Decision | Rationale |
+|---|---|
+| **[verified] Discover Car Fingerprint FFT resampling per recording instead of always forcing 40 Hz (`v60`).** | Clean 60 Hz / 100 Hz recordings (`<=5%` drops, `rate_ratio <= 1.05`) now run natively without downsampling roll-off or unfiltered 20–30 Hz aliasing. Frame-dropping streams (`>5%` drops) auto-resample uniformly at their effective mean Hz; forced shared-rate downsampling is reserved for cross-car comparisons. |
+| **[verified] Redesign Live HUD (`v59`): full-width Stop & Save button, Cancel/Discard action, live GPS map, consolidated XYZ-only telemetry, and Auto-Dim scrim setting.** | Matches Start button size for consistent stop ergonomics, lets users abort test/accidental rides cleanly without saving, shows live route trail on OneMap/OSM/Carto/Offline, eliminates duplicate counters/readouts while preserving untruncated XYZ feed, and cuts night glare with a tap-to-wake dark overlay. |
+| **[verified] Remove mobile `min-height: 100dvh` scroll gaps on Record and Live HUD (`v58`).** | Verified over ADB on `SM-S938B` (`411 × 807`): eliminated `+56px` dead scroll on Record and `+83px` scroll + `154px` void on Live HUD (`overflowY: 0px` on both). |
+| **[verified] Seed a sanitized 60-second highlight sample journey on first install (`v57`).** | Real 60 s EV IMU clip on a synthetic public Nicoll Highway track (zero personal GPS/timestamps/notes) gives first-time users an immediately browsable Review with events, spectrum, and verdict; seeds once via `sample_seeded_v1` and stays deleted once removed. |

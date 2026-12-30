@@ -1,4 +1,4 @@
-import { annotateEventsWithInfra, buildJourneyVerdict, compareJourneys, computeCarFingerprint, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=36';
+import { annotateEventsWithInfra, buildJourneyVerdict, compareJourneys, computeCarFingerprint, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=60';
 import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=36';
 import {
   clearAllData,
@@ -2305,6 +2305,7 @@ function renderReviewFingerprint(fp) {
   const box = $('revFpBox');
   if (!box) return;
   if (!fp || !fp.available) {
+    if ($('revFpTitle')) $('revFpTitle').textContent = 'Car Fingerprint (proxy)';
     $('revFpQuality').textContent = 'Short ride';
     $('revFpTraits').innerHTML = '';
     $('revFpRoll').textContent = '--';
@@ -2316,6 +2317,7 @@ function renderReviewFingerprint(fp) {
     return;
   }
   const q = fp.quality;
+  if ($('revFpTitle')) $('revFpTitle').textContent = `Car Fingerprint (${fp.mode_label || 'proxy'})`;
   $('revFpQuality').textContent = `${q.grade} · ${q.mean_hz} Hz (${q.frame_drop_pct}% drop)`;
   const traitsEl = $('revFpTraits');
   traitsEl.innerHTML = '';

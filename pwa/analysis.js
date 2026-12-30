@@ -647,11 +647,14 @@ function lookupSpeedMs(locRows, t, maxGapS = 5.0) {
 }
 
 /**
- * Compute mount-agnostic, uniform-40 Hz Car Fingerprint proxies for cross-car comparison.
+ * Compute mount-agnostic Car Fingerprint proxies with per-recording adaptive resampling.
+ * - Clean streams (<=5% drops, rate_ratio <=1.05): run at native rate (no resampling).
+ * - Irregular / frame-dropping streams: resample uniformly at effective mean Hz.
+ * - Cross-car comparison: pass opts.targetFs to align two rides to a shared rate.
  * All metrics are uncalibrated phone proxies (NOT ISO 2631-1 seat/floor compliance).
  */
 export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows, opts = {}) {
-  const targetFs = opts.targetFs ?? 40;
+  const forcedFs = opts.targetFs ?? null;
   const placement = opts.mountPlacement || 'console_rigid';
   if (!accelRows || accelRows.length < 256) {
     return { available: false, reason: 'Need at least ~15 s of IMU data for a car fingerprint.' };
@@ -663,9 +666,30 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
   const rawTs = new Float64Array(accelRows.length);
   for (let i = 0; i < accelRows.length; i++) rawTs[i] = accelRows[i].t;
-  const { ts: uts, vs: uav } = resampleUniform(rawTs, vert, targetFs);
 
-  const fftSize = 512; // 12.8 s @ 40 Hz -> 0.078 Hz bin
+  const needsUniform = forcedFs != null
+    || samp.frame_drop_pct > 5
+    || samp.rate_ratio > 1.05
+    || samp.mean_hz < 25;
+  let effectiveFs;
+  let uts;
+  let uav;
+  let resampled = false;
+  if (forcedFs != null) {
+    effectiveFs = forcedFs;
+    ({ ts: uts, vs: uav } = resampleUniform(rawTs, vert, effectiveFs));
+    resampled = true;
+  } else if (needsUniform) {
+    effectiveFs = Math.max(25, Math.min(100, Math.round(samp.mean_hz || 40)));
+    ({ ts: uts, vs: uav } = resampleUniform(rawTs, vert, effectiveFs));
+    resampled = true;
+  } else {
+    effectiveFs = samp.mean_hz;
+    uts = rawTs;
+    uav = vert;
+  }
+
+  const fftSize = effectiveFs >= 80 ? 1024 : 512;
   const hop = fftSize >> 1;
   const hann = new Float32Array(fftSize);
   let winPow = 0;
@@ -675,7 +699,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     winPow += w * w;
   }
   const norm = 2 / (fftSize * winPow);
-  const binHz = targetFs / fftSize;
+  const binHz = effectiveFs / fftSize;
   const nBins = (fftSize >> 1) + 1;
   const hasLoc = locRows && locRows.length >= 5;
 
@@ -747,7 +771,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     const b12 = bandStats(1.0, 2.0);
     const b24 = bandStats(2.0, 4.0);
     const b48 = bandStats(4.0, 8.0);
-    const b1020 = bandStats(10.0, 19.5);
+    const b1020 = bandStats(10.0, Math.min(19.5, effectiveFs * 0.48));
     return {
       windows: cnt,
       sprung_peak_hz: sp.pk,
@@ -844,9 +868,14 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   }
   if (isSeatCushion) traits.push('Seat-cushioned');
 
+  const modeLabel = `${Math.round(effectiveFs)} Hz ${resampled ? 'resampled' : 'native'}`;
+
   return {
     available: true,
-    target_fs_hz: targetFs,
+    target_fs_hz: Number(effectiveFs.toFixed(1)),
+    effective_fs_hz: Number(effectiveFs.toFixed(1)),
+    resampled,
+    mode_label: modeLabel,
     mount_placement: placement,
     quality: {
       grade: qualityGrade,

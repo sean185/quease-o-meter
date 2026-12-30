@@ -578,7 +578,7 @@
 
         <details class="acc-box" id="revFpBox">
           <summary class="acc-summary">
-            <span>Car Fingerprint (40 Hz proxy)</span>
+            <span id="revFpTitle">Car Fingerprint (proxy)</span>
             <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="acc-body">
@@ -783,6 +783,7 @@
             <li><strong>Missing ≠ silence:</strong> Pauses, backgrounding, or stalled sensors are always logged as explicit gaps — never zero.</li>
             <li><strong>ISO 2631-1 proxies only:</strong> Phone IMUs (Inertial Measurement Units — accelerometer &amp; gyroscope) cannot claim true seat/floor ISO compliance.</li>
             <li><strong>Mount requirement:</strong> Vehicle roll/pitch and longitudinal vs. lateral axes require a flat, rigid, screen-up mount (gravity-aligned vertical vs. horizontal split works regardless).</li>
+            <li><strong>Adaptive FFT resampling:</strong> Clean recordings (≤5% dropped frames) run at their native IMU rate to preserve full bandwidth and avoid unnecessary downsampling roll-off. Recordings with &gt;5% frame drops or irregular timestamps auto-resample onto a uniform grid at their effective rate so FFT frequencies do not stretch; forced shared-rate resampling is reserved for cross-car comparisons.</li>
             <li><strong>Foreground-only PWA:</strong> Browsers suspend sensors when backgrounded; Screen Wake Lock keeps the screen awake during a drive.</li>
           </ul>
         </div>
