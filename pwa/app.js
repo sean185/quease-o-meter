@@ -5316,16 +5316,30 @@ $('btnResetConfig').addEventListener('click', async () => {
   m.classList.remove('hidden');
 });
 
+let checkUpdateInFlight = false;
+let checkUpdateResetTimer = null;
+
 $('btnCheckUpdate')?.addEventListener('click', async () => {
   const btn = $('btnCheckUpdate');
-  if (btn) btn.textContent = 'Checking…';
+  if (!btn || checkUpdateInFlight) return;
+  if (checkUpdateResetTimer) {
+    clearTimeout(checkUpdateResetTimer);
+    checkUpdateResetTimer = null;
+  }
+  checkUpdateInFlight = true;
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = 'Checking…';
   let reloading = false;
   try {
+    if (!swRegistration && 'serviceWorker' in navigator) {
+      swRegistration = (await navigator.serviceWorker.getRegistration()) || null;
+    }
     if (swRegistration) {
       await swRegistration.update();
       const installing = swRegistration.installing;
       if (installing && installing.state !== 'installed' && installing.state !== 'activated' && installing.state !== 'redundant') {
-        if (btn) btn.textContent = 'Installing update…';
+        btn.textContent = 'Installing update…';
         await new Promise((resolve) => {
           const onState = () => {
             if (installing.state === 'installed' || installing.state === 'activated' || installing.state === 'redundant') {
@@ -5341,10 +5355,10 @@ $('btnCheckUpdate')?.addEventListener('click', async () => {
       if (waiting) {
         pendingSwWorker = waiting;
         if (activeSession) {
-          if (btn) btn.textContent = 'Ready — reload after ride';
+          btn.textContent = 'Ready — reload after ride';
         } else {
           reloading = true;
-          if (btn) btn.textContent = 'Reloading…';
+          btn.textContent = 'Reloading…';
           swReloadRequested = true;
           waiting.postMessage({ type: 'SKIP_WAITING' });
           setTimeout(() => window.location.reload(), 1500);
@@ -5354,14 +5368,21 @@ $('btnCheckUpdate')?.addEventListener('click', async () => {
     }
     await readPwaMeta();
     renderPwaStatus();
-    if (btn && !reloading && !(swRegistration?.waiting || pendingSwWorker)) {
-      btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Checked';
+    if (!reloading && !(swRegistration?.waiting || pendingSwWorker)) {
+      btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Up to date';
     }
   } catch {
-    if (btn) btn.textContent = 'Check failed';
-  }
-  if (!reloading) {
-    setTimeout(() => { if (btn) btn.textContent = 'Check Update'; }, 2500);
+    btn.textContent = 'Check failed';
+  } finally {
+    if (!reloading) {
+      checkUpdateInFlight = false;
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      checkUpdateResetTimer = setTimeout(() => {
+        checkUpdateResetTimer = null;
+        if (!checkUpdateInFlight) btn.textContent = 'Check Update';
+      }, 2500);
+    }
   }
 });
 
