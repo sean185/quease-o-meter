@@ -27,7 +27,7 @@
     <!-- Tablet / Desktop Left Navigation Rail (shown >= 721px) -->
     <nav id="navRail" class="nav-rail" aria-label="Primary navigation">
       <div class="rail-brand" title="Quease-o-meter">
-        <img src="./icon-192.png" alt="Quease-o-meter" class="brand-icon" />
+        <img src="./icon-192.png" alt="Quease-o-meter" width="32" height="32" decoding="async" class="brand-icon" />
       </div>
       <button type="button" class="rail-btn active" data-rail="setup">
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
@@ -55,7 +55,7 @@
   <main class="app">
     <header class="topbar">
       <div class="brand">
-        <img id="topbarBrandIcon" src="./icon-192.png" alt="" class="brand-icon mobile-only" />
+        <img id="topbarBrandIcon" src="./icon-192.png" alt="" width="32" height="32" decoding="async" class="brand-icon mobile-only" />
         <button type="button" id="topBackBtn" class="icon-btn hidden" aria-label="Go back" title="Go back">
           <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
@@ -376,21 +376,21 @@
 
               <div class="hud-metric-tiles">
                 <div class="hud-mtile">
-                  <div id="barJerk" class="hud-mtile-fill" style="width:0%"></div>
+                  <div id="barJerk" class="hud-mtile-fill" style="transform:scaleX(0)"></div>
                   <div class="hud-mtile-body">
                     <span class="hud-mtile-lbl">Jolts</span>
                     <strong id="valJerk" class="mono hud-mtile-val">0</strong>
                   </div>
                 </div>
                 <div class="hud-mtile">
-                  <div id="barSway" class="hud-mtile-fill" style="width:0%"></div>
+                  <div id="barSway" class="hud-mtile-fill" style="transform:scaleX(0)"></div>
                   <div class="hud-mtile-body">
                     <span class="hud-mtile-lbl">Sway</span>
                     <strong id="valSway" class="mono hud-mtile-val">0</strong>
                   </div>
                 </div>
                 <div class="hud-mtile">
-                  <div id="barBuild" class="hud-mtile-fill hud-mtile-fill-warn" style="width:0%"></div>
+                  <div id="barBuild" class="hud-mtile-fill hud-mtile-fill-warn" style="transform:scaleX(0)"></div>
                   <div class="hud-mtile-body">
                     <span class="hud-mtile-lbl">Buildup</span>
                     <strong id="valBuild" class="mono hud-mtile-val">0%</strong>
@@ -514,7 +514,11 @@
             <button type="button" class="rate-btn" data-rate="queasy">Queasy</button>
             <button type="button" class="rate-btn" data-rate="puked">Puked</button>
           </div>
-          <input type="text" id="revNote" class="text-input" placeholder="Optional note (e.g. tyre 260 kPa, family onboard)" />
+          <div class="row-2" style="margin-top:8px;">
+            <input type="text" id="revVehicle" class="text-input" list="revVehicleSuggestions" placeholder="Vehicle (e.g. BYD Sealion 7)" aria-label="Vehicle for this ride" />
+            <input type="text" id="revNote" class="text-input" placeholder="Note (e.g. 260 kPa, family)" aria-label="Ride note" />
+          </div>
+          <datalist id="revVehicleSuggestions"></datalist>
         </div>
       </div>
 
@@ -777,7 +781,7 @@
             <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
             <span id="labHistMeta" class="chart-meta">--</span>
           </div>
-          <canvas id="labHistCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+          <canvas id="labHistCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
         </div>
 
         <div class="audit-box">
@@ -785,7 +789,7 @@
             <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
             <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
           </div>
-          <canvas id="labWfCanvas" width="600" height="190" class="map-canvas" style="aspect-ratio: 600 / 190; cursor:default; touch-action:auto;"></canvas>
+          <canvas id="labWfCanvas" width="600" height="190" class="chart-canvas" style="aspect-ratio: 600 / 190;"></canvas>
         </div>
 
         <div class="audit-box">
@@ -793,7 +797,7 @@
             <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
             <span id="labVibMeta" class="chart-meta">--</span>
           </div>
-          <canvas id="labVibCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+          <canvas id="labVibCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
         </div>
 
         <div class="audit-box">
@@ -801,7 +805,7 @@
             <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
             <span id="labNoiseMeta" class="chart-meta">Uncalibrated ≠ dBA</span>
           </div>
-          <canvas id="labNoiseCanvas" width="600" height="220" class="map-canvas" style="aspect-ratio: 600 / 220; cursor:default; touch-action:auto;"></canvas>
+          <canvas id="labNoiseCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
         </div>
       </div>
 
@@ -846,7 +850,7 @@
           <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
         </summary>
         <div class="acc-body">
-          <p class="sub" style="margin:0; line-height:1.5;">The live needle uses <strong>streaming time-domain IIR filters + dual EMAs</strong> (fast 2 s jerk channel + slow 45 s sway RMS channel) because resolving 0.2 Hz cleanly in an FFT needs 10–25 s windows and adds lag. Offline <strong>Welch Hann-windowed FFT</strong> runs only after a ride finishes.</p>
+          <p class="sub" style="margin:0; line-height:1.5;">The live needle uses <strong>streaming time-domain IIR filters + dual EMAs</strong> (fast 2 s jerk channel + slow 20 s sway RMS channel) because resolving 0.2 Hz cleanly in an FFT needs 10–25 s windows and adds lag. Offline <strong>Welch Hann-windowed FFT</strong> runs only after a ride finishes.</p>
         </div>
       </details>
 
@@ -870,61 +874,112 @@
 
     <!-- STATE 7: GARAGE -->
     <section id="view-garage" class="view hidden">
-      <div>
-        <h1>Garage</h1>
-        <p class="sub">Vehicle profile &amp; Loadout Epochs (auto-tagged on every new journey)</p>
-      </div>
-      <div class="card">
-        <div class="form-stack">
-          <div class="row-2">
-            <label class="cmp-lbl">Vehicle Name
-              <input id="garVehicle" type="text" class="text-input" placeholder="BYD M6" />
-            </label>
-            <label class="cmp-lbl">Powertrain
-              <select id="garPowertrain" class="text-input">
-                <option value="EV">EV</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="ICE">ICE (Petrol/Diesel)</option>
-                <option value="Other">Other</option>
-              </select>
-            </label>
-          </div>
-          <label class="cmp-lbl">Default Phone Placement
-            <select id="garPlacement" class="text-input">
-              <option value="console_rigid">Center Console / Flatbed (Rigid)</option>
-              <option value="dash_vent">Dashboard / Vent Mount</option>
-              <option value="front_seat_cushion">Front Passenger Seat (Cushion)</option>
-              <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
-              <option value="handheld">Handheld / Pocket</option>
-            </select>
-          </label>
-          <div class="row-2">
-            <label class="cmp-lbl">Tyre Size
-              <input id="garTyreSize" type="text" class="text-input" placeholder="225/55 R17" />
-            </label>
-            <label class="cmp-lbl">Cold Pressure (kPa)
-              <input id="garPressure" type="number" class="text-input" placeholder="260" />
-            </label>
-          </div>
-          <label class="cmp-lbl">Default Load Note
-            <input id="garLoad" type="text" class="text-input" placeholder="Solo / Family onboard" />
-          </label>
-          <button type="button" id="btnSaveGarage" class="btn-primary">Save Vehicle Profile</button>
-          <p id="garMsg" class="sub text-calm hidden"></p>
+      <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+        <div>
+          <h1>Garage</h1>
+          <p class="sub">Multi-car comfort stat cards &amp; Loadouts (stored locally)</p>
         </div>
+        <button type="button" id="btnAddCar" class="btn-mini">+ Add Car</button>
+      </div>
+
+      <div id="garCarChips" class="car-chips"></div>
+      <div id="garDiscoveredRow" class="car-chips hidden"></div>
+
+      <!-- Screenshot-ready Vehicle Comfort & Chassis Stat Card -->
+      <div id="garStatCard" class="stat-card">
+        <div class="stat-card-hero">
+          <button type="button" id="garAvatarBox" class="stat-avatar" aria-label="Upload car photo">
+            <img id="garAvatarImg" class="hidden" alt="Car avatar" />
+            <svg id="garAvatarPlaceholder" class="stat-avatar-svg" viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 26l4-10c1.2-3 3.5-5 7-5h22c3.5 0 6 2 7.5 5l5.5 4c2 1.2 3 3 3 5.5V28H7v-2z"/>
+              <circle cx="19" cy="29" r="4.5"/>
+              <circle cx="47" cy="29" r="4.5"/>
+              <path d="M16 19h28"/>
+            </svg>
+          </button>
+          <div class="stat-card-id">
+            <div class="stat-card-title-row">
+              <h2 id="garCardName" class="stat-card-name">BYD M6</h2>
+              <span id="garCardConf" class="pill">Provisional</span>
+            </div>
+            <div id="garCardSpec" class="stat-card-spec">EV · 225/55 R17 · 260 kPa</div>
+            <div id="garCardLoadout" class="stat-card-loadout">Loadout: Baseline Loadout</div>
+          </div>
+          <div class="stat-overall-box">
+            <div id="garCardOverall" class="stat-overall-val mono">--</div>
+            <div class="stat-overall-lbl">COMFORT</div>
+          </div>
+        </div>
+        <div id="garCardClass" class="stat-card-class">Calculating steady-cruise stats…</div>
+        <div id="garCardBars" class="stat-bars"></div>
+        <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
+      </div>
+
+      <div class="stat-card-actions">
+        <input type="file" id="garAvatarInput" accept="image/*" class="hidden" />
+        <button type="button" id="btnUploadAvatar" class="btn-mini">Upload Car Photo</button>
+        <button type="button" id="btnRemoveAvatar" class="btn-mini hidden">Remove Photo</button>
+        <button type="button" id="btnDeleteCar" class="btn-mini btn-danger hidden" style="margin-left:auto;">Delete Car</button>
       </div>
 
       <div class="card">
         <div class="row-between">
-          <h2>Loadout Epochs</h2>
+          <h2>Loadouts</h2>
           <span class="pill" id="garActivePill">Active</span>
         </div>
+        <p class="sub" style="margin:0 0 8px;">Track tyre pressure, tyres, suspension, or cabin setups for this car.</p>
         <div id="garEpochList" class="saved-list"></div>
         <div class="row-2" style="grid-template-columns: 1fr auto;">
-          <input id="garNewEpoch" type="text" class="text-input" placeholder="New setup (e.g. New tyres / 240 kPa)" />
-          <button type="button" id="btnAddEpoch" class="btn-secondary" style="width:auto; padding:0 16px;">Start</button>
+          <input id="garNewEpoch" type="text" class="text-input" placeholder="New loadout (e.g. Comfort tyres / 240 kPa)" />
+          <button type="button" id="btnAddEpoch" class="btn-secondary" style="width:auto; padding:0 16px;">Add</button>
         </div>
       </div>
+
+      <details class="acc-box" open>
+        <summary class="acc-summary">
+          <span>Vehicle Profile Details</span>
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="acc-body">
+          <div class="form-stack">
+            <div class="row-2">
+              <label class="cmp-lbl">Vehicle Name
+                <input id="garVehicle" type="text" class="text-input" placeholder="BYD M6" />
+              </label>
+              <label class="cmp-lbl">Powertrain
+                <select id="garPowertrain" class="text-input">
+                  <option value="EV">EV</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="ICE">ICE (Petrol/Diesel)</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+            </div>
+            <label class="cmp-lbl">Default Phone Placement
+              <select id="garPlacement" class="text-input">
+                <option value="console_rigid">Center Console / Flatbed (Rigid)</option>
+                <option value="dash_vent">Dashboard / Vent Mount</option>
+                <option value="front_seat_cushion">Front Passenger Seat (Cushion)</option>
+                <option value="rear_seat_cushion">Rear Seat (Cushion)</option>
+                <option value="handheld">Handheld / Pocket</option>
+              </select>
+            </label>
+            <div class="row-2">
+              <label class="cmp-lbl">Tyre Size
+                <input id="garTyreSize" type="text" class="text-input" placeholder="225/55 R17" />
+              </label>
+              <label class="cmp-lbl">Cold Pressure (kPa)
+                <input id="garPressure" type="number" class="text-input" placeholder="260" />
+              </label>
+            </div>
+            <label class="cmp-lbl">Default Load Note
+              <input id="garLoad" type="text" class="text-input" placeholder="Solo / Family onboard" />
+            </label>
+            <button type="button" id="btnSaveGarage" class="btn-primary">Save Vehicle Profile</button>
+            <p id="garMsg" class="sub text-calm hidden"></p>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- STATE 8: SETTINGS -->

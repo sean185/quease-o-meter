@@ -59,46 +59,27 @@ export function detectEvents(accelRows, gravityRows, timeline, opts = {}) {
   const candidates = [];
 
   if (accelRows && accelRows.length > 10) {
-    const { vert, horiz } = splitVertHoriz(accelRows, gravityRows);
+    const { vert, horiz } = opts.precomputed?.vert && opts.precomputed?.horiz
+      ? opts.precomputed
+      : splitVertHoriz(accelRows, gravityRows);
     for (let i = 0; i < accelRows.length; i++) {
-      const t = accelRows[i].t;
       const av = Math.abs(vert[i]);
       const ah = horiz[i];
       if (av >= vertThresh) {
-        candidates.push({
-          t,
-          mmss: formatMmss(t),
-          type: 'bump',
-          label: 'Vertical Bump',
-          value: Number(av.toFixed(2)),
-          unit: 'm/s²'
-        });
+        candidates.push({ t: accelRows[i].t, type: 'bump', value: av });
       }
       if (ah >= horizThresh) {
-        candidates.push({
-          t,
-          mmss: formatMmss(t),
-          type: 'surge',
-          label: 'Horiz Surge / Brake',
-          value: Number(ah.toFixed(2)),
-          unit: 'm/s²'
-        });
+        candidates.push({ t: accelRows[i].t, type: 'surge', value: ah });
       }
     }
   }
 
   // Also include watch/rough QScore peaks from 1 Hz timeline
   if (timeline && timeline.length > 0) {
-    for (const p of timeline) {
+    for (let i = 0; i < timeline.length; i++) {
+      const p = timeline[i];
       if (p.nausea_proxy >= 30) {
-        candidates.push({
-          t: p.t,
-          mmss: formatMmss(p.t),
-          type: 'qpeak',
-          label: p.nausea_proxy >= 60 ? 'Rough QScore Peak' : 'Watch QScore Peak',
-          value: Number(p.nausea_proxy.toFixed(1)),
-          unit: 'Q'
-        });
+        candidates.push({ t: p.t, type: 'qpeak', value: p.nausea_proxy });
       }
     }
   }
@@ -106,48 +87,83 @@ export function detectEvents(accelRows, gravityRows, timeline, opts = {}) {
   // Sort strongest within each type first, then merge nearby duplicates of the same type
   candidates.sort((a, b) => b.value - a.value);
   const kept = [];
-  for (const c of candidates) {
-    const dup = kept.some((k) => k.type === c.type && Math.abs(k.t - c.t) < mergeS);
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    let dup = false;
+    for (let j = 0; j < kept.length; j++) {
+      if (kept[j].type === c.type && Math.abs(kept[j].t - c.t) < mergeS) {
+        dup = true;
+        break;
+      }
+    }
     if (dup) continue;
-    kept.push(c);
+    if (c.type === 'bump') {
+      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'bump', label: 'Vertical Bump', value: Number(c.value.toFixed(2)), unit: 'm/s²' });
+    } else if (c.type === 'surge') {
+      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'surge', label: 'Horiz Surge / Brake', value: Number(c.value.toFixed(2)), unit: 'm/s²' });
+    } else {
+      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'qpeak', label: c.value >= 60 ? 'Rough QScore Peak' : 'Watch QScore Peak', value: Number(c.value.toFixed(1)), unit: 'Q' });
+    }
     if (kept.length >= maxEvents) break;
   }
   kept.sort((a, b) => a.t - b.t);
   return kept;
 }
 
-/**
- * In-place iterative radix-2 Cooley-Tukey FFT.
- */
-function fftRadix2(re, im) {
-  const n = re.length;
+const FFT_PLAN_CACHE = new Map();
+
+function getFftPlan(n) {
+  let plan = FFT_PLAN_CACHE.get(n);
+  if (plan) return plan;
+  const rev = new Uint16Array(n);
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
+    rev[i] = j;
+  }
+  const cos = new Float64Array(n >> 1);
+  const sin = new Float64Array(n >> 1);
+  for (let k = 0; k < (n >> 1); k++) {
+    const ang = (-2 * Math.PI * k) / n;
+    cos[k] = Math.cos(ang);
+    sin[k] = Math.sin(ang);
+  }
+  plan = { rev, cos, sin };
+  FFT_PLAN_CACHE.set(n, plan);
+  return plan;
+}
+
+/**
+ * In-place iterative radix-2 Cooley-Tukey FFT with cached bit-reversal & twiddles.
+ */
+function fftRadix2(re, im) {
+  const n = re.length;
+  const { rev, cos, sin } = getFftPlan(n);
+  for (let i = 1; i < n; i++) {
+    const j = rev[i];
     if (i < j) {
       const tr = re[i]; re[i] = re[j]; re[j] = tr;
       const ti = im[i]; im[i] = im[j]; im[j] = ti;
     }
   }
   for (let len = 2; len <= n; len <<= 1) {
-    const ang = (-2 * Math.PI) / len;
-    const wRe = Math.cos(ang);
-    const wIm = Math.sin(ang);
+    const half = len >> 1;
+    const step = n / len;
     for (let i = 0; i < n; i += len) {
-      let curRe = 1, curIm = 0;
-      const half = len >> 1;
       for (let k = 0; k < half; k++) {
-        const uRe = re[i + k], uIm = im[i + k];
-        const vRe = re[i + k + half] * curRe - im[i + k + half] * curIm;
-        const vIm = re[i + k + half] * curIm + im[i + k + half] * curRe;
-        re[i + k] = uRe + vRe;
-        im[i + k] = uIm + vIm;
-        re[i + k + half] = uRe - vRe;
-        im[i + k + half] = uIm - vIm;
-        const nextRe = curRe * wRe - curIm * wIm;
-        curIm = curRe * wIm + curIm * wRe;
-        curRe = nextRe;
+        const tw = k * step;
+        const curRe = cos[tw];
+        const curIm = sin[tw];
+        const idxU = i + k;
+        const idxV = idxU + half;
+        const uRe = re[idxU], uIm = im[idxU];
+        const vRe = re[idxV] * curRe - im[idxV] * curIm;
+        const vIm = re[idxV] * curIm + im[idxV] * curRe;
+        re[idxU] = uRe + vRe;
+        im[idxU] = uIm + vIm;
+        re[idxV] = uRe - vRe;
+        im[idxV] = uIm - vIm;
       }
     }
   }
@@ -170,20 +186,27 @@ export function auditSampling(rows) {
   if (n < 2) return { mean_hz: 0, median_hz: 0, frame_drop_pct: 0, rate_ratio: 1 };
   const span = Math.max(rows[n - 1].t - rows[0].t, 1e-6);
   const meanHz = (n - 1) / span;
-  const dts = [];
+  const dtsBuf = new Float64Array(n - 1);
+  let m = 0;
   for (let i = 1; i < n; i++) {
     const dt = rows[i].t - rows[i - 1].t;
-    if (dt > 0) dts.push(dt);
+    if (dt > 0) dtsBuf[m++] = dt;
   }
-  if (!dts.length) return { mean_hz: Number(meanHz.toFixed(2)), median_hz: 0, frame_drop_pct: 0, rate_ratio: 1 };
-  const sorted = dts.slice().sort((a, b) => a - b);
-  const medDt = sorted[sorted.length >> 1];
+  if (!m) return { mean_hz: Number(meanHz.toFixed(2)), median_hz: 0, frame_drop_pct: 0, rate_ratio: 1 };
+  const sorted = dtsBuf.subarray(0, m);
+  sorted.sort();
+  const medDt = sorted[m >> 1];
   const medHz = medDt > 0 ? 1 / medDt : meanHz;
-  let drops = 0;
-  for (let i = 0; i < dts.length; i++) {
-    if (dts[i] > 1.5 * medDt) drops++;
+  const dropThresh = 1.5 * medDt;
+  // Sorted array: count tail elements > 1.5 * medDt via binary search
+  let lo = 0, hi = m;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] <= dropThresh) lo = mid + 1;
+    else hi = mid;
   }
-  const dropPct = (drops / dts.length) * 100;
+  const drops = m - lo;
+  const dropPct = (drops / m) * 100;
   const ratio = meanHz > 1e-6 ? medHz / meanHz : 1;
   return {
     mean_hz: Number(meanHz.toFixed(2)),
@@ -250,7 +273,7 @@ export function detectQuantizationStep(accelRows) {
  * Automatically resamples irregular-dt streams onto a uniform grid before FFT.
  * Honestly flags bands exceeding Nyquist (~fs / 2).
  */
-export function computeVibBands(accelRows, gravityRows) {
+export function computeVibBands(accelRows, gravityRows, opts = {}) {
   if (!accelRows || accelRows.length < 128) {
     return {
       available: false,
@@ -262,8 +285,8 @@ export function computeVibBands(accelRows, gravityRows) {
     };
   }
 
-  const samp = auditSampling(accelRows);
-  const { vert: rawVert } = splitVertHoriz(accelRows, gravityRows);
+  const samp = opts.precomputed?.sampling || auditSampling(accelRows);
+  const rawVert = opts.precomputed?.vert || splitVertHoriz(accelRows, gravityRows).vert;
   let fs = samp.median_hz || samp.mean_hz;
   let vert = rawVert;
   let resampled = false;
@@ -710,19 +733,33 @@ export function filterAccurateGps(locRows, maxAccM = MAX_GPS_PLOT_ACCURACY_M) {
  * Find accurate GPS coordinate at time tSec (only if within maxGapS of a fix).
  */
 export function gpsAtTime(locRows, tSec, maxGapS = 5.0, maxAccM = MAX_GPS_PLOT_ACCURACY_M) {
-  if (!locRows || locRows.length === 0) return null;
-  let best = null;
-  let bestDt = Infinity;
-  for (let i = 0; i < locRows.length; i++) {
-    const r = locRows[i];
-    if (r.accuracy != null && Number.isFinite(r.accuracy) && r.accuracy > maxAccM) continue;
-    const dt = Math.abs(r.t - tSec);
-    if (dt < bestDt) {
-      bestDt = dt;
-      best = r;
-    }
+  const n = locRows ? locRows.length : 0;
+  if (n === 0) return null;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (locRows[mid].t < tSec) lo = mid + 1;
+    else hi = mid;
   }
-  if (!best || bestDt > maxGapS) return null;
+  let best = null;
+  let bestDt = maxGapS;
+  // Scan outward from lo within maxGapS until timestamps exceed bestDt
+  for (let i = lo; i < n; i++) {
+    const r = locRows[i];
+    const dt = Math.abs(r.t - tSec);
+    if (dt > bestDt) break;
+    if (r.accuracy != null && Number.isFinite(r.accuracy) && r.accuracy > maxAccM) continue;
+    best = r;
+    bestDt = dt;
+  }
+  for (let i = lo - 1; i >= 0; i--) {
+    const r = locRows[i];
+    const dt = Math.abs(r.t - tSec);
+    if (dt > bestDt) break;
+    if (r.accuracy != null && Number.isFinite(r.accuracy) && r.accuracy > maxAccM) continue;
+    best = r;
+    bestDt = dt;
+  }
   return best;
 }
 
@@ -733,6 +770,8 @@ export function annotateEventsWithInfra(events, locRows, infra, radiusM = 35) {
   if (!events || events.length === 0) return [];
   const humps = infra?.layers?.RoadHump || [];
   const strips = infra?.layers?.SpeedRegulatingStrip || [];
+  // Cheap degree bounding box (~1.3x safety margin around equator/SG) to skip 99.9% of trig
+  const degMargin = (radiusM / 111000) * 1.3;
 
   return events.map((ev) => {
     if (ev.type !== 'bump' || !locRows || locRows.length === 0) return ev;
@@ -741,41 +780,48 @@ export function annotateEventsWithInfra(events, locRows, infra, radiusM = 35) {
 
     let bestType = null;
     let bestD = radiusM;
+    const fLat = fix.lat, fLon = fix.lon;
     for (let i = 0; i < humps.length; i++) {
-      const d = distMeters(fix.lat, fix.lon, humps[i][0], humps[i][1]);
+      const h = humps[i];
+      if (Math.abs(fLat - h[0]) > degMargin || Math.abs(fLon - h[1]) > degMargin) continue;
+      const d = distMeters(fLat, fLon, h[0], h[1]);
       if (d <= bestD) { bestD = d; bestType = 'road_hump'; }
     }
     for (let i = 0; i < strips.length; i++) {
-      const d = distMeters(fix.lat, fix.lon, strips[i][0], strips[i][1]);
+      const s = strips[i];
+      if (Math.abs(fLat - s[0]) > degMargin || Math.abs(fLon - s[1]) > degMargin) continue;
+      const d = distMeters(fLat, fLon, s[0], s[1]);
       if (d <= bestD) { bestD = d; bestType = 'speed_strip'; }
     }
     if (bestType) {
-      return { ...ev, lat: fix.lat, lon: fix.lon, infra: bestType, infra_dist_m: Math.round(bestD) };
+      return { ...ev, lat: fLat, lon: fLon, infra: bestType, infra_dist_m: Math.round(bestD) };
     }
-    return { ...ev, lat: fix.lat, lon: fix.lon, infra: 'unmapped_bump', infra_dist_m: null };
+    return { ...ev, lat: fLat, lon: fLon, infra: 'unmapped_bump', infra_dist_m: null };
   });
 }
 
 /**
  * Driver Style proxy (separates driving inputs from road bumps via horizontal jerk P50/P95).
  */
-export function computeDriverStyle(accelRows, gravityRows) {
+export function computeDriverStyle(accelRows, gravityRows, opts = {}) {
   if (!accelRows || accelRows.length < 30) {
     return { available: false, label: 'Insufficient data', p50_jerk: 0, p95_jerk: 0 };
   }
-  const { horiz } = splitVertHoriz(accelRows, gravityRows);
-  const jerks = [];
+  const horiz = opts.precomputed?.horiz || splitVertHoriz(accelRows, gravityRows).horiz;
+  const jerksBuf = new Float32Array(accelRows.length - 1);
+  let m = 0;
   for (let i = 1; i < accelRows.length; i++) {
     const dt = accelRows[i].t - accelRows[i - 1].t;
     if (dt < 0.004 || dt > 0.25) continue;
-    jerks.push(Math.abs((horiz[i] - horiz[i - 1]) / dt));
+    jerksBuf[m++] = Math.abs((horiz[i] - horiz[i - 1]) / dt);
   }
-  if (jerks.length < 10) {
+  if (m < 10) {
     return { available: false, label: 'Insufficient data', p50_jerk: 0, p95_jerk: 0 };
   }
-  jerks.sort((a, b) => a - b);
-  const p50 = jerks[Math.floor(jerks.length * 0.5)];
-  const p95 = jerks[Math.floor(jerks.length * 0.95)];
+  const jerks = jerksBuf.subarray(0, m);
+  jerks.sort();
+  const p50 = jerks[Math.floor(m * 0.5)];
+  const p95 = jerks[Math.floor(m * 0.95)];
   let label = 'Gentle';
   if (p50 >= 1.1) label = 'Aggressive';
   else if (p50 >= 0.75) label = 'Brisk';
@@ -823,14 +869,24 @@ export function discoverSegments(journeysWithLoc, cellDeg = 0.00055, minTrips = 
   for (const startKey of shared) {
     if (visited.has(startKey)) continue;
     const queue = [startKey];
+    let qi = 0;
     visited.add(startKey);
-    const comp = [];
+    const cellCoords = [];
     const tripIds = new Set();
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      comp.push(cur);
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    while (qi < queue.length) {
+      const cur = queue[qi++];
       for (const tid of cellMap.get(cur)) tripIds.add(tid);
-      const [cy, cx] = cur.split(',').map(Number);
+      const comma = cur.indexOf(',');
+      const cy = Number(cur.slice(0, comma));
+      const cx = Number(cur.slice(comma + 1));
+      const lat = (cy + 0.5) * cellDeg;
+      const lon = (cx + 0.5) * cellDeg;
+      cellCoords.push([lat, lon]);
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           if (dx === 0 && dy === 0) continue;
@@ -842,23 +898,17 @@ export function discoverSegments(journeysWithLoc, cellDeg = 0.00055, minTrips = 
         }
       }
     }
-    const approxLengthM = Math.round(comp.length * 60);
+    const approxLengthM = Math.round(cellCoords.length * 60);
     if (approxLengthM < 120) continue;
     const nTrips = tripIds.size;
-    const cellCoords = comp.map((k) => {
-      const [cy, cx] = k.split(',').map(Number);
-      return [(cy + 0.5) * cellDeg, (cx + 0.5) * cellDeg];
-    });
-    const lats = cellCoords.map((p) => p[0]);
-    const lons = cellCoords.map((p) => p[1]);
     segments.push({
       id: `SEG-${String(segments.length + 1).padStart(2, '0')}`,
       trip_ids: Array.from(tripIds),
       n_trips: nTrips,
       approx_length_m: approxLengthM,
-      cells: comp.length,
+      cells: cellCoords.length,
       cell_coords: cellCoords,
-      bounds: [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)],
+      bounds: [minLat, maxLat, minLon, maxLon],
       ...unlockTierForCount(nTrips)
     });
   }
@@ -874,16 +924,17 @@ export function detectHandlingWindows(gravityRows, gyroRows, opts = {}) {
   const tiltDegThresh = opts.tiltDegThresh ?? 12.0;
   const gyroThresh = opts.gyroThresh ?? 1.2;
   const mergeGapS = opts.mergeGapS ?? 3.0;
-  const flaggedTimes = [];
+  const gravFlags = [];
+  const gyroFlags = [];
 
   if (gravityRows && gravityRows.length > 20) {
     // Reference gravity unit vector from middle 60% of ride
     const i0 = Math.floor(gravityRows.length * 0.2);
     const i1 = Math.max(i0 + 1, Math.floor(gravityRows.length * 0.8));
-    let rx = 0, ry = 0, rz = 0, cnt = 0;
+    let rx = 0, ry = 0, rz = 0;
     for (let i = i0; i < i1; i++) {
       const g = gravityRows[i];
-      rx += g.x; ry += g.y; rz += g.z; cnt++;
+      rx += g.x; ry += g.y; rz += g.z;
     }
     const rn = Math.sqrt(rx * rx + ry * ry + rz * rz);
     if (rn > 1e-6) {
@@ -894,7 +945,7 @@ export function detectHandlingWindows(gravityRows, gyroRows, opts = {}) {
         const gn = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z);
         if (gn > 1e-6) {
           const dot = (g.x * rx + g.y * ry + g.z * rz) / gn;
-          if (dot < cosThresh) flaggedTimes.push(g.t);
+          if (dot < cosThresh) gravFlags.push(g.t);
         }
       }
     }
@@ -904,12 +955,20 @@ export function detectHandlingWindows(gravityRows, gyroRows, opts = {}) {
     for (let i = 0; i < gyroRows.length; i += 2) {
       const w = gyroRows[i];
       const mag = Math.sqrt(w.x * w.x + w.y * w.y + w.z * w.z);
-      if (mag > gyroThresh) flaggedTimes.push(w.t);
+      if (mag > gyroThresh) gyroFlags.push(w.t);
     }
   }
 
-  if (!flaggedTimes.length) return [];
-  flaggedTimes.sort((a, b) => a - b);
+  // Linear O(N) merge of two already-sorted timestamp lists
+  const totalFlags = gravFlags.length + gyroFlags.length;
+  if (!totalFlags) return [];
+  const flaggedTimes = new Float64Array(totalFlags);
+  let gi = 0, wi = 0, fi = 0;
+  while (gi < gravFlags.length && wi < gyroFlags.length) {
+    flaggedTimes[fi++] = gravFlags[gi] <= gyroFlags[wi] ? gravFlags[gi++] : gyroFlags[wi++];
+  }
+  while (gi < gravFlags.length) flaggedTimes[fi++] = gravFlags[gi++];
+  while (wi < gyroFlags.length) flaggedTimes[fi++] = gyroFlags[wi++];
   const windows = [];
   let s = flaggedTimes[0], e = flaggedTimes[0];
   for (let i = 1; i < flaggedTimes.length; i++) {
@@ -971,9 +1030,34 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     return { available: false, reason: 'Need at least ~15 s of IMU data for a car fingerprint.' };
   }
 
-  const samp = auditSampling(accelRows);
+  const samp = opts.precomputed?.sampling || auditSampling(accelRows);
   const quant = detectQuantizationStep(accelRows);
-  const { vert } = splitVertHoriz(accelRows, gravityRows);
+  const split = opts.precomputed?.vert && opts.precomputed?.horiz
+    ? opts.precomputed
+    : splitVertHoriz(accelRows, gravityRows);
+  const vert = split.vert;
+  const horiz = split.horiz;
+  const steadyEnabled = opts.steadyCruise !== false;
+  const infraHumps = opts.infra?.layers?.RoadHump || [];
+  const infraStrips = opts.infra?.layers?.SpeedRegulatingStrip || [];
+  const hasInfra = infraHumps.length > 0 || infraStrips.length > 0;
+  const humpDegMargin = (35 / 111000) * 1.3;
+
+  const isNearMappedHump = (tSec) => {
+    if (!hasInfra || !locRows || !locRows.length) return false;
+    const fix = gpsAtTime(locRows, tSec, 4.0);
+    if (!fix) return false;
+    const fLat = fix.lat, fLon = fix.lon;
+    for (let i = 0; i < infraHumps.length; i++) {
+      const h = infraHumps[i];
+      if (Math.abs(fLat - h[0]) <= humpDegMargin && Math.abs(fLon - h[1]) <= humpDegMargin && distMeters(fLat, fLon, h[0], h[1]) <= 35) return true;
+    }
+    for (let i = 0; i < infraStrips.length; i++) {
+      const s = infraStrips[i];
+      if (Math.abs(fLat - s[0]) <= humpDegMargin && Math.abs(fLon - s[1]) <= humpDegMargin && distMeters(fLat, fLon, s[0], s[1]) <= 35) return true;
+    }
+    return false;
+  };
 
   const rawTs = new Float64Array(accelRows.length);
   for (let i = 0; i < accelRows.length; i++) rawTs[i] = accelRows[i].t;
@@ -1016,8 +1100,25 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
   const buckets = { stopped: new Float64Array(nBins), urban: new Float64Array(nBins), highway: new Float64Array(nBins), all: new Float64Array(nBins) };
   const counts = { stopped: 0, urban: 0, highway: 0, all: 0 };
+  const steadyBuckets = { urban: new Float64Array(nBins), highway: new Float64Array(nBins) };
+  const steadyCounts = { urban: 0, highway: 0 };
+  const steadyWinRms = {
+    urban: { r12: [], r24: [], r48: [], r1020: [] },
+    highway: { r12: [], r24: [], r48: [], r1020: [] }
+  };
+  let steadyTotalMoving = 0;
+  let steadyKeptMoving = 0;
+  let humpsExcluded = 0;
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
+
+  const k12_0 = Math.max(1, Math.floor(1.0 / binHz)), k12_1 = Math.min(nBins - 1, Math.ceil(2.0 / binHz));
+  const k24_0 = Math.max(1, Math.floor(2.0 / binHz)), k24_1 = Math.min(nBins - 1, Math.ceil(4.0 / binHz));
+  const k48_0 = Math.max(1, Math.floor(4.0 / binHz)), k48_1 = Math.min(nBins - 1, Math.ceil(8.0 / binHz));
+  const k1020_0 = Math.max(1, Math.floor(10.0 / binHz)), k1020_1 = Math.min(nBins - 1, Math.ceil(Math.min(19.5, effectiveFs * 0.48) / binHz));
+
+  let ahCursor = 0;
+  const nAccel = accelRows.length;
 
   for (let s = 0; s + fftSize <= uav.length; s += hop) {
     let mean = 0;
@@ -1029,6 +1130,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     }
     fftRadix2(re, im);
 
+    const tWinStart = uts[s];
+    const tWinEnd = uts[s + fftSize - 1];
     const centerT = uts[s + (fftSize >> 1)];
     const spMs = hasLoc ? lookupSpeedMs(locRows, centerT, 5.0) : null;
     const kmh = spMs != null ? spMs * 3.6 : null;
@@ -1038,21 +1141,65 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       else if (kmh >= 20 && kmh < 55) b = 'urban';
       else if (kmh >= 70) b = 'highway';
     }
+
+    // Layer 1 steady-cruise & mapped-hump gate for moving buckets (isolates chassis from overtaking pulls & humps)
+    let isSteady = false;
+    if (steadyEnabled && (b === 'urban' || b === 'highway')) {
+      steadyTotalMoving++;
+      while (ahCursor < nAccel && accelRows[ahCursor].t < tWinStart) ahCursor++;
+      let ahSum = 0, ahCnt = 0;
+      for (let i = ahCursor; i < nAccel && accelRows[i].t <= tWinEnd; i += 8) {
+        ahSum += horiz[i];
+        ahCnt++;
+      }
+      const meanAh = ahCnt > 0 ? ahSum / ahCnt : 0;
+      const spStart = hasLoc ? lookupSpeedMs(locRows, tWinStart, 4.0) : null;
+      const spEnd = hasLoc ? lookupSpeedMs(locRows, tWinEnd, 4.0) : null;
+      const dKmh = (spStart != null && spEnd != null) ? Math.abs(spEnd - spStart) * 3.6 : 0;
+      const nearHump = isNearMappedHump(centerT) || isNearMappedHump(tWinStart + 2) || isNearMappedHump(tWinEnd - 2);
+      if (nearHump) humpsExcluded++;
+      if (!nearHump && meanAh <= 1.0 && dKmh <= 10.0) {
+        isSteady = true;
+        steadyKeptMoving++;
+      }
+    }
+
     counts.all++;
     const allArr = buckets.all;
     const bArr = b ? buckets[b] : null;
+    const sbArr = isSteady ? steadyBuckets[b] : null;
     if (b) counts[b]++;
+    if (isSteady) steadyCounts[b]++;
+
+    let s12 = 0, s24 = 0, s48 = 0, s1020 = 0;
     for (let k = 0; k < nBins; k++) {
       const p = (re[k] * re[k] + im[k] * im[k]) * norm;
       allArr[k] += p;
       if (bArr) bArr[k] += p;
+      if (sbArr) {
+        sbArr[k] += p;
+        if (k >= k12_0 && k <= k12_1) s12 += p;
+        if (k >= k24_0 && k <= k24_1) s24 += p;
+        if (k >= k48_0 && k <= k48_1) s48 += p;
+        if (k >= k1020_0 && k <= k1020_1) s1020 += p;
+      }
+    }
+    if (isSteady) {
+      steadyWinRms[b].r12.push(Math.sqrt(Math.max(0, s12)));
+      steadyWinRms[b].r24.push(Math.sqrt(Math.max(0, s24)));
+      steadyWinRms[b].r48.push(Math.sqrt(Math.max(0, s48)));
+      steadyWinRms[b].r1020.push(Math.sqrt(Math.max(0, s1020)));
     }
   }
 
+  const usedSteadyUrban = steadyEnabled && steadyCounts.urban >= 2;
+  const usedSteadyHwy = steadyEnabled && steadyCounts.highway >= 2;
+
   function summarizeBucket(name) {
-    const cnt = counts[name];
+    const useSteady = (name === 'urban' && usedSteadyUrban) || (name === 'highway' && usedSteadyHwy);
+    const cnt = useSteady ? steadyCounts[name] : counts[name];
     if (!cnt) return null;
-    const arr = buckets[name];
+    const arr = useSteady ? steadyBuckets[name] : buckets[name];
     const ms = new Float64Array(nBins);
     for (let k = 0; k < nBins; k++) ms[k] = arr[k] / cnt;
 
@@ -1083,16 +1230,22 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     const b24 = bandStats(2.0, 4.0);
     const b48 = bandStats(4.0, 8.0);
     const b1020 = bandStats(10.0, Math.min(19.5, effectiveFs * 0.48));
+    // Prefer median across steady-cruise windows so a single pothole/joint doesn't skew the car score
+    const r12 = useSteady && steadyWinRms[name].r12.length >= 2 ? Number(medianOf(steadyWinRms[name].r12).toFixed(4)) : b12.rms;
+    const r24 = useSteady && steadyWinRms[name].r24.length >= 2 ? Number(medianOf(steadyWinRms[name].r24).toFixed(4)) : b24.rms;
+    const r48 = useSteady && steadyWinRms[name].r48.length >= 2 ? Number(medianOf(steadyWinRms[name].r48).toFixed(4)) : b48.rms;
+    const r1020 = useSteady && steadyWinRms[name].r1020.length >= 2 ? Number(medianOf(steadyWinRms[name].r1020).toFixed(4)) : b1020.rms;
     return {
       windows: cnt,
+      steady_gated: useSteady,
       sprung_peak_hz: sp.pk,
       wheel_hop_peak_hz: wh.pk,
-      rms_1_2: b12.rms,
-      rms_2_4: b24.rms,
-      rms_4_8: b48.rms,
-      rms_10_20: b1020.rms,
-      ratio_1_2_to_2_4: b12.rms != null && b24.rms > 1e-6 ? Number((b12.rms / b24.rms).toFixed(2)) : null,
-      ratio_4_8_to_10_20: b48.rms != null && b1020.rms > 1e-6 ? Number((b48.rms / b1020.rms).toFixed(2)) : null
+      rms_1_2: r12,
+      rms_2_4: r24,
+      rms_4_8: r48,
+      rms_10_20: r1020,
+      ratio_1_2_to_2_4: r12 != null && r24 > 1e-6 ? Number((r12 / r24).toFixed(2)) : null,
+      ratio_4_8_to_10_20: r48 != null && r1020 > 1e-6 ? Number((r48 / r1020).toFixed(2)) : null
     };
   }
 
@@ -1197,6 +1350,13 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     mode_label: modeLabel,
     mount_placement: placement,
     mount_stability: mountStability,
+    steady_gate: {
+      enabled: steadyEnabled,
+      kept: steadyKeptMoving,
+      total: steadyTotalMoving,
+      humps_excluded: humpsExcluded,
+      fallback: steadyEnabled && steadyTotalMoving > 0 && !usedSteadyUrban && !usedSteadyHwy
+    },
     quality: {
       grade: qualityGrade,
       mean_hz: samp.mean_hz,
@@ -1219,11 +1379,114 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 }
 
 /**
+ * Pool rigid-mount Car Fingerprints for a vehicle into a Gran Turismo–style
+ * Comfort & Chassis Stat Card (0–100 proxy scales; Cabin Quietness locked until calibrated).
+ */
+export function computeVehicleStatCard(fingerprints) {
+  const valid = [];
+  let excludedLoose = 0;
+  for (const fp of (fingerprints || [])) {
+    if (!fp || !fp.available) continue;
+    if (fp.mount_stability?.likely_handheld || fp.mount_placement === 'handheld') {
+      excludedLoose++;
+      continue;
+    }
+    valid.push(fp);
+  }
+
+  const n = valid.length;
+  const conf = n >= 5
+    ? { tier: 'verified', label: `Verified · N=${n}` }
+    : (n >= 3 ? { tier: 'early', label: `Early Trend · N=${n}` }
+      : (n >= 1 ? { tier: 'provisional', label: `Provisional · N=${n}` }
+        : { tier: 'none', label: 'No Rigid Rides' }));
+
+  if (n === 0) {
+    return {
+      available: false,
+      n_rigid: 0,
+      n_excluded_loose: excludedLoose,
+      confidence: conf,
+      overall: null,
+      car_class: 'Unrated',
+      stats: []
+    };
+  }
+
+  const isoScores = [];
+  const isoRmsList = [];
+  const rollList = [];
+  const floatList = [];
+  const idleList = [];
+
+  for (const fp of valid) {
+    const iso = computeRideIsolation(fp);
+    if (iso.available) {
+      isoScores.push(iso.score);
+      isoRmsList.push(iso.rms_2_20);
+    }
+    const r = fp.body_compliance?.corner_roll_dps_per_ms2;
+    if (r != null && Number.isFinite(r)) rollList.push(r);
+    const prim = fp.psd?.urban || fp.psd?.highway || fp.psd?.all;
+    if (prim?.rms_1_2 != null && Number.isFinite(prim.rms_1_2)) floatList.push(prim.rms_1_2);
+    if (fp.psd?.stopped?.rms_10_20 != null && Number.isFinite(fp.psd.stopped.rms_10_20)) idleList.push(fp.psd.stopped.rms_10_20);
+  }
+
+  const clampScore = (v, lo = 20, hi = 98) => Math.max(lo, Math.min(hi, Math.round(v)));
+  const medIso = isoScores.length ? Math.round(medianOf(isoScores)) : null;
+  const medIsoRms = isoRmsList.length ? Number(medianOf(isoRmsList).toFixed(3)) : null;
+  const medRoll = rollList.length ? Number(medianOf(rollList).toFixed(2)) : null;
+  const cornerScore = medRoll != null ? clampScore(100 - (medRoll - 0.8) * 38) : null;
+  const medFloat = floatList.length ? Number(medianOf(floatList).toFixed(3)) : null;
+  const composureScore = medFloat != null ? clampScore(100 * Math.exp(-2.6 * medFloat)) : null;
+  const medIdle = idleList.length ? Number(medianOf(idleList).toFixed(3)) : null;
+  const idleScore = medIdle != null ? clampScore(100 * Math.exp(-8.0 * medIdle), 35, 98) : null;
+
+  const availScores = [medIso, cornerScore, composureScore, idleScore].filter((v) => v != null);
+  const overall = availScores.length ? Math.round(availScores.reduce((a, b) => a + b, 0) / availScores.length) : null;
+
+  let carClass = 'Class C · Everyday Ride';
+  if (overall != null) {
+    if (overall >= 80) carClass = 'Class S · Flagship Plush';
+    else if (overall >= 70) carClass = 'Class A · Composed Tourer';
+    else if (overall >= 60) carClass = 'Class B · Balanced Cruiser';
+    else if (overall >= 50) carClass = 'Class C · Everyday Ride';
+    else carClass = 'Class D · Firm / Raw';
+  }
+
+  const toneFor = (v) => (v == null ? 'muted' : (v >= 70 ? 'calm' : (v >= 55 ? 'watch' : 'rough')));
+
+  const stats = [
+    { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–20 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
+    { id: 'corner', label: 'Corner Flatness', score: cornerScore, detail: medRoll != null ? `${medRoll} °/s per m/s²` : 'Need corners ≥15 km/h', tone: toneFor(cornerScore) },
+    { id: 'composure', label: 'Body Composure', score: composureScore, detail: medFloat != null ? `1–2 Hz ${medFloat} m/s²` : 'Need moving data', tone: toneFor(composureScore) },
+    { id: 'idle', label: 'Idle Serenity', score: idleScore, detail: medIdle != null ? `Stopped ${medIdle} m/s²` : 'Need stopped windows', tone: toneFor(idleScore) },
+    { id: 'quietness', label: 'Cabin Quietness', score: null, locked: true, detail: 'Locked · uncalibrated dBFS ≠ dBA', tone: 'muted' }
+  ];
+
+  return {
+    available: overall != null,
+    n_rigid: n,
+    n_excluded_loose: excludedLoose,
+    confidence: conf,
+    overall,
+    car_class: carClass,
+    stats
+  };
+}
+
+/**
  * Generate a clear, validating plain-English verdict card for the post-ride Review screen.
  */
 export function buildJourneyVerdict(journey, timeline, events, fingerprint, driverStyle, buildupSeries) {
   const calmPct = journey?.summary?.calm_pct ?? 0;
-  const peakBuild = buildupSeries && buildupSeries.length ? Math.round(Math.max(...buildupSeries)) : 0;
+  let maxBuild = 0;
+  if (buildupSeries) {
+    for (let i = 0; i < buildupSeries.length; i++) {
+      if (buildupSeries[i] > maxBuild) maxBuild = buildupSeries[i];
+    }
+  }
+  const peakBuild = Math.round(maxBuild);
   const bumps = (events || []).filter((e) => e.type === 'bump').length;
   const surges = (events || []).filter((e) => e.type === 'surge').length;
 
@@ -1375,7 +1638,8 @@ export function detectMicRouteShift(rows, opts = {}) {
     return { shifted: false, step_db: 0, at_s: null, at_mmss: null, pre_db: null, post_db: null, note: null };
   }
   const series = secs.map((s) => {
-    const arr = secBuckets.get(s).slice().sort((a, b) => a - b);
+    const arr = secBuckets.get(s);
+    arr.sort((a, b) => a - b);
     return { t: s, db: arr[Math.floor(arr.length / 2)] };
   });
 

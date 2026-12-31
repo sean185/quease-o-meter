@@ -2,6 +2,7 @@ import {
   MAX_GPS_PLOT_ACCURACY_M,
   QSCORE_ANCHOR_BANDS,
   annotateEventsWithInfra,
+  auditSampling,
   buildJourneyVerdict,
   buildupRatePerMin,
   compareJourneys,
@@ -9,15 +10,17 @@ import {
   computeDriverStyle,
   computePersonalComfortCurve,
   computeRideIsolation,
+  computeVehicleStatCard,
   computeVibBands,
   describeQScore,
   detectEvents,
   detectHandlingWindows,
   detectMicRouteShift,
   discoverSegments,
-  filterAccurateGps
-} from './analysis.js?v=63';
-import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=61';
+  filterAccurateGps,
+  splitVertHoriz
+} from './analysis.js';
+import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js';
 import {
   clearAllData,
   deleteJourney,
@@ -31,13 +34,22 @@ import {
   saveGarageState,
   saveJourney,
   savePref,
-  saveRawChunk,
+  saveRawChunksBatch,
   updateJourneyFields
 } from './storage.js';
-import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js?v=50';
+import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js';
 
-const ARC_LEN = 270.18;
 const CHUNK_INTERVAL_MS = 10000;
+const round4 = (v) => Math.round(v * 1e4) * 1e-4;
+const round2 = (v) => Math.round(v * 1e2) * 1e-2;
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function maxOf(arr, floor = 0) {
+  let m = floor;
+  if (arr) {
+    for (let i = 0; i < arr.length; i++) if (arr[i] > m) m = arr[i];
+  }
+  return m;
+}
 
 const PLACEMENT_LABELS = {
   console_rigid: 'Center Console / Flatbed (Rigid)',
@@ -98,7 +110,14 @@ let cancelArmed = false;
 let cancelArmTimer = null;
 let autoDimSec = 0;
 let hudDimTimer = null;
+let hudDimmed = false;
 let hudDialPref = 'logo';
+const cssVarCache = new Map();
+const TILE_CACHE_MAX = 240;
+const TILE_RETRY_COOLDOWN_MS = 15000;
+let reviewReqId = 0;
+let compareReqId = 0;
+let labReqId = 0;
 let deleteArmed = false;
 let deleteArmTimer = null;
 let selectMode = false;
@@ -171,13 +190,70 @@ function fitCameraForLocs(locRows, W = 640, H = 360) {
   return { lat: (latMin + latMax) * 0.5, lon: (lonMin + lonMax) * 0.5, z, latMin, latMax, lonMin, lonMax };
 }
 
-function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', playheadFix = null) {
+function drawMapTiles(ctx, { provider, z, centerTile, ox, oy, tilePx, W, H, alpha = 0.78, onTileReady }) {
+  const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
+  const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
+  const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
+  const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
+  const n = 2 ** z;
+  const now = Date.now();
+  let rafScheduled = false;
+  const scheduleRedraw = () => {
+    if (rafScheduled || !onTileReady) return;
+    rafScheduled = true;
+    requestAnimationFrame(() => {
+      rafScheduled = false;
+      onTileReady();
+    });
+  };
+
+  ctx.globalAlpha = alpha;
+  for (let tx = minTx; tx <= maxTx; tx++) {
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      if (ty < 0 || ty >= n) continue;
+      const wrappedX = ((tx % n) + n) % n;
+      const url = mapTileUrl(provider, z, wrappedX, ty, currentTheme);
+      const dx = ox + (tx - centerTile.x) * tilePx;
+      const dy = oy + (ty - centerTile.y) * tilePx;
+      let entry = tileImgCache.get(url);
+      if (entry && entry.loaded) {
+        // LRU touch
+        tileImgCache.delete(url);
+        tileImgCache.set(url, entry);
+        ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
+      } else if (!entry || (entry.failed && now - entry.failedAt > TILE_RETRY_COOLDOWN_MS)) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        entry = { img, loaded: false, failed: false, failedAt: 0 };
+        tileImgCache.delete(url);
+        tileImgCache.set(url, entry);
+        if (tileImgCache.size > TILE_CACHE_MAX) {
+          const oldest = tileImgCache.keys().next().value;
+          tileImgCache.delete(oldest);
+        }
+        img.onload = () => {
+          entry.loaded = true;
+          entry.failed = false;
+          scheduleRedraw();
+        };
+        img.onerror = () => {
+          entry.failed = true;
+          entry.failedAt = Date.now();
+        };
+        img.src = url;
+      }
+    }
+  }
+  ctx.globalAlpha = 1.0;
+}
+
+function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', playheadFix = null, precomputed = null) {
   const canvas = $('revMapCanvas');
   const toolbar = $('revMapToolbar');
   const note = $('revMapNote');
   if (!canvas) return;
 
-  const cleanLoc = filterAccurateGps(locRows);
+  const cleanLoc = precomputed?.cleanLoc || filterAccurateGps(locRows);
   if (!cleanLoc || cleanLoc.length < 2) {
     canvas.classList.add('hidden');
     if (toolbar) toolbar.classList.add('hidden');
@@ -197,7 +273,7 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
   ctx.fillStyle = cssVar('--canvas-bg');
   ctx.fillRect(0, 0, W, H);
 
-  const fit = fitCameraForLocs(locRows, W, H);
+  const fit = precomputed?.fit || fitCameraForLocs(locRows, W, H);
   const { latMin, latMax, lonMin, lonMax } = fit;
 
   if (pbState.camZ === null) {
@@ -296,43 +372,10 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
   if (useTiles) {
     const label = provider === 'onemap' ? 'OneMap © SLA' : (provider === 'carto' ? 'CartoDB' : 'OpenStreetMap');
     note.textContent = `Online tiles (${label}) — reveals map area viewed.`;
-    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
-    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
-    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
-    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
-    const n = 2 ** z;
-
-    // Synchronously draw cached tiles first (zero flicker), fetch only uncached ones
-    ctx.globalAlpha = 0.78;
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const wrappedX = ((tx % n) + n) % n;
-        const url = mapTileUrl(provider, z, wrappedX, ty, currentTheme);
-        const dx = ox + (tx - centerTile.x) * tilePx;
-        const dy = oy + (ty - centerTile.y) * tilePx;
-        let entry = tileImgCache.get(url);
-        if (entry && entry.loaded) {
-          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
-        } else if (!entry) {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          entry = { img, loaded: false };
-          tileImgCache.set(url, entry);
-          if (tileImgCache.size > 240) {
-            const oldest = tileImgCache.keys().next().value;
-            tileImgCache.delete(oldest);
-          }
-          img.onload = () => {
-            entry.loaded = true;
-            if (currentView === 'review' && !pbState.playing) renderPlaybackFrame();
-          };
-          img.onerror = () => { entry.failed = true; };
-          img.src = url;
-        }
-      }
-    }
-    ctx.globalAlpha = 1.0;
+    drawMapTiles(ctx, {
+      provider, z, centerTile, ox, oy, tilePx, W, H, alpha: 0.78,
+      onTileReady: () => { if (currentView === 'review' && !pbState.playing) renderPlaybackFrame(); }
+    });
     drawOverlay();
   } else {
     note.textContent = 'Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.';
@@ -342,7 +385,18 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
 function clearHudDim() {
   clearTimeout(hudDimTimer);
   hudDimTimer = null;
+  const wasDimmed = hudDimmed;
+  hudDimmed = false;
   $('hudDimOverlay')?.classList.add('hidden');
+  const dimTimerEl = $('hudDimTimer');
+  if (dimTimerEl) dimTimerEl.style.transform = '';
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', cssVar('--bg'));
+  if (wasDimmed && activeSession && currentView === 'hud') {
+    if (activeSession.timeline.length) updateGaugeUi(activeSession.timeline[activeSession.timeline.length - 1]);
+    if (activeSession.spark.length) updateSparkline(activeSession.spark);
+    renderLiveHudMap(activeSession);
+  }
 }
 
 function resetHudDimTimer() {
@@ -350,7 +404,10 @@ function resetHudDimTimer() {
   if (currentView !== 'hud' || !activeSession || activeSession.paused || autoDimSec <= 0) return;
   hudDimTimer = setTimeout(() => {
     if (currentView === 'hud' && activeSession && !activeSession.paused && autoDimSec > 0) {
+      hudDimmed = true;
       $('hudDimOverlay')?.classList.remove('hidden');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', '#000000');
     }
   }, autoDimSec * 1000);
 }
@@ -364,6 +421,7 @@ function renderLiveHudMap(s) {
     return;
   }
   card.classList.remove('hidden');
+  if (hudDimmed || document.hidden) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
@@ -397,15 +455,29 @@ function renderLiveHudMap(s) {
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      let [x0, y0] = project(pts[0].lat, pts[0].lon);
+      let activeCol = null;
       for (let i = 1; i < pts.length; i++) {
-        const [x0, y0] = project(pts[i - 1].lat, pts[i - 1].lon);
         const [x1, y1] = project(pts[i].lat, pts[i].lon);
-        ctx.strokeStyle = qColor(pts[i].q ?? 0);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
+        // Skip segments completely outside the canvas viewport
+        const inView = !((x0 < -16 && x1 < -16) || (x0 > W + 16 && x1 > W + 16) || (y0 < -16 && y1 < -16) || (y0 > H + 16 && y1 > H + 16));
+        if (inView) {
+          const col = qScoreColor(pts[i].q ?? 0);
+          if (col !== activeCol) {
+            if (activeCol !== null) ctx.stroke();
+            activeCol = col;
+            ctx.strokeStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+          } else {
+            ctx.moveTo(x0, y0);
+          }
+          ctx.lineTo(x1, y1);
+        }
+        x0 = x1;
+        y0 = y1;
       }
+      if (activeCol !== null) ctx.stroke();
     }
     const [px, py] = project(latest.lat, latest.lon);
     const metersPerPx = (156543.03392 * Math.cos((latest.lat * Math.PI) / 180)) / (2 ** z);
@@ -425,41 +497,10 @@ function renderLiveHudMap(s) {
 
   const provider = defaultMapProvider || 'onemap';
   if (provider !== 'offline') {
-    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
-    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
-    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
-    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
-    const n = 2 ** z;
-    ctx.globalAlpha = 0.82;
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const wrappedX = ((tx % n) + n) % n;
-        const url = mapTileUrl(provider, z, wrappedX, ty, currentTheme);
-        const dx = ox + (tx - centerTile.x) * tilePx;
-        const dy = oy + (ty - centerTile.y) * tilePx;
-        let entry = tileImgCache.get(url);
-        if (entry && entry.loaded) {
-          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
-        } else if (!entry) {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          entry = { img, loaded: false };
-          tileImgCache.set(url, entry);
-          if (tileImgCache.size > 240) {
-            const oldest = tileImgCache.keys().next().value;
-            tileImgCache.delete(oldest);
-          }
-          img.onload = () => {
-            entry.loaded = true;
-            if (currentView === 'hud' && activeSession === s) renderLiveHudMap(s);
-          };
-          img.onerror = () => { entry.failed = true; };
-          img.src = url;
-        }
-      }
-    }
-    ctx.globalAlpha = 1.0;
+    drawMapTiles(ctx, {
+      provider, z, centerTile, ox, oy, tilePx, W, H, alpha: 0.82,
+      onTileReady: () => { if (currentView === 'hud' && activeSession === s && !hudDimmed) renderLiveHudMap(s); }
+    });
   }
   drawOverlay();
 }
@@ -532,8 +573,9 @@ function applyTheme(pref) {
   themePref = ['light', 'dark', 'system'].includes(pref) ? pref : 'system';
   currentTheme = resolveTheme(themePref);
   document.documentElement.setAttribute('data-theme', currentTheme);
+  cssVarCache.clear();
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', cssVar('--bg'));
+  if (meta) meta.setAttribute('content', hudDimmed ? '#000000' : cssVar('--bg'));
 }
 
 if (colorSchemeMq && colorSchemeMq.addEventListener) {
@@ -543,34 +585,20 @@ if (colorSchemeMq && colorSchemeMq.addEventListener) {
 }
 
 const SUB_PAGES = new Set(['review', 'compare', 'garage', 'calibrate']);
-const SUB_TITLES = {
-  setup: 'Local-first live journey meter',
-  calibrate: 'Detected sensors & calibration',
-  journeys: 'Saved journeys',
-  hud: 'Recording in foreground',
-  review: 'Journey playback & review',
-  compare: 'Compare journeys',
-  segments: 'Recurring corridors',
-  lab: 'Methodology & limits',
-  garage: 'Vehicle & epochs',
-  settings: 'Settings & sensitivity'
-};
 
-function syncBottomNav(name) {
+function syncBottomNav(name, prevView = currentView) {
   const nav = $('bottomNav');
   if (!nav) return;
   nav.classList.toggle('hidden', name === 'hud');
   const activeKey = (name === 'review' || name === 'compare')
     ? 'journeys'
-    : (name === 'calibrate' ? 'setup' : (name === 'garage' ? (currentView === 'setup' ? 'setup' : 'settings') : name));
+    : (name === 'calibrate' ? 'setup' : (name === 'garage' ? (prevView === 'setup' ? 'setup' : 'settings') : name));
   nav.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.nav === activeKey));
   document.querySelectorAll('#navRail .rail-btn').forEach((b) => b.classList.toggle('active', b.dataset.rail === activeKey || b.dataset.rail === name));
   const isSub = SUB_PAGES.has(name);
   const brandIcon = $('topbarBrandIcon');
   if (brandIcon) brandIcon.classList.toggle('hidden', isSub);
   $('topBackBtn')?.classList.toggle('hidden', !isSub);
-  const sub = $('topbarSub');
-  if (sub) sub.textContent = SUB_TITLES[name] || 'Local-first live journey meter';
 }
 
 const LAST_VIEW_KEY = 'queaseometer_last_view_v1';
@@ -592,11 +620,12 @@ function loadLastView() {
 }
 
 function showView(name, { push = true, journeyId = null } = {}) {
+  const prevView = currentView;
   if (currentView === 'review' && name !== 'review') stopPlayback();
   Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== name));
   currentView = name;
   document.body.classList.toggle('is-hud', name === 'hud');
-  syncBottomNav(name);
+  syncBottomNav(name, prevView);
   saveLastView(name, journeyId || activeReviewId);
   if (push && !suppressHistory && window.history?.pushState) {
     const state = { view: name, journeyId: journeyId || activeReviewId };
@@ -735,7 +764,15 @@ async function registerServiceWorker() {
   }
 }
 
-window.addEventListener('online', renderPwaStatus);
+window.addEventListener('online', () => {
+  renderPwaStatus();
+  for (const [k, entry] of tileImgCache.entries()) {
+    if (entry.failed) tileImgCache.delete(k);
+  }
+  if (currentView === 'review' && lastReviewData) renderPlaybackFrame();
+  else if (currentView === 'segments') drawSegmentsMap();
+  else if (currentView === 'hud' && activeSession) renderLiveHudMap(activeSession);
+});
 window.addEventListener('offline', renderPwaStatus);
 
 // Wake Lock management (keeps screen awake & unlocked while recording in foreground)
@@ -907,6 +944,7 @@ async function renderSavedList() {
         <div class="journey-meta-row">
           ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
           <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
+          ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
           <span class="mono">${dur}</span>
           <span>·</span>
           <span>P50 Q <strong class="mono">${j.summary?.p50_score ?? 0}</strong>${rate}</span>
@@ -1022,29 +1060,45 @@ async function renderSavedList() {
   }
 }
 
-// Compute simple honest stream stats
-function computeStreamStats(timestamps) {
-  const count = timestamps.length;
-  if (count < 2) {
-    return { rows: count, hz: 0, max_gap_s: 0, gaps_over_1s: 0, gaps_over_5s: 0 };
+// O(1) running stream stats accumulator (avoids retaining ~1.3M timestamps over 2h drives)
+function createStreamStatsAcc() {
+  return { count: 0, firstT: 0, lastT: 0, maxGap: 0, g1: 0, g5: 0 };
+}
+
+function pushStreamTs(acc, t) {
+  if (acc.count === 0) {
+    acc.firstT = t;
+    acc.lastT = t;
+    acc.count = 1;
+    return;
   }
-  let maxGap = 0;
-  let g1 = 0;
-  let g5 = 0;
-  for (let i = 1; i < count; i++) {
-    const dt = timestamps[i] - timestamps[i - 1];
-    if (dt > maxGap) maxGap = dt;
-    if (dt > 1.0) g1++;
-    if (dt > 5.0) g5++;
+  const dt = t - acc.lastT;
+  if (dt > acc.maxGap) acc.maxGap = dt;
+  if (dt > 1.0) acc.g1++;
+  if (dt > 5.0) acc.g5++;
+  acc.lastT = t;
+  acc.count++;
+}
+
+function finalizeStreamStats(acc) {
+  if (!acc || acc.count < 2) {
+    return { rows: acc ? acc.count : 0, hz: 0, max_gap_s: 0, gaps_over_1s: 0, gaps_over_5s: 0 };
   }
-  const span = Math.max(timestamps[count - 1] - timestamps[0], 0.001);
+  const span = Math.max(acc.lastT - acc.firstT, 0.001);
   return {
-    rows: count,
-    hz: Number(((count - 1) / span).toFixed(1)),
-    max_gap_s: Number(maxGap.toFixed(3)),
-    gaps_over_1s: g1,
-    gaps_over_5s: g5
+    rows: acc.count,
+    hz: Number(((acc.count - 1) / span).toFixed(1)),
+    max_gap_s: Number(acc.maxGap.toFixed(3)),
+    gaps_over_1s: acc.g1,
+    gaps_over_5s: acc.g5
   };
+}
+
+// Compute simple honest stream stats (used by ZIP import on array of timestamps)
+function computeStreamStats(timestamps) {
+  const acc = createStreamStatsAcc();
+  for (let i = 0; i < timestamps.length; i++) pushStreamTs(acc, timestamps[i]);
+  return finalizeStreamStats(acc);
 }
 
 // Active recording session lifecycle
@@ -1099,7 +1153,7 @@ function updateGaugeUi(snap) {
   const jCol = scoreColor(jScore);
   $('valJerk').textContent = String(jScore);
   const jBar = $('barJerk');
-  jBar.style.width = `${jScore}%`;
+  jBar.style.transform = `scaleX(${(jScore / 100).toFixed(3)})`;
   jBar.style.background = jCol;
   jBar.style.borderBottomColor = jCol;
 
@@ -1107,14 +1161,14 @@ function updateGaugeUi(snap) {
   const sCol = scoreColor(sScore);
   $('valSway').textContent = String(sScore);
   const sBar = $('barSway');
-  sBar.style.width = `${sScore}%`;
+  sBar.style.transform = `scaleX(${(sScore / 100).toFixed(3)})`;
   sBar.style.background = sCol;
   sBar.style.borderBottomColor = sCol;
 
   const bScore = Math.round(Math.min(100, Math.max(0, snap.puke_load_pct)));
   $('valBuild').textContent = `${bScore}%`;
   const bBar = $('barBuild');
-  bBar.style.width = `${bScore}%`;
+  bBar.style.transform = `scaleX(${(bScore / 100).toFixed(3)})`;
   const bCol = bScore >= 60 ? 'var(--rough)' : 'var(--watch)';
   bBar.style.background = bCol;
   bBar.style.borderBottomColor = bCol;
@@ -1135,88 +1189,132 @@ function fmtVec3(v) {
 function startRawDiagLoop(s) {
   let roadOffset = 0;
   let lastFrameMs = performance.now();
+  let lastDiagUiMs = 0;
   let bx = 0;
   let by = 0;
+  const roadEl = $('hudRoadDash');
+  const bubbleDot = $('hudBubbleDot');
+  const bubbleHalo = $('hudBubbleHalo');
+  const rawDiagLine = $('rawDiagLine');
+  const hudRawSamples = $('hudRawSamples');
+  const diagAccel = $('diagAccel');
+  const diagGrav = $('diagGrav');
+  const diagGyro = $('diagGyro');
+  const ptsBuf = new Array(120);
 
   const draw = (now) => {
     if (!activeSession || activeSession !== s) return;
     const dt = Math.min(0.1, Math.max(0, (now - lastFrameMs) / 1000));
     lastFrameMs = now;
 
-    // Speed-proportional road dashes on Splash-Road dial (stops cleanly at 0 km/h)
-    const roadEl = $('hudRoadDash');
-    if (roadEl && !s.paused && hudDialPref === 'logo') {
-      const spdMs = (s.latestSpeedMs !== null && Number.isFinite(s.latestSpeedMs) && s.latestSpeedMs > 0.3) ? s.latestSpeedMs : 0;
-      if (spdMs > 0) {
-        roadOffset = (roadOffset + spdMs * dt * 2.4) % 22;
-        roadEl.setAttribute('stroke-dashoffset', (-roadOffset).toFixed(1));
-      }
-    }
-
-    // Live 2D G-Bubble Spirit Level (gravity-projected horizontal X/Y, liquid-damped)
-    if (hudDialPref === 'bubble' && !s.paused && s.latestAccel) {
-      const a = s.latestAccel;
-      let hx = a.x;
-      let hy = a.y;
-      if (s.latestGrav) {
-        const g = s.latestGrav;
-        const gn = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z);
-        if (gn > 1e-6) {
-          const gux = g.x / gn, guy = g.y / gn, guz = g.z / gn;
-          const av = a.x * gux + a.y * guy + a.z * guz;
-          hx = a.x - av * gux;
-          hy = a.y - av * guy;
+    // Skip all HUD/SVG/DOM repaints while OLED-dimmed, paused, or backgrounded
+    if (!hudDimmed && !s.paused && !document.hidden) {
+      // Speed-proportional road dashes on Splash-Road dial (stops cleanly at 0 km/h)
+      if (roadEl && hudDialPref === 'logo') {
+        const spdMs = (s.latestSpeedMs !== null && Number.isFinite(s.latestSpeedMs) && s.latestSpeedMs > 0.3) ? s.latestSpeedMs : 0;
+        if (spdMs > 0) {
+          roadOffset = (roadOffset + spdMs * dt * 2.4) % 22;
+          roadEl.setAttribute('stroke-dashoffset', (-roadOffset).toFixed(1));
         }
       }
-      // Map ~3.0 m/s² (~0.3g) to 36px radius
-      const tx = Math.max(-36, Math.min(36, (hx / 3.0) * 36));
-      const ty = Math.max(-36, Math.min(36, (-hy / 3.0) * 36));
-      bx += (tx - bx) * 0.25;
-      by += (ty - by) * 0.25;
-      const cx = (50 + bx).toFixed(1);
-      const cy = (50 + by).toFixed(1);
-      $('hudBubbleDot')?.setAttribute('cx', cx);
-      $('hudBubbleDot')?.setAttribute('cy', cy);
-      $('hudBubbleHalo')?.setAttribute('cx', cx);
-      $('hudBubbleHalo')?.setAttribute('cy', cy);
-    }
 
-    const buf = s.rawDiag;
-    if (buf && buf.length > 1) {
-      const n = buf.length - 1;
-      let peak = 1.5;
-      for (let i = 0; i < buf.length; i++) if (buf[i] > peak) peak = buf[i];
-      const scale = Math.min(peak, 8.0);
-      const pts = new Array(buf.length);
-      for (let i = 0; i < buf.length; i++) {
-        const x = ((i / n) * 240).toFixed(1);
-        const y = (50 - Math.min(1, buf[i] / scale) * 44).toFixed(1);
-        pts[i] = `${x},${y}`;
+      // Live 2D G-Bubble Spirit Level (gravity-projected horizontal X/Y, liquid-damped)
+      if (hudDialPref === 'bubble' && s.hasAccel) {
+        const a = s.latestAccel;
+        let hx = a.x;
+        let hy = a.y;
+        if (s.hasGrav) {
+          const g = s.latestGrav;
+          const gn = Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z);
+          if (gn > 1e-6) {
+            const gux = g.x / gn, guy = g.y / gn, guz = g.z / gn;
+            const av = a.x * gux + a.y * guy + a.z * guz;
+            hx = a.x - av * gux;
+            hy = a.y - av * guy;
+          }
+        }
+        const tx = Math.max(-36, Math.min(36, (hx / 3.0) * 36));
+        const ty = Math.max(-36, Math.min(36, (-hy / 3.0) * 36));
+        bx += (tx - bx) * 0.25;
+        by += (ty - by) * 0.25;
+        const cx = (50 + bx).toFixed(1);
+        const cy = (50 + by).toFixed(1);
+        bubbleDot?.setAttribute('cx', cx);
+        bubbleDot?.setAttribute('cy', cy);
+        bubbleHalo?.setAttribute('cx', cx);
+        bubbleHalo?.setAttribute('cy', cy);
       }
-      $('rawDiagLine')?.setAttribute('points', pts.join(' '));
-      $('hudRawSamples').textContent = `${s.ts.accel.length} smp`;
+
+      // Throttle raw XYZ text & 120-pt SVG polyline to ~15 Hz (66ms) to save mobile CPU/battery
+      if (now - lastDiagUiMs >= 66) {
+        lastDiagUiMs = now;
+        const count = s.rawDiagCount;
+        if (count > 1) {
+          const ring = s.rawDiag;
+          const cap = ring.length;
+          const start = count < cap ? 0 : s.rawDiagHead;
+          let peak = 1.5;
+          for (let i = 0; i < count; i++) {
+            const v = ring[(start + i) % cap];
+            if (v > peak) peak = v;
+          }
+          const scale = Math.min(peak, 8.0);
+          const denom = count - 1;
+          ptsBuf.length = count;
+          for (let i = 0; i < count; i++) {
+            const v = ring[(start + i) % cap];
+            const x = ((i / denom) * 240).toFixed(1);
+            const y = (50 - Math.min(1, v / scale) * 44).toFixed(1);
+            ptsBuf[i] = `${x},${y}`;
+          }
+          rawDiagLine?.setAttribute('points', ptsBuf.join(' '));
+          if (hudRawSamples) hudRawSamples.textContent = `${s.streamStats.accel.count} smp`;
+        }
+        if (diagAccel) diagAccel.textContent = s.sensorsEnabled.imu ? (s.hasAccel ? fmtVec3(s.latestAccel) : '--') : 'OFF';
+        if (diagGrav) diagGrav.textContent = s.sensorsEnabled.imu ? (s.hasGrav ? fmtVec3(s.latestGrav) : '--') : 'OFF';
+        if (diagGyro) diagGyro.textContent = s.sensorsEnabled.imu ? (s.hasGyro ? fmtVec3(s.latestGyro) : '--') : 'OFF';
+      }
     }
-    $('diagAccel').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestAccel) : 'OFF';
-    $('diagGrav').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGrav) : 'OFF';
-    $('diagGyro').textContent = s.sensorsEnabled.imu ? fmtVec3(s.latestGyro) : 'OFF';
     s.diagRafId = requestAnimationFrame(draw);
   };
   s.diagRafId = requestAnimationFrame(draw);
 }
 
+function pushRawDiag(s, val) {
+  const ring = s.rawDiag;
+  ring[s.rawDiagHead] = val;
+  s.rawDiagHead = (s.rawDiagHead + 1) % ring.length;
+  if (s.rawDiagCount < ring.length) s.rawDiagCount++;
+}
+
 async function flushBuffers(s) {
-  const tasks = [];
+  // Serialize concurrent flushes (e.g. flushTimer vs pauseRecording/finishRecording)
+  if (s.flushPromise) {
+    await s.flushPromise.catch(() => {});
+  }
+  const batch = [];
   for (const stream of ['accel', 'gravity', 'gyro', 'loc', 'mic']) {
     const buf = s.buffers[stream];
     if (buf.length > 0) {
       const idx = s.chunkIdx[stream]++;
       const copy = buf.splice(0, buf.length);
-      tasks.push(saveRawChunk(s.journeyId, stream, idx, copy));
-      s.chunksFlushed++;
+      batch.push({ journeyId: s.journeyId, stream, chunkIdx: idx, rows: copy });
     }
   }
-  if (tasks.length > 0) {
-    await Promise.all(tasks);
+  if (batch.length === 0) return;
+  const p = saveRawChunksBatch(batch).catch((err) => {
+    // Restore unsaved rows at the front of each buffer so transient IDB errors don't silently drop data
+    for (const item of batch) {
+      s.buffers[item.stream].unshift(...item.rows);
+      s.chunkIdx[item.stream] = Math.min(s.chunkIdx[item.stream], item.chunkIdx);
+    }
+    throw err;
+  });
+  s.flushPromise = p;
+  try {
+    await p;
+  } finally {
+    if (s.flushPromise === p) s.flushPromise = null;
   }
 }
 
@@ -1270,14 +1368,14 @@ function startSimStream(s) {
     const ax = Math.sin(simT * 1.2) * 0.25 + (Math.random() - 0.5) * 0.15 + bump;
     const ay = Math.cos(simT * 0.9) * 0.18 + (Math.random() - 0.5) * 0.12;
     const az = (Math.random() - 0.5) * 0.2;
-    s.latestAccel = { x: ax, y: ay, z: az };
-    s.latestGrav = { x: 0, y: 0, z: 9.81 };
+    s.latestAccel.x = ax; s.latestAccel.y = ay; s.latestAccel.z = az; s.hasAccel = true;
+    s.latestGrav.x = 0; s.latestGrav.y = 0; s.latestGrav.z = 9.81; s.hasGrav = true;
     s.meter.pushSample(t, ax, ay, az, 0, 0, 9.81);
-    s.rawDiag.push(Math.sqrt(ax * ax + ay * ay));
-    if (s.rawDiag.length > 120) s.rawDiag.shift();
-    s.buffers.accel.push({ time_ns: timeNs, t, x: +ax.toFixed(4), y: +ay.toFixed(4), z: +az.toFixed(4) });
+    pushRawDiag(s, Math.sqrt(ax * ax + ay * ay));
+    s.buffers.accel.push({ time_ns: timeNs, t, x: round4(ax), y: round4(ay), z: round4(az) });
     s.buffers.gravity.push({ time_ns: timeNs, t, x: 0, y: 0, z: 9.81 });
-    s.ts.accel.push(t);
+    pushStreamTs(s.streamStats.accel, t);
+    pushStreamTs(s.streamStats.gravity, t);
     s.recentAccelTs.push(t);
     if (s.sensorsEnabled.gps && Math.floor(t) !== lastGpsSec) {
       lastGpsSec = Math.floor(t);
@@ -1288,16 +1386,16 @@ function startSimStream(s) {
       s.latestGps = { lat: simLat, lon: simLon, accuracy: 5, speed: spd };
       s.liveLoc.push({ lat: simLat, lon: simLon, q: s.latestQ ?? 0, accuracy: 5 });
       if (s.liveLoc.length > 1500) s.liveLoc.shift();
-      s.buffers.loc.push({ time_ns: timeNs, t, lat: +simLat.toFixed(6), lon: +simLon.toFixed(6), altitude: null, accuracy: 5, speed: +spd.toFixed(2), bearing: 44 });
-      s.ts.loc.push(t);
+      s.buffers.loc.push({ time_ns: timeNs, t, lat: Math.round(simLat * 1e6) * 1e-6, lon: Math.round(simLon * 1e6) * 1e-6, altitude: null, accuracy: 5, speed: round2(spd), bearing: 44 });
+      pushStreamTs(s.streamStats.loc, t);
       $('hudSpeed').textContent = `${(spd * 3.6).toFixed(1)} km/h`;
       renderLiveHudMap(s);
     }
     if (s.sensorsEnabled.mic && Math.floor(simT * 50) % 5 === 0) {
       const db = -43 + Math.random() * 6;
       s.latestDbfs = db;
-      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: +db.toFixed(2) });
-      s.ts.mic.push(t);
+      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: round2(db) });
+      pushStreamTs(s.streamStats.mic, t);
     }
   }, 20);
 }
@@ -1329,64 +1427,22 @@ async function startImu(s) {
     if (s.paused) return;
     const t = (performance.now() - s.t0Perf) / 1000;
     const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-    const g = s.latestGrav;
-    s.latestAccel = { x: ax, y: ay, z: az };
+    s.latestAccel.x = ax; s.latestAccel.y = ay; s.latestAccel.z = az; s.hasAccel = true;
+    const g = s.hasGrav ? s.latestGrav : null;
     s.meter.pushSample(t, ax, ay, az, g ? g.x : null, g ? g.y : null, g ? g.z : null);
-    s.rawDiag.push(Math.sqrt(ax * ax + ay * ay + az * az));
-    if (s.rawDiag.length > 120) s.rawDiag.shift();
-    s.buffers.accel.push({ time_ns: timeNs, t, x: +ax.toFixed(4), y: +ay.toFixed(4), z: +az.toFixed(4) });
-    s.ts.accel.push(t);
+    pushRawDiag(s, Math.sqrt(ax * ax + ay * ay + az * az));
+    s.buffers.accel.push({ time_ns: timeNs, t, x: round4(ax), y: round4(ay), z: round4(az) });
+    pushStreamTs(s.streamStats.accel, t);
     s.recentAccelTs.push(t);
   };
 
-  if ('LinearAccelerationSensor' in window) {
-    try {
-      const la = new LinearAccelerationSensor({ frequency: 60 });
-      la.addEventListener('reading', () => onAccelReading(la.x || 0, la.y || 0, la.z || 0));
-      la.addEventListener('error', (e) => showHudError(`IMU error: ${e.error?.name || 'blocked'}`));
-      la.start();
-      s.sensors.push(la);
-      s.source = 'GenericSensor';
-
-      if ('GravitySensor' in window) {
-        const gs = new GravitySensor({ frequency: 60 });
-        gs.addEventListener('reading', () => {
-          if (s.paused) return;
-          const t = (performance.now() - s.t0Perf) / 1000;
-          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-          s.latestGrav = { x: gs.x || 0, y: gs.y || 0, z: gs.z || 0 };
-          s.buffers.gravity.push({ time_ns: timeNs, t, x: +s.latestGrav.x.toFixed(4), y: +s.latestGrav.y.toFixed(4), z: +s.latestGrav.z.toFixed(4) });
-          s.ts.gravity.push(t);
-        });
-        gs.start();
-        s.sensors.push(gs);
-      }
-
-      if ('Gyroscope' in window) {
-        const gy = new Gyroscope({ frequency: 60 });
-        gy.addEventListener('reading', () => {
-          if (s.paused) return;
-          const t = (performance.now() - s.t0Perf) / 1000;
-          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-          s.latestGyro = { x: gy.x || 0, y: gy.y || 0, z: gy.z || 0 };
-          s.buffers.gyro.push({ time_ns: timeNs, t, x: +s.latestGyro.x.toFixed(4), y: +s.latestGyro.y.toFixed(4), z: +s.latestGyro.z.toFixed(4) });
-          s.ts.gyro.push(t);
-        });
-        gy.start();
-        s.sensors.push(gy);
-      }
-      return;
-    } catch {
-      // fall through to DeviceMotionEvent
-    }
-  }
-
-  if ('DeviceMotionEvent' in window) {
+  const attachDeviceMotionFallback = async () => {
+    if (s.deviceMotionHandler || !('DeviceMotionEvent' in window)) return false;
     if (!iosMotionPermissionGranted && typeof DeviceMotionEvent.requestPermission === 'function') {
       const perm = await requestIosMotionPermissionIfNeeded();
       if (!perm.ok) {
         showHudError(perm.reason);
-        return;
+        return false;
       }
     }
     const DEG2RAD = Math.PI / 180;
@@ -1401,12 +1457,9 @@ async function startImu(s) {
           const gx = accG.x - acc.x;
           const gy = accG.y - acc.y;
           const gz = accG.z - acc.z;
-          s.latestGrav = { x: gx, y: gy, z: gz };
-          s.buffers.gravity.push({
-            time_ns: timeNs, t,
-            x: +gx.toFixed(4), y: +gy.toFixed(4), z: +gz.toFixed(4)
-          });
-          s.ts.gravity.push(t);
+          s.latestGrav.x = gx; s.latestGrav.y = gy; s.latestGrav.z = gz; s.hasGrav = true;
+          s.buffers.gravity.push({ time_ns: timeNs, t, x: round4(gx), y: round4(gy), z: round4(gz) });
+          pushStreamTs(s.streamStats.gravity, t);
         }
         onAccelReading(acc.x, acc.y || 0, acc.z || 0);
       } else if (accG && accG.x !== null) {
@@ -1416,21 +1469,73 @@ async function startImu(s) {
         const rx = (ev.rotationRate.alpha || 0) * DEG2RAD;
         const ry = (ev.rotationRate.beta || 0) * DEG2RAD;
         const rz = (ev.rotationRate.gamma || 0) * DEG2RAD;
-        s.latestGyro = { x: rx, y: ry, z: rz };
-        s.buffers.gyro.push({
-          time_ns: timeNs, t,
-          x: +rx.toFixed(4),
-          y: +ry.toFixed(4),
-          z: +rz.toFixed(4)
-        });
-        s.ts.gyro.push(t);
+        s.latestGyro.x = rx; s.latestGyro.y = ry; s.latestGyro.z = rz; s.hasGyro = true;
+        s.buffers.gyro.push({ time_ns: timeNs, t, x: round4(rx), y: round4(ry), z: round4(rz) });
+        pushStreamTs(s.streamStats.gyro, t);
       }
     };
     window.addEventListener('devicemotion', handler);
     s.deviceMotionHandler = handler;
     s.source = 'DeviceMotion';
-    return;
+    return true;
+  };
+
+  if ('LinearAccelerationSensor' in window) {
+    try {
+      const la = new LinearAccelerationSensor({ frequency: 60 });
+      la.addEventListener('reading', () => onAccelReading(la.x || 0, la.y || 0, la.z || 0));
+      la.addEventListener('error', (e) => {
+        const errName = e.error?.name || 'blocked';
+        if ((errName === 'NotReadableError' || errName === 'NotAllowedError') && !s.deviceMotionHandler) {
+          attachDeviceMotionFallback().then((ok) => {
+            if (!ok) showHudError(`IMU error: ${errName}`);
+          });
+        } else {
+          showHudError(`IMU error: ${errName}`);
+        }
+      });
+      la.start();
+      s.sensors.push(la);
+      s.source = 'GenericSensor';
+
+      if ('GravitySensor' in window) {
+        const gs = new GravitySensor({ frequency: 60 });
+        gs.addEventListener('reading', () => {
+          if (s.paused) return;
+          const t = (performance.now() - s.t0Perf) / 1000;
+          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+          const gx = gs.x || 0, gy = gs.y || 0, gz = gs.z || 0;
+          s.latestGrav.x = gx; s.latestGrav.y = gy; s.latestGrav.z = gz; s.hasGrav = true;
+          s.buffers.gravity.push({ time_ns: timeNs, t, x: round4(gx), y: round4(gy), z: round4(gz) });
+          pushStreamTs(s.streamStats.gravity, t);
+        });
+        gs.addEventListener('error', () => { /* gravity optional; linear accel still logs */ });
+        gs.start();
+        s.sensors.push(gs);
+      }
+
+      if ('Gyroscope' in window) {
+        const gy = new Gyroscope({ frequency: 60 });
+        gy.addEventListener('reading', () => {
+          if (s.paused) return;
+          const t = (performance.now() - s.t0Perf) / 1000;
+          const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+          const rx = gy.x || 0, ry = gy.y || 0, rz = gy.z || 0;
+          s.latestGyro.x = rx; s.latestGyro.y = ry; s.latestGyro.z = rz; s.hasGyro = true;
+          s.buffers.gyro.push({ time_ns: timeNs, t, x: round4(rx), y: round4(ry), z: round4(rz) });
+          pushStreamTs(s.streamStats.gyro, t);
+        });
+        gy.addEventListener('error', () => { /* gyro optional */ });
+        gy.start();
+        s.sensors.push(gy);
+      }
+      return;
+    } catch {
+      // fall through to DeviceMotionEvent
+    }
   }
+
+  if (await attachDeviceMotionFallback()) return;
 
   showHudError('No motion sensors available on this browser. Try the desk simulator.');
   s.source = 'unavailable';
@@ -1463,7 +1568,7 @@ function startGps(s) {
         altitude: c.altitude, accuracy: c.accuracy,
         speed: c.speed, bearing: c.heading
       });
-      s.ts.loc.push(t);
+      pushStreamTs(s.streamStats.loc, t);
       $('hudGps').textContent = isCoarse ? `±${Math.round(c.accuracy)}m coarse` : `±${Math.round(c.accuracy || 0)}m`;
       $('hudGps').className = isCoarse ? 'badge badge-warn' : 'badge badge-ok';
       if (!isCoarse && c.speed !== null && Number.isFinite(c.speed)) {
@@ -1517,8 +1622,8 @@ async function startMic(s) {
       const rms = Math.sqrt(sumSq / pcm.length);
       const dbfs = rms > 1e-6 ? Math.max(-96, 20 * Math.log10(rms)) : null; // never fabricate silence
       s.latestDbfs = dbfs;
-      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: dbfs === null ? null : +dbfs.toFixed(2) });
-      s.ts.mic.push(t);
+      s.buffers.mic.push({ time_ns: timeNs, t, dbfs: dbfs === null ? null : round2(dbfs) });
+      pushStreamTs(s.streamStats.mic, t);
     }, 100);
     $('hudMic').className = 'badge badge-ok';
   } catch {
@@ -1561,16 +1666,28 @@ async function beginRecording({ simulator = false } = {}) {
     marks: [],
     timeline: [],
     spark: [],
-    rawDiag: [],
+    rawDiag: new Float32Array(120),
+    rawDiagHead: 0,
+    rawDiagCount: 0,
     diagRafId: null,
-    chunksFlushed: 0,
+    flushPromise: null,
     chunkIdx: { accel: 0, gravity: 0, gyro: 0, loc: 0, mic: 0 },
     buffers: { accel: [], gravity: [], gyro: [], loc: [], mic: [] },
-    ts: { accel: [], gravity: [], gyro: [], loc: [], mic: [] },
+    streamStats: {
+      accel: createStreamStatsAcc(),
+      gravity: createStreamStatsAcc(),
+      gyro: createStreamStatsAcc(),
+      loc: createStreamStatsAcc(),
+      mic: createStreamStatsAcc()
+    },
     recentAccelTs: [],
-    latestAccel: null,
-    latestGrav: null,
-    latestGyro: null,
+    recentAccelHead: 0,
+    latestAccel: { x: 0, y: 0, z: 0 },
+    latestGrav: { x: 0, y: 0, z: 0 },
+    latestGyro: { x: 0, y: 0, z: 0 },
+    hasAccel: false,
+    hasGrav: false,
+    hasGyro: false,
     latestGps: null,
     latestSpeedMs: null,
     latestDbfs: null,
@@ -1630,13 +1747,32 @@ async function beginRecording({ simulator = false } = {}) {
     const t = (performance.now() - s.t0Perf) / 1000;
     const mmss = formatMmss(t);
     $('hudTimer').textContent = mmss;
-    $('hudDimTimer').textContent = mmss;
+    const dimTimerEl = $('hudDimTimer');
+    if (dimTimerEl) {
+      dimTimerEl.textContent = mmss;
+      if (hudDimmed) {
+        // Gentle ±4 px OLED burn-in pixel shift once per minute while dimmed
+        const minTick = Math.floor(t / 60);
+        const ox = ((minTick * 3) % 9) - 4;
+        const oy = ((minTick * 5) % 9) - 4;
+        dimTimerEl.style.transform = `translate(${ox}px, ${oy}px)`;
+      }
+    }
     const cutoff = t - 2.0;
-    while (s.recentAccelTs.length > 0 && s.recentAccelTs[0] < cutoff) s.recentAccelTs.shift();
-    const hz = s.paused ? 0 : Math.round(s.recentAccelTs.length / 2.0);
-    const hzEl = $('hudHz');
-    hzEl.textContent = `${hz} Hz`;
-    hzEl.className = hz >= 35 ? 'badge badge-ok' : 'badge badge-warn';
+    while (s.recentAccelHead < s.recentAccelTs.length && s.recentAccelTs[s.recentAccelHead] < cutoff) {
+      s.recentAccelHead++;
+    }
+    if (s.recentAccelHead > 256) {
+      s.recentAccelTs = s.recentAccelTs.slice(s.recentAccelHead);
+      s.recentAccelHead = 0;
+    }
+    const recentCount = s.recentAccelTs.length - s.recentAccelHead;
+    const hz = s.paused ? 0 : Math.round(recentCount / 2.0);
+    if (!hudDimmed && !document.hidden) {
+      const hzEl = $('hudHz');
+      hzEl.textContent = `${hz} Hz`;
+      hzEl.className = hz >= 35 ? 'badge badge-ok' : 'badge badge-warn';
+    }
 
     if (s.paused) {
       if (s.sensorsEnabled.mic) $('hudMic').textContent = 'MIC GAP';
@@ -1644,7 +1780,7 @@ async function beginRecording({ simulator = false } = {}) {
     }
 
     if (hz >= 20) s.meter.reconfigureRate(hz);
-    if (s.sensorsEnabled.mic) {
+    if (s.sensorsEnabled.mic && !hudDimmed && !document.hidden) {
       $('hudMic').textContent = s.latestDbfs === null ? 'MIC GAP' : `${s.latestDbfs.toFixed(0)} dBFS`;
     }
 
@@ -1655,8 +1791,10 @@ async function beginRecording({ simulator = false } = {}) {
     s.timeline.push(snap);
     s.spark.push(snap.nausea_proxy);
     if (s.spark.length > 60) s.spark.shift();
-    updateGaugeUi(snap);
-    updateSparkline(s.spark);
+    if (!hudDimmed && !document.hidden) {
+      updateGaugeUi(snap);
+      updateSparkline(s.spark);
+    }
   }, 1000);
 
   s.flushTimer = setInterval(() => {
@@ -1692,9 +1830,12 @@ async function pauseRecording(reason = 'paused_manual') {
   if (!s || s.paused) return;
   s.paused = true;
   clearHudDim();
+  if (s.audioCtx && s.audioCtx.state === 'running') {
+    s.audioCtx.suspend().catch(() => {});
+  }
   s.gaps += 1;
   logAnnotation(s, reason);
-  await flushBuffers(s);
+  await flushBuffers(s).catch(() => {});
   $('recDot').classList.add('paused');
   $('btnPause').textContent = 'Resume';
   $('gapBannerText').textContent = reason === 'paused_background' ? 'Paused in background — gap logged' : 'Paused — gap logged';
@@ -1706,6 +1847,9 @@ async function resumeRecording() {
   const s = activeSession;
   if (!s || !s.paused) return;
   s.paused = false;
+  if (s.audioCtx && s.audioCtx.state === 'suspended') {
+    s.audioCtx.resume().catch(() => {});
+  }
   logAnnotation(s, 'resumed');
   $('recDot').classList.remove('paused');
   $('btnPause').textContent = 'Pause';
@@ -1771,18 +1915,18 @@ async function finishRecording() {
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
     vehicle_name: garageState?.vehicle_name || 'BYD M6',
     stream_stats: {
-      accel: computeStreamStats(s.ts.accel),
-      gravity: computeStreamStats(s.ts.gravity),
-      gyro: computeStreamStats(s.ts.gyro),
-      loc: computeStreamStats(s.ts.loc),
-      mic: computeStreamStats(s.ts.mic)
+      accel: finalizeStreamStats(s.streamStats.accel),
+      gravity: finalizeStreamStats(s.streamStats.gravity),
+      gyro: finalizeStreamStats(s.streamStats.gyro),
+      loc: finalizeStreamStats(s.streamStats.loc),
+      mic: finalizeStreamStats(s.streamStats.mic)
     },
     summary: {
       samples_emitted: s.timeline.length,
       calm_pct: calmPct,
       p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
       p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
-      max_score: Number((scores.length ? Math.max(...scores) : 0).toFixed(1)),
+      max_score: Number(maxOf(scores, 0).toFixed(1)),
       gaps_logged: s.gaps
     },
     annotations: s.marks,
@@ -1807,7 +1951,12 @@ function localFilenameStamp(isoStr) {
 }
 
 function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#8ea0b5';
+  let val = cssVarCache.get(name);
+  if (val === undefined) {
+    val = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#8ea0b5';
+    cssVarCache.set(name, val);
+  }
+  return val;
 }
 
 function computeTimelineZoom(spanT, isFs = false) {
@@ -1826,10 +1975,14 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   const W = Math.round(baseW * zFactor);
   const H = isFs ? Math.max(210, (vp.clientHeight || 260) - 2) : 124;
   const dpr = window.devicePixelRatio || 1;
-  c.style.width = `${W}px`;
-  c.style.height = `${H}px`;
-  c.width = Math.round(W * dpr);
-  c.height = Math.round(H * dpr);
+  const targetW = Math.round(W * dpr);
+  const targetH = Math.round(H * dpr);
+  if (c.width !== targetW || c.height !== targetH) {
+    c.style.width = `${W}px`;
+    c.style.height = `${H}px`;
+    c.width = targetW;
+    c.height = targetH;
+  }
   const ctx = c.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
@@ -2007,7 +2160,7 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   const loads = pbState.buildup && pbState.buildup.length === timeline.length
     ? pbState.buildup
     : timeline.map((p) => p.puke_load_pct || 0);
-  const peakLoad = Math.max(100, ...loads);
+  const peakLoad = maxOf(loads, 100);
   const yLoad = (v) => pad.t + ph - (Math.min(peakLoad, v) / peakLoad) * ph;
   ctx.save();
   ctx.strokeStyle = cssVar('--rough');
@@ -2109,7 +2262,7 @@ function closeFsTimeline() {
 function stopPlayback() {
   pbState.playing = false;
   if (pbState.timer) {
-    clearInterval(pbState.timer);
+    cancelAnimationFrame(pbState.timer);
     pbState.timer = null;
   }
   const btn = $('pbPlayBtn');
@@ -2118,21 +2271,27 @@ function stopPlayback() {
   if (fsBtn) fsBtn.textContent = '▶ Play';
 }
 
-function findLocNearTime(locRows, tSec) {
-  const clean = filterAccurateGps(locRows);
-  if (!clean.length) return null;
-  let best = clean[0];
-  let bestDt = Math.abs(clean[0].t - tSec);
-  for (let i = 1; i < clean.length; i++) {
-    const dt = Math.abs(clean[i].t - tSec);
-    if (dt < bestDt) { bestDt = dt; best = clean[i]; }
+function findLocNearTime(cleanLoc, tSec) {
+  const n = cleanLoc ? cleanLoc.length : 0;
+  if (!n) return null;
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cleanLoc[mid].t < tSec) lo = mid + 1;
+    else hi = mid;
+  }
+  let best = cleanLoc[lo];
+  let bestDt = Math.abs(best.t - tSec);
+  if (lo > 0) {
+    const prevDt = Math.abs(cleanLoc[lo - 1].t - tSec);
+    if (prevDt < bestDt) { best = cleanLoc[lo - 1]; bestDt = prevDt; }
   }
   return bestDt <= 10 ? best : null;
 }
 
 function renderPlaybackFrame() {
   if (!lastReviewData) return;
-  const { journey, loc, timeline, events, infra, handlingWindows } = lastReviewData;
+  const { journey, loc, cleanLoc, mapFit, timeline, events, infra, handlingWindows } = lastReviewData;
   const maxIdx = Math.max(0, timeline.length - 1);
   pbState.idx = Math.max(0, Math.min(maxIdx, pbState.idx));
   const pt = timeline[pbState.idx] || null;
@@ -2163,9 +2322,9 @@ function renderPlaybackFrame() {
     }
   }
 
-  const fix = findLocNearTime(loc, tNow);
+  const fix = findLocNearTime(cleanLoc, tNow);
   renderReviewTimeline(timeline, journey?.annotations, events, totalT, tNow, handlingWindows || []);
-  renderReviewMap(loc, timeline, events, infra, $('revMapProvider').value, fix);
+  renderReviewMap(loc, timeline, events, infra, $('revMapProvider').value, fix, { cleanLoc, fit: mapFit });
 }
 
 function togglePlayback() {
@@ -2178,18 +2337,28 @@ function togglePlayback() {
   pbState.playing = true;
   $('pbPlayBtn').textContent = '⏸ Pause';
   if ($('fsPlayBtn')) $('fsPlayBtn').textContent = '⏸ Pause';
-  pbState.timer = setInterval(() => {
+
+  let lastMs = performance.now();
+  let fracIdx = pbState.idx;
+  const tick = (now) => {
     if (!lastReviewData || !pbState.playing) { stopPlayback(); return; }
-    const step = Math.max(1, Math.round(pbState.speed / 4));
-    pbState.idx += step;
-    if (pbState.idx >= lastReviewData.timeline.length - 1) {
+    const dtS = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
+    lastMs = now;
+    fracIdx += dtS * (pbState.speed || 5);
+    const nextIdx = Math.floor(fracIdx);
+    if (nextIdx >= lastReviewData.timeline.length - 1) {
       pbState.idx = lastReviewData.timeline.length - 1;
       renderPlaybackFrame();
       stopPlayback();
       return;
     }
-    renderPlaybackFrame();
-  }, 250);
+    if (nextIdx !== pbState.idx) {
+      pbState.idx = nextIdx;
+      renderPlaybackFrame();
+    }
+    pbState.timer = requestAnimationFrame(tick);
+  };
+  pbState.timer = requestAnimationFrame(tick);
 }
 
 function jumpPlaybackEvent(dir) {
@@ -2318,9 +2487,11 @@ async function stepReviewJourney(delta) {
 }
 
 async function openReview(journeyId, { push = true } = {}) {
+  const reqId = ++reviewReqId;
   const { journey, timeline } = await getJourney(journeyId);
-  if (!journey) return;
+  if (!journey || reqId !== reviewReqId) return;
   const allList = await listJourneys();
+  if (reqId !== reviewReqId) return;
   reviewJourneyOrder = allList.map((j) => j.journey_id);
   activeReviewId = journeyId;
   syncReviewPager();
@@ -2341,6 +2512,18 @@ async function openReview(journeyId, { push = true } = {}) {
     b.classList.toggle('active', b.dataset.rate === journey.passenger_rating);
   });
   $('revNote').value = journey.notes || '';
+  if ($('revVehicle')) {
+    $('revVehicle').value = journey.vehicle_name || '';
+    const dl = $('revVehicleSuggestions');
+    if (dl) {
+      const names = new Set();
+      for (const c of (garageState?.cars || [])) {
+        if (c.vehicle_name) names.add(c.vehicle_name);
+      }
+      if (journey.vehicle_name) names.add(journey.vehicle_name);
+      dl.innerHTML = Array.from(names).map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
+    }
+  }
   $('exportMsg').classList.add('hidden');
   resetDeleteArm();
 
@@ -2355,6 +2538,7 @@ async function openReview(journeyId, { push = true } = {}) {
     getRawStreamRows(journeyId, 'loc'),
     loadSgInfra()
   ]);
+  if (reqId !== reviewReqId) return;
   // Apply active calibrated deadband / DSP config on demand in memory (non-destructive)
   const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
   const curDb = meterConfig.noise_deadband_ms2 ?? 0;
@@ -2373,10 +2557,20 @@ async function openReview(journeyId, { push = true } = {}) {
     }
   }
 
+  // Precompute shared gravity projection + sampling audit once (avoids 4x splitVertHoriz + 2x auditSampling)
+  const precomputed = accel.length >= 10
+    ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
+    : null;
+  const cleanLoc = filterAccurateGps(loc);
+  const mapCanvas = $('revMapCanvas');
+  const mapFit = cleanLoc.length >= 2
+    ? fitCameraForLocs(cleanLoc, mapCanvas?.width || 640, mapCanvas?.height || 360)
+    : null;
+
   const handlingWindows = detectHandlingWindows(gravity, gyro);
   const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
-  const rawEvents = detectEvents(accel, gravity, activeTimeline);
-  const allEvents = annotateEventsWithInfra(rawEvents, loc, infra, 35);
+  const rawEvents = detectEvents(accel, gravity, activeTimeline, { precomputed });
+  const allEvents = annotateEventsWithInfra(rawEvents, cleanLoc, infra, 35);
   const events = pbState.showTrimmed && handlingWindows.length
     ? allEvents.filter((e) => !isHandled(e.t))
     : allEvents;
@@ -2386,10 +2580,10 @@ async function openReview(journeyId, { push = true } = {}) {
     trimBtn.textContent = pbState.showTrimmed ? `Trimmed (${handlingWindows.length})` : `Raw (${handlingWindows.length})`;
     trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
   }
-  const vib = computeVibBands(accel, gravity);
+  const vib = computeVibBands(accel, gravity, { precomputed });
   let ds = { available: false, label: 'OFF' };
   if (driverStyleEnabled) {
-    ds = computeDriverStyle(accel, gravity);
+    ds = computeDriverStyle(accel, gravity, { precomputed });
     $('revDriverStyle').textContent = ds.label;
     $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
   } else {
@@ -2409,9 +2603,9 @@ async function openReview(journeyId, { push = true } = {}) {
   $('revMapProvider').value = defaultMapProvider;
 
   const placement = journey.mount_placement || 'console_rigid';
-  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement });
+  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra });
   const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, pbState.buildup);
-  const coarseGpsCount = loc.length - filterAccurateGps(loc).length;
+  const coarseGpsCount = loc.length - cleanLoc.length;
   if (journey.sensors_enabled?.gps && coarseGpsCount > 0) {
     $('revGpsStat').textContent = `${st.loc?.rows || loc.length} pts · ${coarseGpsCount} coarse (>${MAX_GPS_PLOT_ACCURACY_M} m) filtered`;
   }
@@ -2429,7 +2623,7 @@ async function openReview(journeyId, { push = true } = {}) {
   }
   renderQScaleList($('revQScaleList'), journey?.summary?.p50_score ?? null);
 
-  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
+  lastReviewData = { journey, loc, cleanLoc, mapFit, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
   renderPlaybackFrame();
   renderReviewEvents(events);
   renderReviewVib(vib);
@@ -2762,7 +2956,7 @@ async function runStationaryCalibration() {
       const medDt = percentile(dts, 50) || 0;
       const drops = medDt > 0 ? dts.filter((dt) => dt > medDt * 1.5).length : 0;
       dropPct = Number(((drops / dts.length) * 100).toFixed(1));
-      maxGapMs = Math.round(Math.max(...dts));
+      maxGapMs = Math.round(maxOf(dts, 0));
     }
   }
   const minStep = calcMinStep(accelAx);
@@ -2817,7 +3011,10 @@ async function openCompareView() {
   if (list.length < 2) return;
   const selA = $('cmpSelA');
   const selB = $('cmpSelB');
-  const optHtml = list.map((j) => `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)} · ${j.mode.toUpperCase()} (${formatDuration(j.duration_s)})</option>`).join('');
+  const optHtml = list.map((j) => {
+    const veh = j.mode === 'car' && j.vehicle_name ? ` · ${escapeHtml(j.vehicle_name)}` : '';
+    return `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)}${veh} · ${j.mode.toUpperCase()} (${formatDuration(j.duration_s)})</option>`;
+  }).join('');
   selA.innerHTML = optHtml;
   selB.innerHTML = optHtml;
   selA.value = list[1].journey_id;
@@ -2827,6 +3024,7 @@ async function openCompareView() {
 }
 
 async function renderCompare() {
+  const reqId = ++compareReqId;
   const idA = $('cmpSelA').value;
   const idB = $('cmpSelB').value;
   const [resA, resB, accA, grvA, gyrA, locA, accB, grvB, gyrB, locB] = await Promise.all([
@@ -2841,11 +3039,12 @@ async function renderCompare() {
     getRawStreamRows(idB, 'gyro'),
     getRawStreamRows(idB, 'loc')
   ]);
-  if (!resA.journey || !resB.journey) return;
+  if (reqId !== compareReqId || !resA.journey || !resB.journey) return;
 
-  // Forced shared 40 Hz uniform grid for cross-car / cross-ride spectral parity
-  const fpA = accA.length >= 256 ? computeCarFingerprint(accA, grvA, gyrA, locA, { targetFs: 40, mountPlacement: resA.journey.mount_placement || 'console_rigid' }) : null;
-  const fpB = accB.length >= 256 ? computeCarFingerprint(accB, grvB, gyrB, locB, { targetFs: 40, mountPlacement: resB.journey.mount_placement || 'console_rigid' }) : null;
+  // Forced shared 40 Hz uniform grid + Layer 1 steady-cruise & hump gating for cross-car parity
+  const infra = await loadSgInfra();
+  const fpA = accA.length >= 256 ? computeCarFingerprint(accA, grvA, gyrA, locA, { targetFs: 40, mountPlacement: resA.journey.mount_placement || 'console_rigid', infra }) : null;
+  const fpB = accB.length >= 256 ? computeCarFingerprint(accB, grvB, gyrB, locB, { targetFs: 40, mountPlacement: resB.journey.mount_placement || 'console_rigid', infra }) : null;
 
   const cmp = compareJourneys(resA.journey, resB.journey, { fpA, fpB, cfg: meterConfig });
   const sumEl = $('cmpSummary');
@@ -2894,7 +3093,7 @@ function drawSegmentsMap() {
 
   const allPts = [];
   for (const item of segMapState.withLoc) {
-    const clean = filterAccurateGps(item.loc);
+    const clean = item.cleanLoc || item.loc;
     for (let i = 0; i < clean.length; i += 3) allPts.push(clean[i]);
   }
   if (allPts.length < 2) {
@@ -2924,39 +3123,17 @@ function drawSegmentsMap() {
 
   const provider = defaultMapProvider || 'onemap';
   if (provider !== 'offline') {
-    const minTx = Math.floor(centerTile.x - ox / tilePx) - 1;
-    const maxTx = Math.ceil(centerTile.x + (W - ox) / tilePx) + 1;
-    const minTy = Math.floor(centerTile.y - oy / tilePx) - 1;
-    const maxTy = Math.ceil(centerTile.y + (H - oy) / tilePx) + 1;
-    const n = 2 ** z;
-    ctx.globalAlpha = 0.76;
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const url = mapTileUrl(provider, z, ((tx % n) + n) % n, ty, currentTheme);
-        const dx = ox + (tx - centerTile.x) * tilePx;
-        const dy = oy + (ty - centerTile.y) * tilePx;
-        let entry = tileImgCache.get(url);
-        if (entry && entry.loaded) {
-          ctx.drawImage(entry.img, dx, dy, tilePx + 0.5, tilePx + 0.5);
-        } else if (!entry) {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          entry = { img, loaded: false };
-          tileImgCache.set(url, entry);
-          img.onload = () => { entry.loaded = true; if (currentView === 'segments') drawSegmentsMap(); };
-          img.src = url;
-        }
-      }
-    }
-    ctx.globalAlpha = 1.0;
+    drawMapTiles(ctx, {
+      provider, z, centerTile, ox, oy, tilePx, W, H, alpha: 0.76,
+      onTileReady: () => { if (currentView === 'segments') drawSegmentsMap(); }
+    });
   }
 
   // Faint background paths for all GPS journeys
   ctx.strokeStyle = 'rgba(142, 160, 181, 0.35)';
   ctx.lineWidth = 2;
   for (const item of segMapState.withLoc) {
-    const clean = filterAccurateGps(item.loc);
+    const clean = item.cleanLoc || item.loc;
     ctx.beginPath();
     let pen = false;
     for (let i = 0; i < clean.length; i++) {
@@ -2985,10 +3162,13 @@ async function renderSegmentsView() {
   const list = await listJourneys();
   const box = $('segList');
   segMapState.names = (await getPref('segNames', {})) || {};
+  const locLists = await Promise.all(list.map((j) => getRawStreamRows(j.journey_id, 'loc')));
   const withLoc = [];
-  for (const j of list) {
-    const loc = await getRawStreamRows(j.journey_id, 'loc');
-    if (loc && loc.length >= 2) withLoc.push({ journey_id: j.journey_id, loc });
+  for (let i = 0; i < list.length; i++) {
+    const loc = locLists[i];
+    if (loc && loc.length >= 2) {
+      withLoc.push({ journey_id: list[i].journey_id, loc, cleanLoc: filterAccurateGps(loc) });
+    }
   }
   segMapState.withLoc = withLoc;
   const emptyEl = $('segEmptyState');
@@ -3025,7 +3205,7 @@ async function renderSegmentsView() {
     card.className = `saved-item seg-card ${segMapState.selectedId === sg.id ? 'selected' : ''}`;
     card.innerHTML = `
       <div class="row-between">
-        <strong style="white-space:nowrap;">${displayName} · ~${sg.approx_length_m}m</strong>
+        <strong style="white-space:nowrap;">${escapeHtml(displayName)} · ~${sg.approx_length_m}m</strong>
         <button type="button" class="btn-mini seg-ren-btn">Rename</button>
       </div>
       <div class="row-between saved-meta" style="margin-top:2px;">
@@ -3353,6 +3533,25 @@ async function renderPersonalComfortCurve(list) {
   body.innerHTML = `<div class="calib-list">${tapRows}${rateRows}</div>${insightList}`;
 }
 
+async function renderLabSelectedJourney(id) {
+  const reqId = ++labReqId;
+  if (!id) {
+    drawLabHistogram([], null);
+    drawLabVibChart(null);
+    drawLabNoiseChart([]);
+    return;
+  }
+  const [{ journey, timeline }, accel, gravity] = await Promise.all([
+    getJourney(id),
+    getRawStreamRows(id, 'accel'),
+    getRawStreamRows(id, 'gravity')
+  ]);
+  if (reqId !== labReqId) return;
+  drawLabHistogram(timeline, journey?.summary);
+  drawLabVibChart(computeVibBands(accel, gravity));
+  drawLabNoiseChart(timeline);
+}
+
 async function renderLabView(selectedId = null) {
   drawLabWfCurve();
   renderQScaleList($('labQScaleList'), null);
@@ -3360,9 +3559,7 @@ async function renderLabView(selectedId = null) {
   const sel = $('labJourneySel');
   if (!list.length) {
     sel.innerHTML = '<option value="">No journeys yet</option>';
-    drawLabHistogram([], null);
-    drawLabVibChart(null);
-    drawLabNoiseChart([]);
+    await renderLabSelectedJourney(null);
     await renderPersonalComfortCurve([]);
     return;
   }
@@ -3370,54 +3567,235 @@ async function renderLabView(selectedId = null) {
   sel.innerHTML = list.map((j) => `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)} · ${j.mode.toUpperCase()} (${formatDuration(j.duration_s)})</option>`).join('');
   sel.value = list.some((j) => j.journey_id === keepId) ? keepId : list[0].journey_id;
 
-  const id = sel.value;
-  const [{ journey, timeline }, accel, gravity] = await Promise.all([
-    getJourney(id),
-    getRawStreamRows(id, 'accel'),
-    getRawStreamRows(id, 'gravity')
+  await Promise.all([
+    renderLabSelectedJourney(sel.value),
+    renderPersonalComfortCurve(list)
   ]);
-  drawLabHistogram(timeline, journey?.summary);
-  drawLabVibChart(computeVibBands(accel, gravity));
-  drawLabNoiseChart(timeline);
-  await renderPersonalComfortCurve(list);
+}
+
+let garageCardReqId = 0;
+let deleteCarArmed = false;
+let deleteCarTimer = null;
+
+function getActiveCar() {
+  if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.length) return null;
+  return garageState.cars.find((c) => c.car_id === garageState.active_car_id) || garageState.cars[0];
+}
+
+function populateGarageForm(car) {
+  if (!car) return;
+  $('garVehicle').value = car.vehicle_name || '';
+  if ($('garPowertrain')) $('garPowertrain').value = car.powertrain || 'EV';
+  if ($('garPlacement')) $('garPlacement').value = car.mount_placement || 'console_rigid';
+  $('garTyreSize').value = car.tyre_size || '';
+  $('garPressure').value = car.tyre_pressure_kpa ?? '';
+  $('garLoad').value = car.load_note || '';
+  const img = $('garAvatarImg');
+  const ph = $('garAvatarPlaceholder');
+  const rmBtn = $('btnRemoveAvatar');
+  if (img && ph) {
+    if (car.avatar_data_url) {
+      img.src = car.avatar_data_url;
+      img.classList.remove('hidden');
+      ph.classList.add('hidden');
+      rmBtn?.classList.remove('hidden');
+    } else {
+      img.removeAttribute('src');
+      img.classList.add('hidden');
+      ph.classList.remove('hidden');
+      rmBtn?.classList.add('hidden');
+    }
+  }
+  const delBtn = $('btnDeleteCar');
+  if (delBtn) {
+    delBtn.classList.toggle('hidden', (garageState?.cars?.length || 0) <= 1);
+    deleteCarArmed = false;
+    delBtn.textContent = 'Delete Car';
+  }
+}
+
+function renderGarageCarChips(allJourneys = []) {
+  const box = $('garCarChips');
+  if (!box || !garageState?.cars) return;
+  const activeId = garageState.active_car_id;
+  box.innerHTML = '';
+  for (const car of garageState.cars) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `car-chip ${car.car_id === activeId ? 'active' : ''}`;
+    btn.textContent = car.vehicle_name || 'Unnamed Car';
+    btn.addEventListener('click', async () => {
+      if (garageState.active_car_id === car.car_id) return;
+      garageState.active_car_id = car.car_id;
+      garageState = await saveGarageState(garageState);
+      populateGarageForm(getActiveCar());
+      renderGarageCarChips(allJourneys);
+      renderGarageEpochs();
+      updateGarageSummaries();
+      await renderGarageStatCard(getActiveCar(), allJourneys);
+    });
+    box.appendChild(btn);
+  }
+
+  // Offer 1-tap add for any vehicle_name tagged on rides that isn't in Garage yet
+  const discBox = $('garDiscoveredRow');
+  if (discBox) {
+    const known = new Set(garageState.cars.map((c) => (c.vehicle_name || '').trim().toLowerCase()));
+    const missing = [];
+    for (const j of allJourneys) {
+      const vn = (j.vehicle_name || '').trim();
+      if (vn && !known.has(vn.toLowerCase()) && !missing.some((m) => m.toLowerCase() === vn.toLowerCase())) {
+        missing.push(vn);
+      }
+    }
+    if (missing.length) {
+      discBox.classList.remove('hidden');
+      discBox.innerHTML = '';
+      for (const name of missing.slice(0, 4)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'car-chip car-chip-add';
+        b.textContent = `+ Add "${name}" from rides`;
+        b.addEventListener('click', async () => {
+          const id = `car_${Date.now().toString(36)}`;
+          garageState.cars.push({
+            car_id: id,
+            vehicle_name: name,
+            powertrain: 'EV',
+            mount_placement: 'console_rigid',
+            tyre_size: '',
+            tyre_pressure_kpa: null,
+            load_note: '',
+            avatar_data_url: null,
+            loadouts: [{ epoch_id: `lo_${Date.now().toString(36)}`, label: 'Stock Loadout', started_at_iso: new Date().toISOString() }],
+            active_loadout_id: null
+          });
+          garageState.active_car_id = id;
+          garageState = await saveGarageState(garageState);
+          await openGarageView(false);
+        });
+        discBox.appendChild(b);
+      }
+    } else {
+      discBox.classList.add('hidden');
+    }
+  }
+}
+
+async function renderGarageStatCard(car, allJourneys = null) {
+  if (!car) return;
+  const reqId = ++garageCardReqId;
+  const activeLo = (car.loadouts || []).find((l) => l.epoch_id === car.active_loadout_id);
+  $('garCardName').textContent = car.vehicle_name || 'Unnamed Car';
+  const specParts = [
+    car.powertrain || 'EV',
+    car.tyre_size || null,
+    car.tyre_pressure_kpa ? `${car.tyre_pressure_kpa} kPa` : null
+  ].filter(Boolean);
+  $('garCardSpec').textContent = specParts.join(' · ');
+  $('garCardLoadout').textContent = `Loadout: ${activeLo ? activeLo.label : 'Stock Loadout'}`;
+  $('garCardConf').textContent = 'Analyzing…';
+  $('garCardOverall').textContent = '--';
+  $('garCardClass').textContent = 'Pooling rigid-mount steady-cruise rides…';
+  $('garCardBars').innerHTML = '';
+
+  const list = allJourneys || await listJourneys();
+  const targetName = (car.vehicle_name || '').trim().toLowerCase();
+  const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
+  const infra = await loadSgInfra();
+
+  const fps = [];
+  for (const j of matching) {
+    if (reqId !== garageCardReqId) return;
+    const [acc, grv, gyr, loc] = await Promise.all([
+      getRawStreamRows(j.journey_id, 'accel'),
+      getRawStreamRows(j.journey_id, 'gravity'),
+      getRawStreamRows(j.journey_id, 'gyro'),
+      getRawStreamRows(j.journey_id, 'loc')
+    ]);
+    if (acc.length < 256) continue;
+    fps.push(computeCarFingerprint(acc, grv, gyr, loc, { targetFs: 40, mountPlacement: j.mount_placement || car.mount_placement || 'console_rigid', infra }));
+  }
+  if (reqId !== garageCardReqId) return;
+
+  const card = computeVehicleStatCard(fps);
+  $('garCardConf').textContent = card.confidence.label;
+  $('garCardConf').className = `pill ${card.confidence.tier === 'verified' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
+  $('garCardOverall').textContent = card.overall != null ? `${card.overall}` : '--';
+  $('garCardClass').textContent = card.available
+    ? card.car_class
+    : (card.n_excluded_loose > 0
+      ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
+      : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
+
+  if (card.stats.length) {
+    $('garCardBars').innerHTML = card.stats.map((st) => {
+      if (st.locked) {
+        return `
+          <div class="stat-bar-row stat-bar-locked">
+            <div class="stat-bar-top">
+              <span>${st.label}</span>
+              <span class="mono muted">🔒 Locked</span>
+            </div>
+            <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-locked" style="width:0%"></div></div>
+            <div class="stat-bar-sub">${st.detail}</div>
+          </div>`;
+      }
+      const w = st.score != null ? Math.max(4, Math.min(100, st.score)) : 0;
+      return `
+        <div class="stat-bar-row">
+          <div class="stat-bar-top">
+            <span>${st.label}</span>
+            <span class="mono stat-bar-num text-${st.tone}">${st.score != null ? st.score : '--'}</span>
+          </div>
+          <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-${st.tone}" style="width:${w}%"></div></div>
+          <div class="stat-bar-sub">${st.detail}</div>
+        </div>`;
+    }).join('');
+  }
+  const exclNote = card.n_excluded_loose > 0 ? ` · ${card.n_excluded_loose} loose-mount excluded` : '';
+  $('garCardFooter').textContent = `Quease-o-meter · Steady-cruise 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
 }
 
 async function openGarageView(push = true) {
   garageState = await getGarageState();
   updateGarageSummaries();
-  $('garVehicle').value = garageState.vehicle_name || '';
-  if ($('garPowertrain')) $('garPowertrain').value = garageState.powertrain || 'EV';
-  if ($('garPlacement')) $('garPlacement').value = garageState.mount_placement || 'console_rigid';
-  $('garTyreSize').value = garageState.tyre_size || '';
-  $('garPressure').value = garageState.tyre_pressure_kpa ?? '';
-  $('garLoad').value = garageState.load_note || '';
+  const car = getActiveCar();
+  populateGarageForm(car);
   $('garMsg').classList.add('hidden');
+  const allJourneys = await listJourneys();
+  renderGarageCarChips(allJourneys);
   renderGarageEpochs();
   showView('garage', { push });
+  await renderGarageStatCard(car, allJourneys);
 }
 
 function renderGarageEpochs() {
   const box = $('garEpochList');
-  const epochs = garageState?.epochs || [];
-  const activeId = garageState?.active_epoch_id;
-  const activeEp = epochs.find((e) => e.epoch_id === activeId);
+  const car = getActiveCar();
+  const loadouts = car?.loadouts || garageState?.epochs || [];
+  const activeId = car?.active_loadout_id || garageState?.active_epoch_id;
+  const activeEp = loadouts.find((e) => e.epoch_id === activeId);
   $('garActivePill').textContent = activeEp ? activeEp.label : 'None';
   box.innerHTML = '';
-  for (const ep of epochs) {
+  for (const ep of loadouts) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `epoch-item ${ep.epoch_id === activeId ? 'active' : ''}`;
     btn.innerHTML = `
       <div class="row-between">
-        <strong>${ep.label}</strong>
+        <strong>${escapeHtml(ep.label)}</strong>
         <span class="${ep.epoch_id === activeId ? 'pill pill-ok' : 'sub'}" style="margin:0;">${ep.epoch_id === activeId ? 'Active' : 'Select'}</span>
       </div>
       <div class="saved-meta">Started <span class="mono">${formatDateTime(ep.started_at_iso)}</span></div>`;
     btn.addEventListener('click', async () => {
+      if (car) car.active_loadout_id = ep.epoch_id;
       garageState.active_epoch_id = ep.epoch_id;
-      await saveGarageState(garageState);
+      garageState = await saveGarageState(garageState);
       renderGarageEpochs();
       updateGarageSummaries();
+      const curCar = getActiveCar();
+      if (curCar) $('garCardLoadout').textContent = `Loadout: ${ep.label}`;
     });
     box.appendChild(btn);
   }
@@ -3542,13 +3920,26 @@ async function exportActiveReviewSummary() {
   msg.classList.remove('hidden');
 }
 
-// Visibility / background interruption guard + Wake Lock re-acquire
+// Visibility / background interruption guard + Wake Lock re-acquire + tab-close protection
 document.addEventListener('visibilitychange', () => {
   if (!activeSession) return;
   if (document.hidden) {
     if (!activeSession.paused) pauseRecording('paused_background');
   } else if (!activeSession.paused) {
     acquireWakeLock();
+  }
+});
+
+window.addEventListener('beforeunload', (ev) => {
+  if (activeSession) {
+    ev.preventDefault();
+    ev.returnValue = '';
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  if (activeSession) {
+    flushBuffers(activeSession).catch(() => {});
   }
 });
 
@@ -3570,6 +3961,7 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
   $(id).addEventListener('change', () => {
     updatePreflight();
     savePref('sensors', {
+      imu: $('chkImu').checked,
       gps: $('chkGps').checked,
       mic: $('chkMic').checked,
       wake: $('chkWake').checked
@@ -3661,6 +4053,14 @@ document.querySelectorAll('.rate-btn').forEach((btn) => {
   });
 });
 
+$('revVehicle')?.addEventListener('change', async () => {
+  if (!activeReviewId) return;
+  const v = $('revVehicle').value.trim();
+  await updateJourneyFields(activeReviewId, { vehicle_name: v || (garageState?.vehicle_name || 'BYD M6') });
+  if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v || (garageState?.vehicle_name || 'BYD M6');
+  await renderSavedList();
+});
+
 $('revNote').addEventListener('change', async () => {
   if (!activeReviewId) return;
   await updateJourneyFields(activeReviewId, { notes: $('revNote').value.trim() });
@@ -3715,22 +4115,129 @@ document.querySelectorAll('#bottomNav .nav-btn').forEach((btn) => {
 
 $('btnRefreshSegs').addEventListener('click', renderSegmentsView);
 
+$('btnAddCar')?.addEventListener('click', async () => {
+  if (!garageState) garageState = await getGarageState();
+  const id = `car_${Date.now().toString(36)}`;
+  const n = (garageState.cars?.length || 1) + 1;
+  garageState.cars.push({
+    car_id: id,
+    vehicle_name: `Car ${n}`,
+    powertrain: 'EV',
+    mount_placement: 'console_rigid',
+    tyre_size: '',
+    tyre_pressure_kpa: null,
+    load_note: '',
+    avatar_data_url: null,
+    loadouts: [{ epoch_id: `lo_${Date.now().toString(36)}`, label: 'Stock Loadout', started_at_iso: new Date().toISOString() }],
+    active_loadout_id: null
+  });
+  garageState.active_car_id = id;
+  garageState = await saveGarageState(garageState);
+  await openGarageView(false);
+  $('garVehicle')?.focus();
+  $('garVehicle')?.select();
+});
+
+async function handleAvatarUpload(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const imgUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = imgUrl;
+    });
+    const W = 480, H = 360;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    const srcRatio = img.width / img.height;
+    const dstRatio = W / H;
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if (srcRatio > dstRatio) {
+      sw = img.height * dstRatio;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / dstRatio;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    const dataUrl = c.toDataURL('image/jpeg', 0.82);
+    if (!garageState) garageState = await getGarageState();
+    const car = getActiveCar();
+    if (car) {
+      car.avatar_data_url = dataUrl;
+      garageState = await saveGarageState(garageState);
+      populateGarageForm(getActiveCar());
+    }
+  } finally {
+    URL.revokeObjectURL(imgUrl);
+  }
+}
+
+$('btnUploadAvatar')?.addEventListener('click', () => $('garAvatarInput')?.click());
+$('garAvatarBox')?.addEventListener('click', () => $('garAvatarInput')?.click());
+$('garAvatarInput')?.addEventListener('change', async (ev) => {
+  const file = ev.target.files?.[0];
+  ev.target.value = '';
+  if (file) await handleAvatarUpload(file);
+});
+
+$('btnRemoveAvatar')?.addEventListener('click', async () => {
+  if (!garageState) garageState = await getGarageState();
+  const car = getActiveCar();
+  if (car) {
+    car.avatar_data_url = null;
+    garageState = await saveGarageState(garageState);
+    populateGarageForm(getActiveCar());
+  }
+});
+
+$('btnDeleteCar')?.addEventListener('click', async () => {
+  if (!garageState || (garageState.cars?.length || 0) <= 1) return;
+  const btn = $('btnDeleteCar');
+  if (!deleteCarArmed) {
+    deleteCarArmed = true;
+    btn.textContent = 'Confirm Delete?';
+    clearTimeout(deleteCarTimer);
+    deleteCarTimer = setTimeout(() => {
+      deleteCarArmed = false;
+      btn.textContent = 'Delete Car';
+    }, 3000);
+    return;
+  }
+  deleteCarArmed = false;
+  clearTimeout(deleteCarTimer);
+  const curId = garageState.active_car_id;
+  garageState.cars = garageState.cars.filter((c) => c.car_id !== curId);
+  garageState.active_car_id = garageState.cars[0].car_id;
+  garageState = await saveGarageState(garageState);
+  await openGarageView(false);
+});
+
 $('btnSaveGarage').addEventListener('click', async () => {
   if (!garageState) garageState = await getGarageState();
-  garageState.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
-  garageState.powertrain = $('garPowertrain')?.value || 'EV';
-  garageState.mount_placement = $('garPlacement')?.value || 'console_rigid';
-  garageState.tyre_size = $('garTyreSize').value.trim();
-  garageState.tyre_pressure_kpa = Number($('garPressure').value) || null;
-  garageState.load_note = $('garLoad').value.trim();
-  await saveGarageState(garageState);
+  const car = getActiveCar();
+  if (!car) return;
+  car.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
+  car.powertrain = $('garPowertrain')?.value || 'EV';
+  car.mount_placement = $('garPlacement')?.value || 'console_rigid';
+  car.tyre_size = $('garTyreSize').value.trim();
+  car.tyre_pressure_kpa = Number($('garPressure').value) || null;
+  car.load_note = $('garLoad').value.trim();
+  garageState = await saveGarageState(garageState);
   updateGarageSummaries();
   if ($('selPlacement')) {
-    $('selPlacement').value = garageState.mount_placement;
-    if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {
-      $('mountTip').innerHTML = PLACEMENT_HINTS[garageState.mount_placement];
+    $('selPlacement').value = car.mount_placement;
+    if (selectedMode === 'car' && PLACEMENT_HINTS[car.mount_placement]) {
+      $('mountTip').innerHTML = PLACEMENT_HINTS[car.mount_placement];
     }
   }
+  const allJourneys = await listJourneys();
+  renderGarageCarChips(allJourneys);
+  await renderGarageStatCard(getActiveCar(), allJourneys);
   const m = $('garMsg');
   m.textContent = 'Vehicle profile saved locally.';
   m.classList.remove('hidden');
@@ -3740,13 +4247,16 @@ $('btnAddEpoch').addEventListener('click', async () => {
   const label = $('garNewEpoch').value.trim();
   if (!label) return;
   if (!garageState) garageState = await getGarageState();
-  const id = `ep_${Date.now().toString(36)}`;
-  garageState.epochs.unshift({ epoch_id: id, label, started_at_iso: new Date().toISOString() });
-  garageState.active_epoch_id = id;
-  await saveGarageState(garageState);
+  const car = getActiveCar();
+  if (!car) return;
+  const id = `lo_${Date.now().toString(36)}`;
+  car.loadouts.unshift({ epoch_id: id, label, started_at_iso: new Date().toISOString() });
+  car.active_loadout_id = id;
+  garageState = await saveGarageState(garageState);
   $('garNewEpoch').value = '';
   renderGarageEpochs();
   updateGarageSummaries();
+  $('garCardLoadout').textContent = `Loadout: ${label}`;
 });
 
 $('setSensitivity').addEventListener('change', () => {
@@ -3962,7 +4472,20 @@ $('btnCheckUpdate')?.addEventListener('click', async () => {
   const btn = $('btnCheckUpdate');
   if (btn) btn.textContent = 'Checking…';
   try {
-    if (swRegistration) await swRegistration.update();
+    if (swRegistration) {
+      await swRegistration.update();
+      const pending = swRegistration.installing || swRegistration.waiting;
+      if (pending) {
+        if (btn) btn.textContent = 'Installing update…';
+        await new Promise((resolve) => {
+          const done = () => resolve();
+          pending.addEventListener('statechange', () => {
+            if (pending.state === 'activated' || pending.state === 'installed' || pending.state === 'redundant') done();
+          });
+          setTimeout(done, 4000);
+        });
+      }
+    }
     await readPwaMeta();
     renderPwaStatus();
     if (btn) btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Checked';
@@ -4009,13 +4532,34 @@ $('pbNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
 function attachSmartTimelineScrub(c, isFs = false) {
   if (!c) return;
   let downX = 0, downY = 0, moved = false, dragging1x = false;
+  let pendingClientX = null, scrubRaf = 0;
   const seekAtClientX = (clientX) => {
-    if (!lastReviewData || !lastReviewData.timeline.length) return;
+    const tl = lastReviewData?.timeline;
+    if (!tl || !tl.length) return;
     const rect = c.getBoundingClientRect();
     const pw = Math.max(1, rect.width - 64);
     const frac = Math.max(0, Math.min(1, (clientX - rect.left - 30) / pw));
-    pbState.idx = Math.round(frac * (lastReviewData.timeline.length - 1));
+    const minT = tl[0].t || 0;
+    const maxT = Math.max(lastReviewData.journey?.duration_s || 1, tl[tl.length - 1].t || 1, minT + 1);
+    const targetT = minT + frac * (maxT - minT);
+    // Binary search nearest timeline point by timestamp (accurate across pause gaps)
+    let lo = 0, hi = tl.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tl[mid].t < targetT) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && Math.abs(tl[lo - 1].t - targetT) < Math.abs(tl[lo].t - targetT)) lo--;
+    pbState.idx = lo;
     renderPlaybackFrame();
+  };
+  const scheduleSeek = (clientX) => {
+    pendingClientX = clientX;
+    if (scrubRaf) return;
+    scrubRaf = requestAnimationFrame(() => {
+      scrubRaf = 0;
+      if (pendingClientX !== null) seekAtClientX(pendingClientX);
+    });
   };
   const isZoomed = () => {
     const tl = lastReviewData?.timeline;
@@ -4037,7 +4581,7 @@ function attachSmartTimelineScrub(c, isFs = false) {
   });
   c.addEventListener('pointermove', (ev) => {
     if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 8) moved = true;
-    if (dragging1x) seekAtClientX(ev.clientX);
+    if (dragging1x) scheduleSeek(ev.clientX);
   });
   c.addEventListener('pointerup', (ev) => {
     if (!dragging1x && !moved) seekAtClientX(ev.clientX);
@@ -4112,7 +4656,11 @@ $('segZoomOut').addEventListener('click', () => { segMapState.camZ = Math.max(11
   const canvas = $('segMapCanvas');
   if (!canvas) return;
   const ptrs = new Map();
-  let lastDist = null, lastPt = null;
+  let lastDist = null, lastPt = null, segRaf = 0;
+  const scheduleSegDraw = () => {
+    if (segRaf) return;
+    segRaf = requestAnimationFrame(() => { segRaf = 0; drawSegmentsMap(); });
+  };
   const pDist = () => {
     const a = Array.from(ptrs.values());
     return a.length >= 2 ? Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y) : null;
@@ -4133,7 +4681,7 @@ $('segZoomOut').addEventListener('click', () => { segMapState.camZ = Math.max(11
       const d = pDist();
       if (d && lastDist && lastDist > 5) {
         segMapState.camZ = Math.max(11, Math.min(18.5, (segMapState.camZ ?? 14) + Math.log2(d / lastDist)));
-        drawSegmentsMap();
+        scheduleSegDraw();
       }
       lastDist = d;
     } else if (ptrs.size === 1 && lastPt) {
@@ -4146,7 +4694,7 @@ $('segZoomOut').addEventListener('click', () => { segMapState.camZ = Math.max(11
         const cur = latLonToTile(segMapState.camLat, segMapState.camLon, z);
         const next = tileToLatLon(cur.x - dx / tilePx, cur.y - dy / tilePx, z);
         segMapState.camLat = next.lat; segMapState.camLon = next.lon;
-        drawSegmentsMap();
+        scheduleSegDraw();
       }
       lastPt = { x: ev.clientX, y: ev.clientY };
     }
@@ -4169,8 +4717,9 @@ $('pbFollowBtn').addEventListener('click', () => {
 });
 $('pbFitBtn').addEventListener('click', () => {
   pbState.follow = false;
-  if (lastReviewData?.loc?.length >= 2) {
-    const fit = fitCameraForLocs(lastReviewData.loc, $('revMapCanvas').width, $('revMapCanvas').height);
+  const clean = lastReviewData?.cleanLoc;
+  if (clean && clean.length >= 2) {
+    const fit = lastReviewData.mapFit || fitCameraForLocs(clean, $('revMapCanvas').width, $('revMapCanvas').height);
     pbState.camLat = fit.lat;
     pbState.camLon = fit.lon;
     pbState.camZ = fit.z;
@@ -4197,6 +4746,11 @@ $('revMapProvider').addEventListener('change', () => renderPlaybackFrame());
   const activePtrs = new Map();
   let lastPinchDist = null;
   let lastPanPt = null;
+  let revMapRaf = 0;
+  const scheduleRevMap = () => {
+    if (revMapRaf) return;
+    revMapRaf = requestAnimationFrame(() => { revMapRaf = 0; renderPlaybackFrame(); });
+  };
 
   const pinchDist = () => {
     const pts = Array.from(activePtrs.values());
@@ -4228,7 +4782,7 @@ $('revMapProvider').addEventListener('change', () => renderPlaybackFrame());
       if (dist && lastPinchDist && lastPinchDist > 5) {
         const ratio = dist / lastPinchDist;
         pbState.camZ = Math.max(11, Math.min(18.5, (pbState.camZ ?? 15) + Math.log2(ratio)));
-        renderPlaybackFrame();
+        scheduleRevMap();
       }
       lastPinchDist = dist;
     } else if (activePtrs.size === 1 && lastPanPt && pbState.camLat !== null && pbState.camLon !== null) {
@@ -4247,7 +4801,7 @@ $('revMapProvider').addEventListener('change', () => renderPlaybackFrame());
         const next = tileToLatLon(cur.x - dx / tilePx, cur.y - dy / tilePx, z);
         pbState.camLat = next.lat;
         pbState.camLon = next.lon;
-        renderPlaybackFrame();
+        scheduleRevMap();
       }
       lastPanPt = { x: ev.clientX, y: ev.clientY };
     }
@@ -4287,7 +4841,7 @@ document.querySelectorAll('#navRail .rail-btn').forEach((btn) => {
     else { showView('setup'); }
   });
 });
-$('labJourneySel').addEventListener('change', () => renderLabView($('labJourneySel').value));
+$('labJourneySel').addEventListener('change', () => renderLabSelectedJourney($('labJourneySel').value));
 
 $('btnToggleSelect').addEventListener('click', async () => {
   selectMode = !selectMode;
@@ -4347,13 +4901,16 @@ async function importSingleZip(file) {
   const startedMs = new Date(startedAtIso).getTime() || Date.now();
   const journeyId = `imp_${startedMs}_${durationS}`;
 
-  // Persist raw streams in 500-row chunks so playback, map, and calibration work identically
+  // Persist raw streams in 500-row chunks batched per stream (cuts ~2,600 IDB commits down to ~5)
   const CHUNK_SIZE = 500;
   for (const name of ['accel', 'gravity', 'gyro', 'loc', 'mic']) {
     const arr = streams[name] || [];
+    if (!arr.length) continue;
+    const batch = [];
     for (let i = 0, cIdx = 0; i < arr.length; i += CHUNK_SIZE, cIdx++) {
-      await saveRawChunk(journeyId, name, cIdx, arr.slice(i, i + CHUNK_SIZE));
+      batch.push({ journeyId, stream: name, chunkIdx: cIdx, rows: arr.slice(i, i + CHUNK_SIZE) });
     }
+    await saveRawChunksBatch(batch);
   }
 
   const scores = timeline.map((p) => p.nausea_proxy);
@@ -4395,7 +4952,7 @@ async function importSingleZip(file) {
       calm_pct: calmPct,
       p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
       p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
-      max_score: Number((scores.length ? Math.max(...scores) : 0).toFixed(1)),
+      max_score: Number(maxOf(scores, 0).toFixed(1)),
       gaps_logged: gapsLogged
     },
     annotations,
@@ -4654,11 +5211,11 @@ async function seedSampleJourneyIfFirstInstall() {
       accuracy: r[5]
     }));
     const st = data.streams || {};
-    await Promise.all([
-      saveRawChunk(jid, 'accel', 0, unpackXyz(st.accel)),
-      saveRawChunk(jid, 'gravity', 0, unpackXyz(st.gravity)),
-      saveRawChunk(jid, 'gyro', 0, unpackXyz(st.gyro)),
-      saveRawChunk(jid, 'loc', 0, unpackLoc(st.loc))
+    await saveRawChunksBatch([
+      { journeyId: jid, stream: 'accel', chunkIdx: 0, rows: unpackXyz(st.accel) },
+      { journeyId: jid, stream: 'gravity', chunkIdx: 0, rows: unpackXyz(st.gravity) },
+      { journeyId: jid, stream: 'gyro', chunkIdx: 0, rows: unpackXyz(st.gyro) },
+      { journeyId: jid, stream: 'loc', chunkIdx: 0, rows: unpackLoc(st.loc) }
     ]);
     await saveJourney(data.journey, data.timeline);
     await savePref('sample_seeded_v1', true);
@@ -4679,6 +5236,7 @@ async function seedSampleJourneyIfFirstInstall() {
   $('btnSetupGarage')?.classList.toggle('hidden', selectedMode !== 'car');
   const savedSensors = await getPref('sensors', null);
   if (savedSensors) {
+    if (savedSensors.imu !== undefined) $('chkImu').checked = !!savedSensors.imu;
     $('chkGps').checked = !!savedSensors.gps;
     $('chkMic').checked = !!savedSensors.mic;
     $('chkWake').checked = savedSensors.wake !== false;
@@ -4696,10 +5254,10 @@ async function seedSampleJourneyIfFirstInstall() {
   if (savedTheme === 'black') {
     await savePref('palette', 'black');
     await savePref('theme', 'dark');
-    applyTheme('dark');
+    themePref = 'dark';
     applyPalette('black');
   } else {
-    applyTheme(savedTheme);
+    themePref = ['light', 'dark', 'system'].includes(savedTheme) ? savedTheme : 'system';
     applyPalette(await getPref('palette', 'electric'));
   }
   dateFmtPref = await getPref('dateFmt', 'ymd_24');

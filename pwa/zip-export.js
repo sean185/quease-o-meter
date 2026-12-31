@@ -118,6 +118,21 @@ function csvRow(vals) {
   }).join(',');
 }
 
+function numCell(v) {
+  return (v === null || v === undefined || Number.isNaN(v)) ? '' : v;
+}
+
+function buildXyzCsv(rows) {
+  const n = rows.length;
+  const lines = new Array(n + 1);
+  lines[0] = 'time,seconds_elapsed,z,y,x';
+  for (let i = 0; i < n; i++) {
+    const r = rows[i];
+    lines[i + 1] = `${r.time_ns ?? ''},${r.t.toFixed(6)},${numCell(r.z)},${numCell(r.y)},${numCell(r.x)}`;
+  }
+  return lines.join('\n') + '\n';
+}
+
 /**
  * Build a local ZIP export respecting granular stream & privacy toggles.
  * Missing mic/GPS readings are left empty — never filled with 0.
@@ -161,54 +176,44 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
 
   // Accelerometer.csv (linear acceleration)
   if (includeImu && streams.accel && streams.accel.length > 0) {
-    const lines = ['time,seconds_elapsed,z,y,x'];
-    for (const r of streams.accel) {
-      lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
-    }
-    files.push({ name: 'Accelerometer.csv', content: lines.join('\n') + '\n' });
+    files.push({ name: 'Accelerometer.csv', content: buildXyzCsv(streams.accel) });
   }
 
   // Gravity.csv
   if (includeImu && streams.gravity && streams.gravity.length > 0) {
-    const lines = ['time,seconds_elapsed,z,y,x'];
-    for (const r of streams.gravity) {
-      lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
-    }
-    files.push({ name: 'Gravity.csv', content: lines.join('\n') + '\n' });
+    files.push({ name: 'Gravity.csv', content: buildXyzCsv(streams.gravity) });
   }
 
   // Gyroscope.csv
   if (includeImu && streams.gyro && streams.gyro.length > 0) {
-    const lines = ['time,seconds_elapsed,z,y,x'];
-    for (const r of streams.gyro) {
-      lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.z, r.y, r.x]));
-    }
-    files.push({ name: 'Gyroscope.csv', content: lines.join('\n') + '\n' });
+    files.push({ name: 'Gyroscope.csv', content: buildXyzCsv(streams.gyro) });
   }
 
   // Location.csv (full, speed-only without lat/lon, or strictly omitted)
   if (gpsMode !== 'none' && journey.sensors_enabled?.gps && streams.loc && streams.loc.length > 0) {
-    const lines = ['time,seconds_elapsed,bearingAccuracy,speedAccuracy,verticalAccuracy,horizontalAccuracy,speed,bearing,altitude,longitude,latitude'];
+    const n = streams.loc.length;
+    const lines = new Array(n + 1);
+    lines[0] = 'time,seconds_elapsed,bearingAccuracy,speedAccuracy,verticalAccuracy,horizontalAccuracy,speed,bearing,altitude,longitude,latitude';
     const stripCoords = gpsMode === 'speed_only';
-    for (const r of streams.loc) {
-      lines.push(csvRow([
-        r.time_ns, r.t.toFixed(6), '', '', '',
-        stripCoords ? '' : (r.accuracy ?? ''),
-        r.speed ?? '',
-        stripCoords ? '' : (r.bearing ?? ''),
-        stripCoords ? '' : (r.altitude ?? ''),
-        stripCoords ? '' : r.lon,
-        stripCoords ? '' : r.lat
-      ]));
+    for (let i = 0; i < n; i++) {
+      const r = streams.loc[i];
+      if (stripCoords) {
+        lines[i + 1] = `${r.time_ns ?? ''},${r.t.toFixed(6)},,,,,${numCell(r.speed)},,,,`;
+      } else {
+        lines[i + 1] = `${r.time_ns ?? ''},${r.t.toFixed(6)},,,,${numCell(r.accuracy)},${numCell(r.speed)},${numCell(r.bearing)},${numCell(r.altitude)},${numCell(r.lon)},${numCell(r.lat)}`;
+      }
     }
     files.push({ name: 'Location.csv', content: lines.join('\n') + '\n' });
   }
 
   // Microphone.csv (strictly omitted if Mic disabled or unchecked; nulls stay empty)
   if (includeMic && journey.sensors_enabled?.mic && streams.mic && streams.mic.length > 0) {
-    const lines = ['time,seconds_elapsed,dBFS'];
-    for (const r of streams.mic) {
-      lines.push(csvRow([r.time_ns, r.t.toFixed(6), r.dbfs === null ? '' : r.dbfs.toFixed(2)]));
+    const n = streams.mic.length;
+    const lines = new Array(n + 1);
+    lines[0] = 'time,seconds_elapsed,dBFS';
+    for (let i = 0; i < n; i++) {
+      const r = streams.mic[i];
+      lines[i + 1] = `${r.time_ns ?? ''},${r.t.toFixed(6)},${r.dbfs === null || r.dbfs === undefined || Number.isNaN(r.dbfs) ? '' : r.dbfs.toFixed(2)}`;
     }
     files.push({ name: 'Microphone.csv', content: lines.join('\n') + '\n' });
   }
@@ -420,18 +425,29 @@ function numOrNull(s) {
 
 function parseCsvTable(text) {
   if (!text) return { headers: [], rows: [] };
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  let headerIdx = 0;
-  while (headerIdx < lines.length && !lines[headerIdx].trim()) headerIdx++;
-  if (headerIdx >= lines.length) return { headers: [], rows: [] };
-  const headers = parseCsvLine(lines[headerIdx]).map((h) => h.trim().toLowerCase());
+  const len = text.length;
+  let pos = 0;
+  let headers = null;
   const rows = [];
-  for (let i = headerIdx + 1; i < lines.length; i++) {
-    const ln = lines[i];
-    if (!ln || !ln.trim()) continue;
-    rows.push(parseCsvLine(ln));
+  while (pos < len) {
+    let nl = text.indexOf('\n', pos);
+    if (nl < 0) nl = len;
+    let end = nl;
+    if (end > pos && text.charCodeAt(end - 1) === 13) end--; // strip trailing \r
+    if (end > pos) {
+      const ln = text.slice(pos, end);
+      if (ln.trim()) {
+        const cols = ln.indexOf('"') >= 0 ? parseCsvLine(ln) : ln.split(',');
+        if (!headers) {
+          headers = cols.map((h) => h.trim().toLowerCase());
+        } else {
+          rows.push(cols);
+        }
+      }
+    }
+    pos = nl + 1;
   }
-  return { headers, rows };
+  return { headers: headers || [], rows };
 }
 
 function parseXyzCsv(text) {

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v65';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const META_URL = './__pwa_meta.json';
 const ASSETS = [
@@ -53,6 +53,18 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Virtual metadata written by install() does not exist on the origin server;
+  // serve directly from cache so every startup doesn't trigger a doomed 404.
+  if (url.pathname.endsWith('/__pwa_meta.json')) {
+    event.respondWith(
+      caches.match(META_URL).then((resp) => resp || new Response(
+        JSON.stringify({ version: APP_VERSION, cached_at_iso: null }),
+        { headers: { 'Content-Type': 'application/json' } }
+      ))
+    );
+    return;
+  }
 
   // Network-first with HTTP revalidation (`no-cache`) so JS modules never split-version,
   // falling back cleanly to Service Worker cache when offline in the car.
