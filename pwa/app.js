@@ -1,4 +1,17 @@
-import { annotateEventsWithInfra, buildJourneyVerdict, compareJourneys, computeCarFingerprint, computeDriverStyle, computeVibBands, detectEvents, detectHandlingWindows, discoverSegments } from './analysis.js?v=60';
+import {
+  MAX_GPS_PLOT_ACCURACY_M,
+  annotateEventsWithInfra,
+  buildJourneyVerdict,
+  compareJourneys,
+  computeCarFingerprint,
+  computeDriverStyle,
+  computeVibBands,
+  detectEvents,
+  detectHandlingWindows,
+  detectMicRouteShift,
+  discoverSegments,
+  filterAccurateGps
+} from './analysis.js?v=62';
 import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=61';
 import {
   clearAllData,
@@ -159,12 +172,16 @@ function renderReviewMap(locRows, timeline, events, infra, provider = 'onemap', 
   const note = $('revMapNote');
   if (!canvas) return;
 
-  if (!locRows || locRows.length < 2) {
+  const cleanLoc = filterAccurateGps(locRows);
+  if (!cleanLoc || cleanLoc.length < 2) {
     canvas.classList.add('hidden');
     if (toolbar) toolbar.classList.add('hidden');
-    note.textContent = 'GPS was off or had fewer than 2 fixes — no route coordinates stored.';
+    note.textContent = locRows && locRows.length >= 2
+      ? `Only coarse GPS fixes (>${MAX_GPS_PLOT_ACCURACY_M} m) recorded — route omitted.`
+      : 'GPS was off or had fewer than 2 fixes — no route coordinates stored.';
     return;
   }
+  locRows = cleanLoc;
 
   canvas.classList.remove('hidden');
   if (toolbar) toolbar.classList.remove('hidden');
@@ -1428,10 +1445,13 @@ function startGps(s) {
       const t = (performance.now() - s.t0Perf) / 1000;
       const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
       const c = pos.coords;
-      s.latestSpeedMs = c.speed;
-      s.latestGps = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed };
-      s.liveLoc.push({ lat: c.latitude, lon: c.longitude, q: s.latestQ ?? 0, accuracy: c.accuracy });
-      if (s.liveLoc.length > 1500) s.liveLoc.shift();
+      const isCoarse = Number.isFinite(c.accuracy) && c.accuracy > MAX_GPS_PLOT_ACCURACY_M;
+      s.latestSpeedMs = isCoarse ? null : c.speed;
+      if (!isCoarse) {
+        s.latestGps = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, speed: c.speed };
+        s.liveLoc.push({ lat: c.latitude, lon: c.longitude, q: s.latestQ ?? 0, accuracy: c.accuracy });
+        if (s.liveLoc.length > 1500) s.liveLoc.shift();
+      }
       s.buffers.loc.push({
         time_ns: timeNs, t,
         lat: c.latitude, lon: c.longitude,
@@ -1439,9 +1459,9 @@ function startGps(s) {
         speed: c.speed, bearing: c.heading
       });
       s.ts.loc.push(t);
-      $('hudGps').textContent = `±${Math.round(c.accuracy || 0)}m`;
-      $('hudGps').className = 'badge badge-ok';
-      if (c.speed !== null && Number.isFinite(c.speed)) {
+      $('hudGps').textContent = isCoarse ? `±${Math.round(c.accuracy)}m coarse` : `±${Math.round(c.accuracy || 0)}m`;
+      $('hudGps').className = isCoarse ? 'badge badge-warn' : 'badge badge-ok';
+      if (!isCoarse && c.speed !== null && Number.isFinite(c.speed)) {
         $('hudSpeed').textContent = `${(c.speed * 3.6).toFixed(1)} km/h`;
       }
       renderLiveHudMap(s);
@@ -2077,12 +2097,13 @@ function stopPlayback() {
 }
 
 function findLocNearTime(locRows, tSec) {
-  if (!locRows || !locRows.length) return null;
-  let best = locRows[0];
-  let bestDt = Math.abs(locRows[0].t - tSec);
-  for (let i = 1; i < locRows.length; i++) {
-    const dt = Math.abs(locRows[i].t - tSec);
-    if (dt < bestDt) { bestDt = dt; best = locRows[i]; }
+  const clean = filterAccurateGps(locRows);
+  if (!clean.length) return null;
+  let best = clean[0];
+  let bestDt = Math.abs(clean[0].t - tSec);
+  for (let i = 1; i < clean.length; i++) {
+    const dt = Math.abs(clean[i].t - tSec);
+    if (dt < bestDt) { bestDt = dt; best = clean[i]; }
   }
   return bestDt <= 10 ? best : null;
 }
@@ -2368,6 +2389,14 @@ async function openReview(journeyId, { push = true } = {}) {
   const placement = journey.mount_placement || 'console_rigid';
   const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement });
   const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, pbState.buildup);
+  const coarseGpsCount = loc.length - filterAccurateGps(loc).length;
+  if (journey.sensors_enabled?.gps && coarseGpsCount > 0) {
+    $('revGpsStat').textContent = `${st.loc?.rows || loc.length} pts · ${coarseGpsCount} coarse (>${MAX_GPS_PLOT_ACCURACY_M} m) filtered`;
+  }
+  const micShift = detectMicRouteShift(activeTimeline);
+  if (journey.sensors_enabled?.mic && micShift.shifted) {
+    $('revMicStat').textContent = `${st.mic?.hz || 0} Hz · route flip ${micShift.step_db > 0 ? '+' : ''}${micShift.step_db} dB @ ${micShift.at_mmss} (not comparable)`;
+  }
   renderReviewVerdict(verdict);
   renderReviewFingerprint(fingerprint);
 
@@ -2809,7 +2838,8 @@ function drawSegmentsMap() {
 
   const allPts = [];
   for (const item of segMapState.withLoc) {
-    for (let i = 0; i < item.loc.length; i += 3) allPts.push(item.loc[i]);
+    const clean = filterAccurateGps(item.loc);
+    for (let i = 0; i < clean.length; i += 3) allPts.push(clean[i]);
   }
   if (allPts.length < 2) {
     ctx.fillStyle = cssVar('--muted');
@@ -2870,11 +2900,12 @@ function drawSegmentsMap() {
   ctx.strokeStyle = 'rgba(142, 160, 181, 0.35)';
   ctx.lineWidth = 2;
   for (const item of segMapState.withLoc) {
+    const clean = filterAccurateGps(item.loc);
     ctx.beginPath();
     let pen = false;
-    for (let i = 0; i < item.loc.length; i++) {
-      const p = item.loc[i];
-      if (i > 0 && (p.t - item.loc[i - 1].t) > 5) { pen = false; }
+    for (let i = 0; i < clean.length; i++) {
+      const p = clean[i];
+      if (i > 0 && (p.t - clean[i - 1].t) > 5) { pen = false; }
       const [x, y] = toXY(p.lat, p.lon);
       if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
     }
@@ -3167,7 +3198,10 @@ function drawLabNoiseChart(timeline) {
     return;
   }
 
-  $('labNoiseMeta').textContent = `${validPts}s paired · relative dBFS ≠ dBA`;
+  const micShift = detectMicRouteShift(timeline);
+  $('labNoiseMeta').textContent = micShift.shifted
+    ? `⚠ ${micShift.note}`
+    : `${validPts}s paired · relative dBFS ≠ dBA`;
   const pad = { l: 46, r: 20, t: 22, b: 34 };
   const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const dbMin = -65, dbMax = -15;

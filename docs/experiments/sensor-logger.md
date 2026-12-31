@@ -86,23 +86,4 @@ Saved highlights in `19 Nov 02:50`: `01:08–01:18` sustained higher jerk vs. `0
 - **Day-cluster caveat (do not overclaim):** `250 kPa` Nov 19–Dec 20 (`0.1351`) vs. Dec 21–23 (`0.1203`), and `260 kPa` Dec 25 (`0.1544`, `n=3`) vs. Dec 26 (`0.1310`, `n=2`). Inter-day/route/mount/load spread (~`±0.015 m/s²` in `10–20 Hz`) is comparable to the pressure delta; `260 kPa` `n=5` is still small and unmatched for load/ambient temp.
 - **Measurement limits:** Phone-derived gravity-aligned vertical acceleration is a proxy (not seat/floor ISO 2631-1); `dBFS` slope was uncalibrated and inconclusive (`1.35 → 1.27 dBFS/10 km/h`, `p ≈ 0.84`).
 
-## PWA Live-Capture Validation & Stationary Noise-Floor Audit (`2026-12-29`, `verified`)
-
-Audited two full-length real drives captured directly on `SM-S938B` Android Chrome via `pwa/` (`queaseometer_2026-12-29_15-11-36.zip`, `17:08`, `60,722` rows; `queaseometer_2026-12-29_14-46-26.zip`, `25:06`, `75,838` rows; both `59.9 Hz` Generic Sensor):
-
-- **Stationary traffic-light diagnosis (`speed < 1.5 km/h` for `≥ 12 s` straight):**
-  - `fast_score` drops cleanly to `0.5–0.9` (P50), but `slow_score` (`45 s` EMA) remains `26.9–29.8` (P50) from the braking wave preceding the stop, holding stationary QScore at `13.1–14.3` (native Dec 19 comparison: `slow_score 19.8`, `QScore 10.2`).
-  - **Chrome Generic Sensor quantization (`0.1000 m/s²` step):** Android Chrome rounds `LinearAccelerationSensor` to `0.1 m/s²` (`70.7–80.3%` exact consecutive duplicate rows vs. `0.0001 m/s²` and `0.0%` duplicates on native Sensor Logger). This elevates deep-stop `|a|` P95 (`0.33–0.45 m/s²` vs. `0.23 m/s²` native) and inflates overall `Rough %`.
-- **Mitigation:** Added an 8-second Stationary Sensor Calibration panel in `pwa/` to measure per-device/browser quantization step, stationary `|a_h|` P50/P90 floor, idle mic `dBFS`, and optional `noise_deadband_ms2` subtraction.
-
-## Cross-Car Fingerprint Validation — BYD M6 vs. Mercedes W177 A200 (`2026-12-29`, `verified`)
-
-Compared `18` native + `4` PWA BYD M6 dumps against the first external tester PWA dump (`Mercedes W177 A200`, 1.33L turbo 4-cyl + 7G-DCT, `26.0 min`, `0` handling events, `0.1 m/s²` Chrome quantization) using `queaseometer fingerprint` on a uniform `40 Hz` resampled grid:
-
-- **Multi-phone frame-drop bug caught & fixed:** External phone reported `59.9 Hz` median `dt` but dropped `32.5%` of frames (`45.3 Hz` effective mean), which stretched raw-index FFT frequencies by `+32%`. Added automatic uniform-time resampling to `src/queaseometer/vibration.py` and `src/queaseometer/fingerprint.py`.
-- **Verified cross-car separators (uniform `40 Hz` PWA vs. PWA):**
-  - **Corner roll compliance (`|ω_tilt| / |a_h|`, mount-agnostic):** BYD M6 median **`1.88`** (`1.61–2.34`) vs. W177 A200 **`1.39`** (`−26%` less roll per lateral g).
-  - **Highway sprung peak (`≥70 km/h`):** BYD M6 **`1.24 Hz`** (`1.11–1.33`) vs. W177 A200 **`1.71–1.73 Hz`** (firmer primary ride).
-  - **Highway `10–20 Hz` RMS:** BYD M6 **`0.251–0.280`** vs. W177 A200 **`0.155 m/s²`** (`−42%` calmer expressway isolation; mount damping caveat applies).
-  - **Stopped idle `10–20 Hz` RMS:** BYD M6 EV **`0.026–0.030`** vs. W177 A200 ICE **`0.054–0.057 m/s²`** (`+80%` higher), with a `15.4 Hz` peak matching 4-cyl ~900 RPM firing (`30.0 Hz`) aliased against the `45.3 Hz` effective rate (`45.3 − 30.0 = 15.3 Hz`).
-- **PWA quantization caveat:** Chrome `0.1 m/s²` step inflates `4–20 Hz` RMS by `+58–66%` vs. native Sensor Logger on the same car; compare high-frequency RMS only within the same capture tier.
+> For browser/PWA live-capture audits (`queaseometer_*.zip`, Generic Sensor quantization, cross-car fingerprints, and multi-drive field findings), see [pwa-capture.md](pwa-capture.md).

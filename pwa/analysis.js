@@ -398,18 +398,31 @@ export function distMeters(lat1, lon1, lat2, lon2) {
   return Math.sqrt(x * x + y * y) * 6371000;
 }
 
+export const MAX_GPS_PLOT_ACCURACY_M = 100;
+
 /**
- * Find GPS coordinate at time tSec (only if within maxGapS of a fix).
+ * Filter out coarse cell-tower / Wi-Fi fallback fixes (e.g. >100 m inside tunnels)
+ * while preserving rows that lack an accuracy field.
  */
-export function gpsAtTime(locRows, tSec, maxGapS = 5.0) {
+export function filterAccurateGps(locRows, maxAccM = MAX_GPS_PLOT_ACCURACY_M) {
+  if (!locRows || locRows.length === 0) return [];
+  return locRows.filter((r) => r && (r.accuracy == null || !Number.isFinite(r.accuracy) || r.accuracy <= maxAccM));
+}
+
+/**
+ * Find accurate GPS coordinate at time tSec (only if within maxGapS of a fix).
+ */
+export function gpsAtTime(locRows, tSec, maxGapS = 5.0, maxAccM = MAX_GPS_PLOT_ACCURACY_M) {
   if (!locRows || locRows.length === 0) return null;
   let best = null;
   let bestDt = Infinity;
   for (let i = 0; i < locRows.length; i++) {
-    const dt = Math.abs(locRows[i].t - tSec);
+    const r = locRows[i];
+    if (r.accuracy != null && Number.isFinite(r.accuracy) && r.accuracy > maxAccM) continue;
+    const dt = Math.abs(r.t - tSec);
     if (dt < bestDt) {
       bestDt = dt;
-      best = locRows[i];
+      best = r;
     }
   }
   if (!best || bestDt > maxGapS) return null;
@@ -491,7 +504,8 @@ function unlockTierForCount(n) {
 export function discoverSegments(journeysWithLoc, cellDeg = 0.00055, minTrips = 2) {
   const cellMap = new Map();
   for (const item of journeysWithLoc) {
-    const { journey_id, loc } = item;
+    const { journey_id } = item;
+    const loc = filterAccurateGps(item.loc);
     if (!loc || loc.length < 2) continue;
     for (let i = 0; i < loc.length; i++) {
       const p = loc[i];
@@ -951,4 +965,74 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   }
 
   return { tone, badge, headline, bullets };
+}
+
+/**
+ * Detect persistent mid-drive microphone gain/route flips (e.g. Android Auto voice assistant
+ * or phone call resetting Samsung/Chrome's hardware noise gate by +20 to +55 dB).
+ * Works on 1 Hz timeline points or 10 Hz raw mic rows ({ t, dbfs }).
+ */
+export function detectMicRouteShift(rows, opts = {}) {
+  const stepThreshDb = opts.stepThreshDb ?? 18;
+  const sustainDb = opts.sustainDb ?? 14;
+  const winS = opts.winS ?? 15;
+  if (!rows || rows.length < winS * 2) {
+    return { shifted: false, step_db: 0, at_s: null, at_mmss: null, pre_db: null, post_db: null, note: null };
+  }
+
+  // Bucket into 1-second medians so 1 Hz timelines and 10 Hz raw mic behave identically
+  const secBuckets = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r == null || r.dbfs == null || !Number.isFinite(r.dbfs)) continue;
+    const s = Math.floor(r.t);
+    let arr = secBuckets.get(s);
+    if (!arr) { arr = []; secBuckets.set(s, arr); }
+    arr.push(r.dbfs);
+  }
+  const secs = Array.from(secBuckets.keys()).sort((a, b) => a - b);
+  if (secs.length < winS * 2) {
+    return { shifted: false, step_db: 0, at_s: null, at_mmss: null, pre_db: null, post_db: null, note: null };
+  }
+  const series = secs.map((s) => {
+    const arr = secBuckets.get(s).slice().sort((a, b) => a - b);
+    return { t: s, db: arr[Math.floor(arr.length / 2)] };
+  });
+
+  const medSlice = (start, end) => {
+    const vals = [];
+    for (let i = start; i < end; i++) vals.push(series[i].db);
+    vals.sort((a, b) => a - b);
+    return vals[Math.floor(vals.length / 2)];
+  };
+
+  let best = null;
+  for (let i = winS; i <= series.length - winS; i++) {
+    const pre = medSlice(i - winS, i);
+    const post = medSlice(i, i + winS);
+    const delta = post - pre;
+    if (Math.abs(delta) < stepThreshDb) continue;
+    // Confirm the shift persists beyond a brief shout/horn (next 30 s or end of recording)
+    const sustainEnd = Math.min(series.length, i + winS * 3);
+    const later = medSlice(i, sustainEnd);
+    if (Math.sign(later - pre) !== Math.sign(delta) || Math.abs(later - pre) < sustainDb) continue;
+    if (!best || Math.abs(delta) > Math.abs(best.delta)) {
+      best = { t: series[i].t, pre, post, delta };
+    }
+  }
+
+  if (!best) {
+    return { shifted: false, step_db: 0, at_s: null, at_mmss: null, pre_db: null, post_db: null, note: null };
+  }
+  const stepRounded = Math.round(best.delta);
+  const mmss = formatMmss(best.t);
+  return {
+    shifted: true,
+    step_db: stepRounded,
+    at_s: best.t,
+    at_mmss: mmss,
+    pre_db: Number(best.pre.toFixed(1)),
+    post_db: Number(best.post.toFixed(1)),
+    note: `Mic route changed mid-drive (${stepRounded > 0 ? '+' : ''}${stepRounded} dB at ${mmss}) — dBFS not comparable`
+  };
 }

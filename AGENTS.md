@@ -15,7 +15,8 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - Phone `dBFS` is uncalibrated relative digital level — never label it `dBA`.
    - Do not claim true ISO 2631-1 seat/floor compliance from phone IMU data; label phone-derived `Wf`/`Wd`/`Wk` metrics as proxies.
    - Separate vertical vs. horizontal via `Gravity.csv` when possible; require fixed-mount confirmation (or validated heading alignment) before interpreting longitudinal/lateral axes or body roll/pitch.
-   - Never treat missing microphone readings (gaps) as silence.
+   - Never treat missing microphone readings (gaps) as silence, and flag persistent mid-drive `≥18 dB` mic floor shifts (e.g., Android Auto voice assistant / call audio-focus handoffs) as non-comparable rather than trusting negative noise-vs-speed slopes.
+   - Filter coarse GPS fixes (`horizontalAccuracy > 100 m`, e.g. tunnel cell-tower fallbacks) from live/review map trails, bump attribution, and segment discovery while keeping raw `Location.csv` intact.
    - Discover IMU resampling need per recording: keep clean streams (`<=5%` dropped frames, `rate_ratio <= 1.05`) at their native rate to avoid unnecessary downsampling roll-off/aliasing, resample irregular-`dt`/frame-dropping streams onto a uniform grid at their effective mean Hz before FFT (dropped browser frames stretch raw-index frequencies by `median_hz / mean_hz`), and reserve forced common-rate downsampling for cross-car comparisons.
    - Never use `Gravity.csv` tilt angle as static car body roll (sensor fusion leans ~45°/g toward apparent gravity); use gravity-projected gyro tilt-rate compliance (`|ω_tilt| / |a_h|`) instead.
 3. **Separate verified evidence from exploratory research.** Label claims accurately (`verified`, `working`, `research`, `unconfirmed`). Do not silently invent outside specs or vendor quotes.
@@ -30,7 +31,8 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
 1. [docs/INDEX.md](docs/INDEX.md) — Entry point & document status table.
 2. [docs/decisions.md](docs/decisions.md) — Architectural and methodology decisions with rationale.
 3. [docs/comfort-branches.md](docs/comfort-branches.md) — Condensed branches of possibilities for car comfort improvement.
-4. [docs/experiments/sensor-logger.md](docs/experiments/sensor-logger.md) — Audited Sensor Logger dump facts & validation results.
+4. [docs/experiments/sensor-logger.md](docs/experiments/sensor-logger.md) — Audited native Sensor Logger dump facts & validation results.
+5. [docs/experiments/pwa-capture.md](docs/experiments/pwa-capture.md) — Audited local-first PWA (`pwa/`) capture findings & cross-car fingerprints.
 
 ## Verification Gate & Blind Spots
 
