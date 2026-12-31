@@ -4009,43 +4009,9 @@ function renderGarageCarChips(allJourneys = []) {
   }
 }
 
-async function renderGarageStatCard(car, allJourneys = null) {
-  if (!car) return;
-  const reqId = ++garageCardReqId;
-  const activeLo = (car.loadouts || []).find((l) => l.epoch_id === car.active_loadout_id);
-  $('garCardName').textContent = car.vehicle_name || 'Unnamed Car';
-  const specParts = [
-    car.powertrain || 'EV',
-    car.tyre_size || null,
-    car.tyre_pressure_kpa ? `${car.tyre_pressure_kpa} kPa` : null
-  ].filter(Boolean);
-  $('garCardSpec').textContent = specParts.join(' · ');
-  $('garCardLoadout').textContent = `Loadout: ${activeLo ? activeLo.label : 'Stock Loadout'}`;
-  $('garCardConf').textContent = 'Analyzing…';
-  $('garCardOverall').textContent = '--';
-  $('garCardClass').textContent = 'Pooling rigid-mount steady-cruise rides…';
-  $('garCardBars').innerHTML = '';
+let garageCardCacheMem = null;
 
-  const list = allJourneys || await listJourneys();
-  const targetName = (car.vehicle_name || '').trim().toLowerCase();
-  const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
-  const infra = await loadSgInfra();
-
-  const fps = [];
-  for (const j of matching) {
-    if (reqId !== garageCardReqId) return;
-    const [acc, grv, gyr, loc] = await Promise.all([
-      getRawStreamRows(j.journey_id, 'accel'),
-      getRawStreamRows(j.journey_id, 'gravity'),
-      getRawStreamRows(j.journey_id, 'gyro'),
-      getRawStreamRows(j.journey_id, 'loc')
-    ]);
-    if (acc.length < 256) continue;
-    fps.push(computeCarFingerprint(acc, grv, gyr, loc, { targetFs: 40, mountPlacement: j.mount_placement || car.mount_placement || 'console_rigid', infra }));
-  }
-  if (reqId !== garageCardReqId) return;
-
-  const card = computeVehicleStatCard(fps);
+function paintGarageStatCard(card) {
   $('garCardConf').textContent = card.confidence.label;
   $('garCardConf').className = `pill ${card.confidence.tier === 'verified' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
   $('garCardOverall').textContent = card.overall != null ? `${card.overall}` : '--';
@@ -4079,9 +4045,69 @@ async function renderGarageStatCard(car, allJourneys = null) {
           <div class="stat-bar-sub">${st.detail}</div>
         </div>`;
     }).join('');
+  } else {
+    $('garCardBars').innerHTML = '';
   }
   const exclNote = card.n_excluded_loose > 0 ? ` · ${card.n_excluded_loose} loose-mount excluded` : '';
   $('garCardFooter').textContent = `Quease-o-meter · Steady-cruise 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
+}
+
+async function renderGarageStatCard(car, allJourneys = null) {
+  if (!car) return;
+  const reqId = ++garageCardReqId;
+  const activeLo = (car.loadouts || []).find((l) => l.epoch_id === car.active_loadout_id);
+  $('garCardName').textContent = car.vehicle_name || 'Unnamed Car';
+  const specParts = [
+    car.powertrain || 'EV',
+    car.tyre_size || null,
+    car.tyre_pressure_kpa ? `${car.tyre_pressure_kpa} kPa` : null
+  ].filter(Boolean);
+  $('garCardSpec').textContent = specParts.join(' · ');
+  $('garCardLoadout').textContent = `Loadout: ${activeLo ? activeLo.label : 'Stock Loadout'}`;
+
+  const list = allJourneys || await listJourneys();
+  if (reqId !== garageCardReqId) return;
+  const targetName = (car.vehicle_name || '').trim().toLowerCase();
+  const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
+  const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
+
+  if (!garageCardCacheMem) {
+    garageCardCacheMem = (await getPref('garageStatCardCache_v1', {})) || {};
+  }
+  const cached = garageCardCacheMem[targetName];
+  if (cached && cached.sig === sig && cached.card) {
+    paintGarageStatCard(cached.card);
+    return;
+  }
+
+  $('garCardConf').textContent = 'Analyzing…';
+  $('garCardOverall').textContent = '--';
+  $('garCardClass').textContent = 'Pooling rigid-mount steady-cruise rides…';
+  $('garCardBars').innerHTML = '';
+
+  const infra = await loadSgInfra();
+  const fps = [];
+  for (const j of matching) {
+    if (reqId !== garageCardReqId) return;
+    if (j.raw_imu_archived && j.archived_fingerprint?.available) {
+      fps.push(j.archived_fingerprint);
+      continue;
+    }
+    const [acc, grv, gyr, loc] = await Promise.all([
+      getRawStreamRows(j.journey_id, 'accel'),
+      getRawStreamRows(j.journey_id, 'gravity'),
+      getRawStreamRows(j.journey_id, 'gyro'),
+      getRawStreamRows(j.journey_id, 'loc')
+    ]);
+    if (acc.length < 256) continue;
+    fps.push(computeCarFingerprint(acc, grv, gyr, loc, { targetFs: 40, mountPlacement: j.mount_placement || car.mount_placement || 'console_rigid', infra }));
+  }
+  if (reqId !== garageCardReqId) return;
+
+  const card = computeVehicleStatCard(fps);
+  garageCardCacheMem[targetName] = { sig, card };
+  savePref('garageStatCardCache_v1', garageCardCacheMem).catch(() => {});
+  paintGarageStatCard(card);
 }
 
 async function openGarageView(push = true) {
