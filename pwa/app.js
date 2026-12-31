@@ -1019,6 +1019,29 @@ function resetMultiDelArm() {
   }
 }
 
+function calmTone(pct) {
+  const c = Number(pct);
+  if (!Number.isFinite(c)) return 'muted';
+  return c >= 55 ? 'calm' : (c >= 35 ? 'watch' : 'rough');
+}
+
+function p50Tone(q) {
+  const v = Number(q);
+  if (!Number.isFinite(v)) return 'muted';
+  return v < 30 ? 'calm' : (v < 50 ? 'watch' : 'rough');
+}
+
+function isoTone(score) {
+  if (score == null || !Number.isFinite(Number(score))) return 'muted';
+  const v = Number(score);
+  return v >= 60 ? 'calm' : (v >= 48 ? 'watch' : 'rough');
+}
+
+function applyKpiTone(el, tone) {
+  if (!el) return;
+  el.className = `kpi-val mono ${tone && tone !== 'muted' ? `text-${tone}` : 'muted'}`;
+}
+
 async function renderSavedList() {
   const list = await listJourneys();
   const validIds = new Set(list.map((j) => j.journey_id));
@@ -1114,7 +1137,9 @@ async function renderSavedList() {
       ? { tone: j.archived_verdict.tone || 'calm', badge: j.archived_verdict.badge }
       : classifyJourneyVerdict(calmPct, j.summary?.peak_buildup ?? 0);
     const verdictPillCls = vInfo.tone === 'rough' ? 'pill-rough' : (vInfo.tone === 'watch' ? 'pill-watch' : 'pill-ok');
-    const isoToneCls = isoScore == null ? 'muted' : (isoScore >= 60 ? 'text-calm' : (isoScore >= 48 ? 'text-watch' : 'text-rough'));
+    const calmToneCls = `text-${calmTone(calmPct)}`;
+    const p50ToneCls = `text-${p50Tone(p50Score)}`;
+    const isoToneCls = isoScore == null ? 'muted' : `text-${isoTone(isoScore)}`;
     const inner = `
       <div class="saved-item-content">
         <div class="journey-top-row">
@@ -1131,8 +1156,8 @@ async function renderSavedList() {
         </div>
         <div class="journey-stats-row">
           <div class="journey-stat"><span class="journey-stat-lbl">Duration</span><strong class="mono">${dur}</strong></div>
-          <div class="journey-stat"><span class="journey-stat-lbl">Calm</span><strong class="mono text-calm">${calmPct}%</strong></div>
-          <div class="journey-stat"><span class="journey-stat-lbl">P50 Q</span><strong class="mono">${p50Score}</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">Calm</span><strong class="mono ${calmToneCls}">${calmPct}%</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">P50 Q</span><strong class="mono ${p50ToneCls}">${p50Score}</strong></div>
           <div class="journey-stat"><span class="journey-stat-lbl">Isolation</span><strong class="mono ${isoToneCls}">${isoScore != null ? isoScore : '--'}</strong></div>
         </div>
       </div>`;
@@ -2733,9 +2758,13 @@ async function openReview(journeyId, { push = true } = {}) {
   syncReviewPager();
   $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · ${journey.source}`;
   $('revModePill').textContent = journey.mode.toUpperCase();
+  const initCalm = journey.summary?.calm_pct ?? 0;
+  const initP50 = journey.summary?.p50_score ?? 0;
   $('revDur').textContent = formatDuration(journey.duration_s);
-  $('revCalm').textContent = `${journey.summary?.calm_pct ?? 0}%`;
-  $('revP50').textContent = `${journey.summary?.p50_score ?? 0}`;
+  $('revCalm').textContent = `${initCalm}%`;
+  applyKpiTone($('revCalm'), calmTone(initCalm));
+  $('revP50').textContent = `${initP50}`;
+  applyKpiTone($('revP50'), p50Tone(initP50));
 
   const st = journey.stream_stats || {};
   $('revImuStat').textContent = st.accel?.rows ? `${st.accel.hz} Hz · max gap ${st.accel.max_gap_s} s` : 'OFF';
@@ -2809,8 +2838,6 @@ async function openReview(journeyId, { push = true } = {}) {
   if (journey.sensors_enabled?.gps && coarseGpsCount > 0) {
     $('revGpsStat').textContent = `${st.loc?.rows || loc.length} pts · ${coarseGpsCount} coarse (>${MAX_GPS_PLOT_ACCURACY_M} m) filtered`;
   }
-  renderQScaleList($('revQScaleList'), journey?.summary?.p50_score ?? null);
-
   // Instant Phase-1 playback & map paint
   lastReviewData = {
     journey, loc, cleanLoc, mapFit, timeline,
@@ -2920,7 +2947,9 @@ async function openReview(journeyId, { push = true } = {}) {
   if (timelineRecomputed) {
     const curDb = meterConfig.noise_deadband_ms2 ?? 0;
     $('revCalm').textContent = `${calmPct}%`;
+    applyKpiTone($('revCalm'), calmTone(calmPct));
     $('revP50').textContent = `${p50}`;
+    applyKpiTone($('revP50'), p50Tone(p50));
     $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
   }
 
