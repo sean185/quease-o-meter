@@ -2740,17 +2740,26 @@ async function openReview(journeyId, { push = true } = {}) {
     b.classList.toggle('active', b.dataset.rate === journey.passenger_rating);
   });
   $('revNote').value = journey.notes || '';
-  if ($('revVehicle')) {
-    $('revVehicle').value = journey.vehicle_name || '';
-    const dl = $('revVehicleSuggestions');
-    if (dl) {
-      const names = new Set();
-      for (const c of (garageState?.cars || [])) {
-        if (c.vehicle_name) names.add(c.vehicle_name);
-      }
-      if (journey.vehicle_name) names.add(journey.vehicle_name);
-      dl.innerHTML = Array.from(names).map((n) => `<option value="${escapeHtml(n)}"></option>`).join('');
-    }
+  const vehSel = $('revVehicleSel');
+  if (vehSel) {
+    const names = [];
+    const seen = new Set();
+    const addName = (n) => {
+      const t = (n || '').trim();
+      if (!t) return;
+      const key = t.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      names.push(t);
+    };
+    for (const c of (garageState?.cars || [])) addName(c.vehicle_name);
+    addName(journey.vehicle_name);
+    if (!names.length) addName('BYD M6');
+    const curName = (journey.vehicle_name || names[0]).trim();
+    vehSel.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')
+      + '<option value="__custom__">+ Custom vehicle…</option>';
+    const matched = names.find((n) => n.toLowerCase() === curName.toLowerCase());
+    vehSel.value = matched || names[0];
   }
   $('exportMsg').classList.add('hidden');
   $('shareCardMsg')?.classList.add('hidden');
@@ -4626,11 +4635,25 @@ document.querySelectorAll('.rate-btn').forEach((btn) => {
   });
 });
 
-$('revVehicle')?.addEventListener('change', async () => {
+$('revVehicleSel')?.addEventListener('change', async () => {
   if (!activeReviewId) return;
-  const v = $('revVehicle').value.trim();
-  await updateJourneyFields(activeReviewId, { vehicle_name: v || (garageState?.vehicle_name || 'BYD M6') });
-  if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v || (garageState?.vehicle_name || 'BYD M6');
+  const sel = $('revVehicleSel');
+  let v = sel.value;
+  if (v === '__custom__') {
+    const entered = window.prompt('Enter vehicle name for this ride (e.g. BYD Sealion 7):', lastReviewData?.journey?.vehicle_name || '');
+    if (!entered || !entered.trim()) {
+      sel.value = lastReviewData?.journey?.vehicle_name || sel.options[0]?.value || '';
+      return;
+    }
+    v = entered.trim();
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = v;
+    sel.insertBefore(opt, sel.lastElementChild);
+    sel.value = v;
+  }
+  await updateJourneyFields(activeReviewId, { vehicle_name: v });
+  if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v;
   await renderSavedList();
 });
 

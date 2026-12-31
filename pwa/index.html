@@ -540,10 +540,13 @@
             <button type="button" class="rate-btn" data-rate="puked">Puked</button>
           </div>
           <div class="row-2" style="margin-top:8px;">
-            <input type="text" id="revVehicle" class="text-input" list="revVehicleSuggestions" placeholder="Vehicle (e.g. BYD Sealion 7)" aria-label="Vehicle for this ride" />
-            <input type="text" id="revNote" class="text-input" placeholder="Note (e.g. 260 kPa, family)" aria-label="Ride note" />
+            <label class="cmp-lbl">Vehicle
+              <select id="revVehicleSel" class="text-input" aria-label="Vehicle for this ride"></select>
+            </label>
+            <label class="cmp-lbl">Note
+              <input type="text" id="revNote" class="text-input" placeholder="e.g. 260 kPa, family" aria-label="Ride note" />
+            </label>
           </div>
-          <datalist id="revVehicleSuggestions"></datalist>
         </div>
       </div>
 
