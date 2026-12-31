@@ -1,4 +1,4 @@
-const APP_VERSION = 'v67';
+const APP_VERSION = 'v68';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const STATIC_DATA_CACHE = 'queaseometer-static-v1';
 const MAP_TILE_CACHE = 'queaseometer-tiles-v1';

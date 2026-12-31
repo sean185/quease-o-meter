@@ -514,6 +514,12 @@
           </div>
         </div>
 
+        <button type="button" id="btnShareRideCard" class="btn-secondary">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+          <span>Share Ride Card (PNG)</span>
+        </button>
+        <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
+
         <details class="acc-box" id="revQScaleBox">
           <summary class="acc-summary">
             <span>What does QScore mean?</span>
@@ -690,7 +696,7 @@
 
       <details class="acc-box">
         <summary class="acc-summary">
-          <span>Export, Share &amp; Manage</span>
+          <span>Export &amp; Manage</span>
           <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
         </summary>
         <div class="acc-body">
@@ -698,18 +704,10 @@
             <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
             <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
             <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" /><span>GPS Coords</span></label>
           </div>
-          <label class="field-label">Location / GPS Export
-            <select id="expGpsMode" class="field-select" aria-label="GPS export mode">
-              <option value="full">Full GPS (coords + speed)</option>
-              <option value="speed_only" selected>Speed Only (strip lat/lon)</option>
-              <option value="none">No GPS (omit Location.csv)</option>
-            </select>
-          </label>
-          <div class="row-2">
-            <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
-            <button type="button" id="btnExportSummary" class="btn-secondary">Share Summary (.json)</button>
-          </div>
+          <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
           <p id="exportMsg" class="sub text-calm hidden"></p>
           <div class="danger-zone">
             <button type="button" id="btnArchiveImu" class="btn-secondary">Archive Raw IMU (Free Space)</button>
@@ -1100,10 +1098,11 @@
           </label>
           <label class="cmp-lbl">Auto-Dim Recording
             <select id="setAutoDim" class="text-input">
-              <option value="0" selected>Off</option>
-              <option value="15">After 15 s</option>
+              <option value="immediate">Immediately (0 s)</option>
+              <option value="10">After 10 s</option>
               <option value="30">After 30 s</option>
               <option value="60">After 60 s</option>
+              <option value="never" selected>Never</option>
             </select>
           </label>
         </div>
@@ -1303,14 +1302,9 @@
           <label class="check-inline"><input type="checkbox" id="bulkChkImu" checked /><span>IMU</span></label>
           <label class="check-inline"><input type="checkbox" id="bulkChkMic" checked /><span>Mic dBFS</span></label>
           <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks</span></label>
+          <label class="check-inline"><input type="checkbox" id="bulkChkGpsSpeed" checked /><span>GPS Speed</span></label>
+          <label class="check-inline"><input type="checkbox" id="bulkChkGpsCoords" /><span>GPS Coords</span></label>
         </div>
-        <label class="field-label">Location / GPS
-          <select id="bulkGpsMode" class="field-select" aria-label="Bulk export GPS mode">
-            <option value="speed_only" selected>Speed Only (strip lat/lon)</option>
-            <option value="full">Full GPS (coords + speed)</option>
-            <option value="none">No GPS (omit Location.csv)</option>
-          </select>
-        </label>
       </div>
 
       <div class="row-2">

@@ -39,7 +39,7 @@ import {
   stripRawImuForJourney,
   updateJourneyFields
 } from './storage.js';
-import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
+import { buildBulkJourneysZip, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
 
 const CHUNK_INTERVAL_MS = 10000;
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -110,9 +110,23 @@ let calState = { running: false, result: null };
 let stopArmed = false;
 let cancelArmed = false;
 let cancelArmTimer = null;
-let autoDimSec = 0;
+let autoDimPref = 'never';
 let hudDimTimer = null;
 let hudDimmed = false;
+
+function normalizeAutoDimPref(val) {
+  if (val === 'immediate') return 'immediate';
+  if (val === '10' || val === 10 || val === '15' || val === 15) return '10';
+  if (val === '30' || val === 30) return '30';
+  if (val === '60' || val === 60) return '60';
+  return 'never';
+}
+
+function resolveGpsMode(speedOn, coordsOn) {
+  if (coordsOn) return 'full';
+  if (speedOn) return 'speed_only';
+  return 'none';
+}
 let hudDialPref = 'logo';
 const cssVarCache = new Map();
 const TILE_CACHE_MAX = 240;
@@ -452,17 +466,30 @@ function clearHudDim() {
   }
 }
 
-function resetHudDimTimer() {
+function activateHudDim() {
+  if (currentView !== 'hud' || !activeSession || activeSession.paused) return;
+  hudDimmed = true;
+  $('hudDimOverlay')?.classList.remove('hidden');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', '#000000');
+}
+
+function resetHudDimTimer({ immediate = false } = {}) {
   clearHudDim();
-  if (currentView !== 'hud' || !activeSession || activeSession.paused || autoDimSec <= 0) return;
-  hudDimTimer = setTimeout(() => {
-    if (currentView === 'hud' && activeSession && !activeSession.paused && autoDimSec > 0) {
-      hudDimmed = true;
-      $('hudDimOverlay')?.classList.remove('hidden');
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', '#000000');
+  if (currentView !== 'hud' || !activeSession || activeSession.paused || autoDimPref === 'never') return;
+  if (autoDimPref === 'immediate') {
+    if (immediate) {
+      activateHudDim();
+      return;
     }
-  }, autoDimSec * 1000);
+    // 5 s grace period after tap-to-wake so user can tap Pause/Stop/Feel cleanly
+    hudDimTimer = setTimeout(activateHudDim, 5000);
+    return;
+  }
+  const sec = Number(autoDimPref);
+  if (sec > 0) {
+    hudDimTimer = setTimeout(activateHudDim, sec * 1000);
+  }
 }
 
 function renderLiveHudMap(s) {
@@ -1873,7 +1900,7 @@ async function beginRecording({ simulator = false } = {}) {
 
   showView('hud');
   renderLiveHudMap(s);
-  resetHudDimTimer();
+  resetHudDimTimer({ immediate: true });
   await acquireWakeLock();
   startRawDiagLoop(s);
 
@@ -2068,7 +2095,7 @@ async function resumeRecording() {
   logAnnotation(s, 'resumed');
   $('recDot').classList.remove('paused');
   $('btnPause').textContent = 'Pause';
-  resetHudDimTimer();
+  resetHudDimTimer({ immediate: true });
   await acquireWakeLock();
 }
 
@@ -2720,6 +2747,7 @@ async function openReview(journeyId, { push = true } = {}) {
     }
   }
   $('exportMsg').classList.add('hidden');
+  $('shareCardMsg')?.classList.add('hidden');
   resetDeleteArm();
 
   // Show screen immediately, then run two-phase load:
@@ -4105,7 +4133,7 @@ async function openSettingsView(push = true) {
   if ($('setDateFmt')) $('setDateFmt').value = dateFmtPref;
   if ($('setDurFmt')) $('setDurFmt').value = durFmtPref;
   if ($('setHudDial')) $('setHudDial').value = hudDialPref;
-  if ($('setAutoDim')) $('setAutoDim').value = String(autoDimSec);
+  if ($('setAutoDim')) $('setAutoDim').value = autoDimPref;
   updateGarageSummaries();
   updateHomeCalibBadge();
   await readPwaMeta();
@@ -4172,38 +4200,273 @@ async function exportActiveReviewZip(opts = {}) {
   msg.classList.remove('hidden');
 }
 
-async function exportActiveReviewSummary() {
+function wrapCanvasLines(ctx, text, maxW) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+async function renderRideShareCardBlob(data) {
+  const { journey, timeline, verdict, fingerprint, rideIso } = data;
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Branded dark midnight-blue background
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#061d35');
+  bgGrad.addColorStop(1, '#0b1829');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top accent bar
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, 0, W, 10);
+
+  const pad = 64;
+  const innerW = W - pad * 2;
+  let y = 78;
+
+  // Header brand + date
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+  ctx.fillText('QUEASE-O-METER', pad, y);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 24px ui-monospace, SFMono-Regular, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(formatDateTime(journey.started_at_iso), W - pad, y);
+  ctx.textAlign = 'left';
+
+  y += 52;
+  const vehicle = journey.mode === 'car'
+    ? (journey.vehicle_name || 'Car')
+    : (journey.mode[0].toUpperCase() + journey.mode.slice(1));
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 48px system-ui, -apple-system, sans-serif';
+  ctx.fillText(vehicle, pad, y);
+
+  // Verdict badge pill on right
+  const tone = verdict?.tone || 'calm';
+  const toneCol = tone === 'rough' ? '#f87171' : (tone === 'watch' ? '#fbbf24' : '#34d399');
+  const toneBg = tone === 'rough' ? 'rgba(248,113,113,0.16)' : (tone === 'watch' ? 'rgba(251,191,36,0.16)' : 'rgba(52,211,153,0.16)');
+  const badgeText = verdict?.badge || 'Ride Summary';
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+  const badgeW = ctx.measureText(badgeText).width + 44;
+  drawRoundedRect(ctx, W - pad - badgeW, y - 36, badgeW, 46, 23);
+  ctx.fillStyle = toneBg;
+  ctx.fill();
+  ctx.strokeStyle = toneCol;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = toneCol;
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, W - pad - badgeW / 2, y - 5);
+  ctx.textAlign = 'left';
+
+  // Verdict card
+  y += 34;
+  const headline = verdict?.headline || `${journey.summary?.calm_pct ?? 0}% calm ride`;
+  const bullets = (verdict?.bullets || []).slice(0, 2);
+  const vBoxH = 190;
+  drawRoundedRect(ctx, pad, y, innerW, vBoxH, 24);
+  ctx.fillStyle = 'rgba(15, 36, 61, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 32px system-ui, -apple-system, sans-serif';
+  ctx.fillText(headline.slice(0, 52), pad + 32, y + 54);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '500 23px system-ui, -apple-system, sans-serif';
+  let by = y + 98;
+  for (const b of bullets) {
+    const lines = wrapCanvasLines(ctx, `• ${b}`, innerW - 64).slice(0, 2);
+    for (const ln of lines) {
+      ctx.fillText(ln, pad + 32, by);
+      by += 32;
+    }
+  }
+
+  // 2x2 KPI grid
+  y += vBoxH + 28;
+  const gap = 24;
+  const kpiW = (innerW - gap) / 2;
+  const kpiH = 152;
+  const p50Val = journey.summary?.p50_score ?? 0;
+  const p50Desc = describeQScore(p50Val);
+  const isoText = rideIso?.available ? `${rideIso.score}/100` : '--';
+  const isoSub = rideIso?.available ? `${rideIso.label} · 2–20 Hz` : 'Vertical proxy';
+  const kpis = [
+    { lbl: 'CALM TIME', val: `${journey.summary?.calm_pct ?? 0}%`, sub: 'Horizontal QScore < 30', col: '#34d399' },
+    { lbl: 'MEDIAN QSCORE (P50)', val: String(p50Val), sub: p50Desc.label, col: qScoreColor(p50Val) },
+    { lbl: 'RIDE ISOLATION', val: isoText, sub: isoSub, col: '#38bdf8' },
+    { lbl: 'DURATION', val: formatDuration(journey.duration_s), sub: `${journey.mode.toUpperCase()} · ${PLACEMENT_LABELS[journey.mount_placement]?.split(' ')[0] || 'Mount'}`, col: '#f8fafc' }
+  ];
+  for (let i = 0; i < 4; i++) {
+    const colIdx = i % 2;
+    const rowIdx = Math.floor(i / 2);
+    const kx = pad + colIdx * (kpiW + gap);
+    const ky = y + rowIdx * (kpiH + gap);
+    drawRoundedRect(ctx, kx, ky, kpiW, kpiH, 22);
+    ctx.fillStyle = 'rgba(15, 36, 61, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+    ctx.fillText(kpis[i].lbl, kx + 28, ky + 40);
+    ctx.fillStyle = kpis[i].col;
+    ctx.font = '800 54px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(kpis[i].val, kx + 28, ky + 102);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+    ctx.fillText(kpis[i].sub, kx + 28, ky + 134);
+  }
+
+  // QScore Timeline Sparkline Card
+  y += (kpiH * 2 + gap) + 28;
+  const chartH = 260;
+  drawRoundedRect(ctx, pad, y, innerW, chartH, 24);
+  ctx.fillStyle = 'rgba(15, 36, 61, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('QSCORE TIMELINE (0–100 PROXY)', pad + 28, y + 40);
+
+  const cx0 = pad + 28;
+  const cy0 = y + 60;
+  const cw = innerW - 56;
+  const ch = chartH - 86;
+  // Band threshold guides (30 & 60)
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.25)';
+  ctx.setLineDash([8, 8]);
+  ctx.lineWidth = 2;
+  const y30 = cy0 + ch * 0.7;
+  const y60 = cy0 + ch * 0.4;
+  ctx.beginPath(); ctx.moveTo(cx0, y30); ctx.lineTo(cx0 + cw, y30); ctx.stroke();
+  ctx.strokeStyle = 'rgba(248, 113, 113, 0.25)';
+  ctx.beginPath(); ctx.moveTo(cx0, y60); ctx.lineTo(cx0 + cw, y60); ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (timeline && timeline.length > 1) {
+    const minT = timeline[0].t || 0;
+    const spanT = Math.max(1, (timeline[timeline.length - 1].t || 1) - minT);
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#34d399';
+    ctx.beginPath();
+    for (let i = 0; i < timeline.length; i++) {
+      const px = cx0 + ((timeline[i].t - minT) / spanT) * cw;
+      const py = cy0 + ch - (Math.max(0, Math.min(100, timeline[i].nausea_proxy ?? 0)) / 100) * ch;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // Chassis & Fingerprint Traits strip
+  y += chartH + 28;
+  const fpH = 148;
+  drawRoundedRect(ctx, pad, y, innerW, fpH, 22);
+  ctx.fillStyle = 'rgba(15, 36, 61, 0.85)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('CHASSIS & SUSPENSION HIGHLIGHTS (PROXY)', pad + 28, y + 40);
+
+  if (fingerprint?.available) {
+    const roll = fingerprint.body_compliance?.corner_roll_dps_per_ms2;
+    const hwy1020 = fingerprint.buckets?.highway?.rms_10_20 ?? fingerprint.buckets?.urban?.rms_10_20;
+    const traits = (fingerprint.traits || []).slice(0, 3).join('  ·  ') || 'Balanced chassis signature';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 26px system-ui, -apple-system, sans-serif';
+    ctx.fillText(traits.slice(0, 62), pad + 28, y + 84);
+    const metaParts = [];
+    if (roll != null) metaParts.push(`Corner roll ${roll} °/s per m/s²`);
+    if (hwy1020 != null) metaParts.push(`10–20 Hz RMS ${hwy1020} m/s²`);
+    if (journey.tyre_pressure_kpa) metaParts.push(`Tyres ${journey.tyre_pressure_kpa} kPa`);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '500 22px ui-monospace, SFMono-Regular, monospace';
+    ctx.fillText(metaParts.join('  ·  ') || 'Rigid-mount proxy metrics', pad + 28, y + 122);
+  } else {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+    ctx.fillText(fingerprint?.reason || 'Record a rigid-mount drive to unlock chassis traits.', pad + 28, y + 92);
+  }
+
+  // Honest privacy & proxy footer
+  ctx.fillStyle = '#64748b';
+  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Local-first · Zero GPS coordinates shared · Phone IMU proxies (not ISO 2631-1)', W / 2, H - 36);
+  ctx.textAlign = 'left';
+
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+}
+
+async function shareActiveReviewCard() {
   if (!activeReviewId || !lastReviewData) return;
-  const summary = buildPrivacySafeSummary(
-    lastReviewData.journey,
-    lastReviewData.fingerprint,
-    lastReviewData.verdict
-  );
-  const text = JSON.stringify(summary, null, 2);
+  const msg = $('shareCardMsg');
+  const blob = await renderRideShareCardBlob(lastReviewData);
+  if (!blob) return;
   const stamp = localFilenameStamp(lastReviewData.journey.started_at_iso);
-  const filename = `queaseometer_summary_${stamp}.json`;
-  const blob = new Blob([text], { type: 'application/json' });
-  const msg = $('exportMsg');
+  const filename = `queaseometer_card_${stamp}.png`;
   if (navigator.canShare && typeof File !== 'undefined') {
-    const file = new File([blob], filename, { type: 'application/json' });
+    const file = new File([blob], filename, { type: 'image/png' });
     if (navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({
-          title: `Quease-o-meter Ride Summary (${summary.vehicle.name || 'Car'})`,
-          text: summary.verdict?.headline || 'Privacy-safe ride & car fingerprint summary (zero GPS)',
+          title: `Quease-o-meter · ${lastReviewData.journey.vehicle_name || lastReviewData.journey.mode}`,
           files: [file]
         });
-        msg.textContent = `Shared ${filename} (zero GPS coords)`;
-        msg.classList.remove('hidden');
+        if (msg) { msg.textContent = 'Shared ride card (zero GPS coords)'; msg.classList.remove('hidden'); }
         return;
-      } catch {
-        // User cancelled or share failed; fall back to download
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
       }
     }
   }
   triggerDownload(blob, filename);
-  msg.textContent = `Saved ${filename} (${formatBytes(blob.size)}, zero GPS coords)`;
-  msg.classList.remove('hidden');
+  if (msg) {
+    msg.textContent = `Saved ${filename} (${formatBytes(blob.size)}, zero GPS coords)`;
+    msg.classList.remove('hidden');
+  }
 }
 
 // Visibility / background interruption guard + Wake Lock re-acquire + tab-close protection
@@ -4352,13 +4615,26 @@ $('revNote').addEventListener('change', async () => {
   await updateJourneyFields(activeReviewId, { notes: $('revNote').value.trim() });
 });
 
+$('expChkGpsCoords')?.addEventListener('change', () => {
+  if ($('expChkGpsCoords').checked && $('expChkGpsSpeed')) $('expChkGpsSpeed').checked = true;
+});
+$('expChkGpsSpeed')?.addEventListener('change', () => {
+  if (!$('expChkGpsSpeed').checked && $('expChkGpsCoords')) $('expChkGpsCoords').checked = false;
+});
+$('bulkChkGpsCoords')?.addEventListener('change', () => {
+  if ($('bulkChkGpsCoords').checked && $('bulkChkGpsSpeed')) $('bulkChkGpsSpeed').checked = true;
+});
+$('bulkChkGpsSpeed')?.addEventListener('change', () => {
+  if (!$('bulkChkGpsSpeed').checked && $('bulkChkGpsCoords')) $('bulkChkGpsCoords').checked = false;
+});
+
 $('btnExportZip').addEventListener('click', () => exportActiveReviewZip({
   includeImu: $('expChkImu') ? $('expChkImu').checked : true,
-  gpsMode: $('expGpsMode') ? $('expGpsMode').value : 'full',
+  gpsMode: resolveGpsMode($('expChkGpsSpeed')?.checked !== false, !!$('expChkGpsCoords')?.checked),
   includeMic: $('expChkMic') ? $('expChkMic').checked : true,
   includeAnnotations: $('expChkAnn') ? $('expChkAnn').checked : true
 }));
-$('btnExportSummary')?.addEventListener('click', () => exportActiveReviewSummary());
+$('btnShareRideCard')?.addEventListener('click', () => shareActiveReviewCard());
 $('btnBackHome')?.addEventListener('click', () => { showView('journeys'); renderSavedList(); });
 $('btnSetupGarage')?.addEventListener('click', () => openGarageView(true));
 $('btnSettingsGarage')?.addEventListener('click', () => openGarageView(true));
@@ -4595,8 +4871,8 @@ $('setHudDial')?.addEventListener('change', async () => {
 });
 
 $('setAutoDim')?.addEventListener('change', async () => {
-  autoDimSec = Number($('setAutoDim').value) || 0;
-  await savePref('autoDimSec', autoDimSec);
+  autoDimPref = normalizeAutoDimPref($('setAutoDim').value);
+  await savePref('autoDimSec', autoDimPref);
 });
 
 $('btnRevPrev')?.addEventListener('click', () => stepReviewJourney(-1));
@@ -5332,7 +5608,7 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
   const includeImu = $('bulkChkImu') ? $('bulkChkImu').checked : true;
   const includeMic = $('bulkChkMic') ? $('bulkChkMic').checked : true;
   const includeAnnotations = $('bulkChkAnn') ? $('bulkChkAnn').checked : true;
-  const gpsMode = $('bulkGpsMode')?.value || 'speed_only';
+  const gpsMode = resolveGpsMode($('bulkChkGpsSpeed')?.checked !== false, !!$('bulkChkGpsCoords')?.checked);
   const ids = Array.from(selectedIds);
   closeBulkExportModal();
 
@@ -5614,7 +5890,7 @@ async function checkInterruptedRidesAndOrphans() {
   dateFmtPref = await getPref('dateFmt', 'ymd_24');
   durFmtPref = await getPref('durFmt', 'short');
   applyHudDial(await getPref('hudDial', 'logo'));
-  autoDimSec = Number(await getPref('autoDimSec', 0)) || 0;
+  autoDimPref = normalizeAutoDimPref(await getPref('autoDimSec', 'never'));
 
   // Distinguish active local dev/test PWA from production GitHub Pages PWA
   const isDevHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.local');
