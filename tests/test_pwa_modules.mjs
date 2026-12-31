@@ -455,7 +455,7 @@ test('app.js only invokes real storage.js exports for journey updates', () => {
   assert.doesNotMatch(appSrc, /\bupdateJourneyMeta\s*\(/, 'use updateJourneyFields from storage.js');
 });
 
-test('Ride Isolation includes a 9 Hz vertical sine in its broadband RMS', () => {
+test('Ride Refinement includes a 9 Hz vertical sine in its broadband RMS', () => {
   const a = Array.from({length: 1600}, (_, i) => ({
     t: i / 40, x: 0, y: 0, z: Math.SQRT2 * 0.2 * Math.sin(2 * Math.PI * 9 * i / 40)
   }));
@@ -463,7 +463,7 @@ test('Ride Isolation includes a 9 Hz vertical sine in its broadband RMS', () => 
   const loc = a.map(({t}) => ({t, speed: 10}));
   const fp = computeCarFingerprint(a, g, [], loc, {targetFs: 40, buzzWindows: []});
   assert.ok(Math.abs(fp.psd.urban.rms_2_20 - 0.2) < 0.005, String(fp.psd.urban.rms_2_20));
-  assert.equal(computeVehicleStatCard([fp]).stats[0].score, 70);
+  assert.equal(computeVehicleStatCard([fp]).stats.find(st => st.id === 'isolation').score, 70);
 });
 
 test('One sustained four-second bend counts as one manoeuvre', () => {
@@ -549,4 +549,22 @@ test('Recall metadata follows annotation export choice',async()=>{
     const {meta}=await parseJourneyZip(await blob.arrayBuffer(),'test.zip');
     assert.deepEqual(meta.passenger_recall,includeAnnotations?passenger_recall:null);
   }
+});
+test('passenger priorities weight moving measures 40/35/25 and rescale missing evidence', () => {
+  const fp = {
+    available: true, metric_version: 2, mount_placement: 'console_rigid',
+    psd: { urban: { steady_gated: true, windows: 20, rms_1_2: 0.09, rms_2_20: 0.45, rms_wf: 0.03 } },
+    body_compliance: { corner_roll_dps_per_ms2: 1.5, manoeuvres: 3, corner_n: 30 }
+  };
+  const standard = computeVehicleStatCard([fp]);
+  assert.deepEqual(standard.stats.slice(0, 3).map(s => s.label), ['Ride Isolation', 'Cornering', 'Body Composure']);
+  const card = computeVehicleStatCard([fp], { experimental: true });
+  assert.deepEqual(card.stats.slice(0, 3).map(s => s.label), ['Body Composure', 'Cornering', 'Ride Refinement']);
+  const [body, corner, ride] = card.stats.map(s => s.score);
+  assert.equal(standard.overall, Math.round((30 * body + 30 * corner + 40 * ride) / 100));
+  assert.notEqual(standard.overall, card.overall);
+  assert.ok([body, corner, ride].every(Number.isFinite));
+  assert.equal(card.overall, Math.round((40 * body + 35 * corner + 25 * ride) / 100));
+  const partial = computeVehicleStatCard([{ ...fp, body_compliance: null }], { experimental: true });
+  assert.equal(partial.overall, Math.round((40 * body + 25 * ride) / 65));
 });

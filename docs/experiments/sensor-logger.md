@@ -95,3 +95,5 @@ Saved highlights in `19 Nov 02:50`: `01:08–01:18` sustained higher jerk vs. `0
 **[Working]** See the [paired PWA driver-feedback replay](pwa-capture.md#driver-feedback-replay--sealion-7-and-m6-circuit) for the acceleration, stop, disturbance and U-turn checks. No native recordings entered this paired test.
 
 **[Verified] v96 release check.** Native replay reproduced the offline preview for the 12 eligible M6 rides at 40 Hz (70 isolation, 52 experimental cornering, 76 composure, 66 overall and 37 candidate bends).
+
+**[working]** The [longitudinal pilot](pwa-capture.md#longitudinal-smoothness-replay) used PWA streams only. Native stream equivalence and timing remain unverified. Keep native results separate.

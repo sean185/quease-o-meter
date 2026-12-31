@@ -115,3 +115,18 @@ Of five possible stop pairs, one had suspected vibration contamination and one d
 **Verified offline.** Replaying 29 recordings at 40 Hz without mapped-hump data reproduced the preview. The eight eligible M6 PWA rides gave 60 isolation, 65 cornering, 68 composure, 64 overall and 14 candidate bends. The single Sealion 7 gave 59, 76, 70, 67 and two bends with limited evidence. The new GPS-fix matcher found eight candidate sections (64–611 m) on this pair. It uses consecutive same-direction fixes instead of the earlier interpolated preview. All five spectrogram modes returned usable windows for both rides.
 
 **Verified in desktop Chromium using synthetic data.** Tested v95 → v96 service-worker activation, offline reload, passenger interval storage, Lab, Review, matched Compare and score reveal on simulated stop. Mobile viewport emulation does not establish real device performance or passenger prediction accuracy.
+
+### Longitudinal Smoothness replay
+
+**[verified]** Eight mount-screened M6 PWA rides and one Sealion 7 PWA ride. Use non-overlapping two-fix-interval speed slopes (each interval 0.65–1.35 s, at least one endpoint ≥2 m/s), exclude coarse fixes, missing speed, detected buzz, IMU gaps over 250 ms and mean gyro magnitude above 0.07 rad/s. In each half of each ride, estimate a forward direction from covariance of mean phone acceleration with signed speed slope, projected perpendicular to mean gravity. Test on the opposite half. Across 18 held-out halves Pearson r ranged from −0.21 to 0.40 with linear acceleration alone and 0.86 to 1.00 after adding the recorded gravity vector back (rounded). Half-to-half direction disagreement reached 14.79° with the sum. DeviceMotion derives gravity by subtraction. Check stream provenance before generalizing this reconstruction. Agreement with speed change does not validate jerk or remove pitch and grade.
+
+**[verified]** Circuit comparison using the opposite-half direction and summed signal. Require two consecutive speed fixes ≤0.5 m/s, adjacent moving fix above that threshold and ≥4.17 m/s five fixes into motion, with ~1 s cadence (±0.35 s). Gate mean gyro over ±2 s and gaps/buzz over ±4 s. Resample components to 40 Hz, low-pass forward and backward, then take 100 ms centered differences. Median RMS jerk (m/s³) over ±1.5 s around the boundary low-speed fix, with cutoffs 1 / 2 / 3 Hz, rounded approximately.
+
+| Event | M6 | Sealion 7 |
+|---|---|---|
+| Stop | 6 events · 0.65 / 0.77 / 0.86 | 5 events · 0.61 / 0.73 / 0.86 |
+| Launch | 4 events · 0.65 / 0.73 / 0.81 | 4 events · 0.66 / 1.09 / 1.22 |
+
+**[working]** At 2 Hz, moving the stop window 0.5 s earlier gave about 0.79 vs 0.77 and 0.5 s later gave 0.68 vs 0.66. The small gap shrinks and effectively vanishes at 3 Hz. These are unmatched events with different eligibility from the prior horizontal replay. Acceleration tests may affect launch comparisons. **[unconfirmed]** Pedal controllability, passenger preference and symptom prediction.
+
+**[verified] v97 scoring replay.** Standard → experimental gave M6 64 → 65 (eight eligible rides) and Sealion 7 67 → 69 (one). An offline browser upgrade from v96 initially reused the prior Garage card. Including the scoring variant in the signature restored the expected standard → preview → standard sequence on a synthetic fixture (90 → 93 → 90), including reloads.

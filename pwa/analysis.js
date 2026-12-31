@@ -1651,7 +1651,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
  * Pool rigid-mount Car Fingerprints for a vehicle into a Gran Turismo–style
  * Comfort & Chassis Stat Card (0–100 proxy scales; Cabin Quietness locked until calibrated).
  */
-export function computeVehicleStatCard(fingerprints) {
+export function computeVehicleStatCard(fingerprints, { experimental = false } = {}) {
   const valid = [];
   let excludedLoose = 0;
   for (const fp of (fingerprints || [])) {
@@ -1760,13 +1760,17 @@ export function computeVehicleStatCard(fingerprints) {
   const medIdle = idleList.length ? Number(medianOf(idleList).toFixed(3)) : null;
   const idleScore = medIdle != null ? clampScore(100 * Math.exp(-8.0 * medIdle), 35, 98) : null;
 
-  // Moving-chassis Overall score: 40% Ride Isolation + 30% Corner Flatness + 30% Body Composure
+  // Default moving-chassis Overall score: 40% Ride Isolation + 30% Corner Flatness + 30% Body Composure
   // (Idle Serenity & Cabin Quietness remain standalone NVH stats so EV idle silence never inflates moving scores)
-  const movingWeighted = [
+  const movingWeighted = (experimental ? [
+    [composureScore, 40],
+    [cornerScore, 35],
+    [medIso, 25]
+  ] : [
     [medIso, 0.40],
     [cornerScore, 0.30],
     [composureScore, 0.30]
-  ].filter(([v]) => v != null);
+  ]).filter(([v]) => v != null);
   const overall = movingWeighted.length
     ? Math.round(
       movingWeighted.reduce((acc, [v, w]) => acc + v * w, 0)
@@ -1903,7 +1907,7 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   const stats = [
-    { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–19.2 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
+    { id: 'isolation', label: experimental ? 'Ride Refinement' : 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–19.2 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
     { id: 'corner', label: 'Cornering', score: cornerScore, detail: `Experimental · ${cornerN} bends · ${cornerRides} rides`, tone: toneFor(cornerScore) },
     { id: 'composure', label: 'Body Composure', score: composureScore, detail: composureDetail, tone: toneFor(composureScore) },
     { id: 'idle', label: 'Idle Serenity', score: idleScore, detail: medIdle != null ? `Stopped ${medIdle} m/s²` : 'Need stopped windows', tone: toneFor(idleScore) },
@@ -1920,7 +1924,7 @@ export function computeVehicleStatCard(fingerprints) {
     car_class: carClass,
     archetype,
     regimes,
-    stats
+    stats: experimental ? [stats[2], stats[1], stats[0], ...stats.slice(3)] : stats
   };
 }
 

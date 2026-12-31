@@ -94,3 +94,11 @@ What the science fixes vs. what stays tunable:
 - Phone mics roll off low bass rumble and vary by device—always keep the same phone + fixed mount position for repeatable before/after comparisons.
 - Log alongside GPS speed (and ideally 1/3-octave spectra from `Microphone.mp4` if verified intact) on identical road stretches.
 - **Never count missing `dBFS` rows as silence** (e.g., Nov 19 dump has a 23.9-minute gap).
+
+### Longitudinal Smoothness pilot [working]
+
+Keep launch, sustained acceleration, braking approach and final stop separate. Report event counts and physical units offline. Preserve hard acceleration in exposure and identify deliberate tests separately from routine driving. Never infer pedal input. Require rigid mounting, verified stream semantics, independent forward-axis checks on held-out straight sections, and robustness to timing and filter choices. Suppress unsupported results. Compare repeated same-route runs at similar speeds and collect optional post-ride passenger impressions locally before proposing any score or weight.
+
+### Experimental mode (v97)
+
+Settings → Experimental mode defaults off on new and upgraded installations. Store the preference in this browser only. Standard mode keeps Ride Isolation and the v96 weights. Preview mode uses 40% Body Composure, 35% experimental Cornering and 25% Ride Refinement (same measurement as Ride Isolation). Show the mode on the Garage card, retain coverage and rescale over available metrics. Keep recording, live scoring, archives and raw data independent of this choice. Test switching both ways offline with an existing cached card. These are product preferences pending passenger validation.

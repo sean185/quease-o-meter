@@ -105,6 +105,12 @@ let garageState = null;
 let wakeLockSentinel = null;
 let wakeWanted = true;
 let activeSession = null;
+const EXPERIMENT_KEY = 'quease.experimental';
+let experimental = false;
+try { experimental = localStorage.getItem(EXPERIMENT_KEY) === 'on'; } catch { /* default to standard */ }
+function rideText(text) {
+  return experimental ? text.replaceAll('Ride Isolation', 'Ride Refinement') : text;
+}
 let activeReviewId = null;
 let lastReviewData = null;
 let sgInfraCache = null;
@@ -151,7 +157,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v96', { type: 'module' });
+    appWorker = new Worker('./worker.js?v97', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -2964,7 +2970,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     vib, ds, buildup, fingerprint, verdict, rideIso, micShift
   } = analysisRes;
 
-  // Cache Ride Isolation score on journey.summary so Journeys list shows it without re-running FFTs
+  // Cache Ride Refinement score on journey.summary so Journeys list shows it without re-running FFTs
   if (journey.summary?.isolation_version !== 2 || journey.summary?.ride_iso_score !== rideIso?.score) {
     journey.summary = { ...(journey.summary || {}), isolation_version: 2, ride_iso_score: rideIso?.score ?? null };
     updateJourneyFields(journey.journey_id, { summary: journey.summary }).catch(() => {});
@@ -3021,7 +3027,7 @@ function renderReviewVerdict(verdict) {
   const factorEl = $('revVerdictFactor');
   if (factorEl) {
     if (verdict.key_factor) {
-      factorEl.innerHTML = `<strong>Key factor:</strong> ${escapeHtml(verdict.key_factor)}`;
+      factorEl.innerHTML = `<strong>Key factor:</strong> ${escapeHtml(rideText(verdict.key_factor))}`;
       factorEl.classList.remove('hidden');
     } else {
       factorEl.classList.add('hidden');
@@ -3031,7 +3037,7 @@ function renderReviewVerdict(verdict) {
   ul.innerHTML = '';
   for (const b of verdict.bullets || []) {
     const li = document.createElement('li');
-    li.textContent = b;
+    li.textContent = rideText(b);
     ul.appendChild(li);
   }
 }
@@ -3462,7 +3468,7 @@ async function renderCompare() {
   const hdr = '<div class="cmp-row cmp-hdr"><span>Metric</span><span>A</span><span>B</span><span>Delta</span></div>';
   const body = cmp.rows.map((r) => `
     <div class="cmp-row">
-      <span>${r.label}</span>
+      <span>${rideText(r.label)}</span>
       <span class="mono ${r.better === 'a' ? 'cmp-better' : ''}">${r.a}</span>
       <span class="mono ${r.better === 'b' ? 'cmp-better' : ''}">${r.b}</span>
       <span class="mono muted">${r.delta}</span>
@@ -4101,6 +4107,7 @@ function paintGarageStatCard(card) {
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
 
+  if (experimental && card.available) $('garCardClass').textContent += ' · Experimental mode';
   if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
   if (card.stats.length) {
     $('garCardBars').innerHTML = card.stats.map((st) => {
@@ -4204,9 +4211,11 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
 
   const info = SCORE_EXPLAINERS[metricId];
   if (!info) return;
-  titleEl.textContent = info.title;
-  sumEl.textContent = info.summary;
-  cavEl.textContent = info.caveat;
+  titleEl.textContent = rideText(info.title);
+  sumEl.textContent = experimental && metricId === 'overall'
+    ? 'Experimental passenger priorities give Body Composure 40%, Cornering 35% and Ride Refinement 25%. Available weights are rescaled when data is missing. These weights have not been validated against symptoms.'
+    : rideText(info.summary);
+  cavEl.textContent = rideText(info.caveat);
 
   const numScore = score != null && Number.isFinite(Number(score)) ? Number(score) : null;
   if (numScore != null) {
@@ -4262,7 +4271,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   if (reqId !== garageCardReqId) return;
   const targetName = (car.vehicle_name || '').trim().toLowerCase();
   const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
-  const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
+  const sig = (experimental ? 'passenger-v1|' : '') + matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
     garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
@@ -4302,7 +4311,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   }
   if (reqId !== garageCardReqId) return;
 
-  const card = computeVehicleStatCard(fps);
+  const card = computeVehicleStatCard(fps, { experimental });
   card.legacyCount=legacyCount;
   garageCardCacheMem[targetName] = { sig, card };
   savePref('garageStatCardCache_v10', garageCardCacheMem).catch(() => {});
@@ -4555,7 +4564,7 @@ async function renderRideShareCardBlob(data) {
   if (verdict?.key_factor) {
     ctx.fillStyle = toneCol;
     ctx.font = '700 23px system-ui, -apple-system, sans-serif';
-    const kfLines = wrapCanvasLines(ctx, `Key factor: ${verdict.key_factor}`, innerW - 64).slice(0, 2);
+    const kfLines = wrapCanvasLines(ctx, `Key factor: ${rideText(verdict.key_factor)}`, innerW - 64).slice(0, 2);
     for (const ln of kfLines) {
       ctx.fillText(ln, pad + 32, by);
       by += 30;
@@ -4564,7 +4573,7 @@ async function renderRideShareCardBlob(data) {
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '500 22px system-ui, -apple-system, sans-serif';
   for (const b of bullets.slice(0, verdict?.key_factor ? 1 : 2)) {
-    const lines = wrapCanvasLines(ctx, `• ${b}`, innerW - 64).slice(0, 2);
+    const lines = wrapCanvasLines(ctx, `• ${rideText(b)}`, innerW - 64).slice(0, 2);
     for (const ln of lines) {
       ctx.fillText(ln, pad + 32, by);
       by += 30;
@@ -4583,7 +4592,7 @@ async function renderRideShareCardBlob(data) {
   const kpis = [
     { lbl: 'CALM TIME', val: `${journey.summary?.calm_pct ?? 0}%`, sub: 'Horizontal QScore < 30', col: '#34d399' },
     { lbl: 'MEDIAN QSCORE (P50)', val: String(p50Val), sub: p50Desc.label, col: qScoreColor(p50Val) },
-    { lbl: 'RIDE ISOLATION', val: isoText, sub: isoSub, col: '#38bdf8' },
+    { lbl: rideText('Ride Isolation').toUpperCase(), val: isoText, sub: isoSub, col: '#38bdf8' },
     { lbl: 'DURATION', val: formatDuration(journey.duration_s), sub: `${journey.mode.toUpperCase()} · ${PLACEMENT_LABELS[journey.mount_placement]?.split(' ')[0] || 'Mount'}`, col: '#f8fafc' }
   ];
   for (let i = 0; i < 4; i++) {
@@ -5204,6 +5213,25 @@ $('setSensitivity').addEventListener('change', () => {
 $('setPaletteSel').addEventListener('change', async () => {
   applyPalette($('setPaletteSel').value);
   await savePref('palette', palettePref);
+});
+
+function syncExperimentalMode() {
+  $('setExperimental').checked = experimental;
+  const label = $('rideMetricName');
+  label.textContent = rideText('Ride Isolation');
+  label.closest('button').setAttribute('aria-label', 'Explain ' + label.textContent + ' score');
+}
+syncExperimentalMode();
+$('setExperimental').addEventListener('change', (event) => {
+  const enabled = event.target.checked;
+  try {
+    localStorage.setItem(EXPERIMENT_KEY, enabled ? 'on' : 'off');
+    experimental = enabled;
+    garageCardReqId++;
+  } catch {
+    window.alert('Could not save this setting. Check site storage permissions.');
+  }
+  syncExperimentalMode();
 });
 
 $('setThemeSel').addEventListener('change', async () => {
@@ -6276,7 +6304,7 @@ async function seedSampleJourneyIfFirstInstall() {
 
 $('btnArchiveImu')?.addEventListener('click', async () => {
   if (!activeReviewId || !lastReviewData) return;
-  const ok = window.confirm('Strip raw 60 Hz IMU chunks to free ~95% of this ride\'s storage? Keeps 1 Hz timeline, GPS map, verdict, and Ride Isolation summary.');
+  const ok = window.confirm(rideText('Strip raw 60 Hz IMU chunks to free ~95% of this ride\'s storage? Keeps 1 Hz timeline, GPS map, verdict, and Ride Isolation summary.'));
   if (!ok) return;
   const id = activeReviewId;
   if (lastReviewData.journey.journey_id !== id || !lastReviewData.verdict) {

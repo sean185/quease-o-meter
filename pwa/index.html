@@ -516,7 +516,7 @@
           </button>
           <button type="button" class="kpi kpi-tap" data-score-info="isolation" aria-label="Explain Ride Isolation score">
             <div id="revRideIso" class="kpi-val mono">--</div>
-            <div class="kpi-lbl">Ride Isolation <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
+            <div class="kpi-lbl"><span id="rideMetricName">Ride Isolation</span> <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
           </button>
         </div>
 
@@ -1043,6 +1043,13 @@
       </div>
 
       <div class="section-kicker">Preferences</div>
+      <div class="card">
+        <label class="check-inline" style="min-height:44px">
+          <input type="checkbox" id="setExperimental" aria-describedby="experimentalHint" />
+          <span>Experimental mode</span>
+        </label>
+        <p class="sub" id="experimentalHint">Preview passenger-focused Garage scores and the Ride Refinement label on this device. Turn off to restore standard scores. Recordings stay unchanged.</p>
+      </div>
 
       <div class="card">
         <div class="row-between">

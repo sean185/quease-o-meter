@@ -82,7 +82,8 @@ The v96 computation uses the following quantities.
   2. **Urban (`20–60 km/h`):** $0.6\,S_{W_f} + 0.4\,S_{\text{roll}}$ alongside Urban `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
   3. **Expressway (`≥65 km/h`):** $S_{W_f} = \operatorname{clamp}(100\,e^{-7.5\,a_{W_f}})$ alongside Expressway `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
 - **Garage Stat Card (`0–100` proxy scales, pooled median across rigid-mount rides):**
-  - `Overall Chassis Comfort`: Moving-only weighted average (`40% Ride Isolation + 30% experimental Cornering + 30% Body Composure`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
+  - **Experimental mode (off by default)** uses 40% Body Composure, 35% Cornering and 25% Ride Refinement (the same Ride Isolation metric). Rescale over available measures. These preferences have no symptom calibration.
+  - `Overall Chassis Comfort` (standard): Moving-only weighted average (`40% Ride Isolation + 30% experimental Cornering + 30% Body Composure`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
   - `Ride Isolation`: $100\,e^{-1.8\,\text{RMS}_{2\text{–}19.2}}$
   - `Cornering`: $\operatorname{clamp}(100 - (C_{\text{corner}} - 0.8)\times 38)$
   - `Body Composure`: $0.75\,S_{W_f} + 0.25\,\operatorname{clamp}(100\,e^{-2.6\,\text{RMS}_{1\text{–}2}})$
