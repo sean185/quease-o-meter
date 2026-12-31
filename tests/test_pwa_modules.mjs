@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   DEFAULT_METER_CONFIG,
@@ -263,4 +264,12 @@ test('packChunkRows / unpackChunkRows round-trips XYZ TypedArrays and supports l
   const legacyOut = [];
   unpackChunkRows({ rows: sample }, legacyOut);
   assert.deepEqual(legacyOut, sample);
+});
+
+test('styles.css never combines overflow-x: hidden and overscroll-behavior-y: contain on html, body', () => {
+  const css = fs.readFileSync(new URL('../pwa/styles.css', import.meta.url), 'utf8');
+  const htmlBodyBlock = css.match(/html\s*,\s*body\s*\{[^}]*\}/);
+  assert.ok(htmlBodyBlock, 'expected html, body rule');
+  assert.doesNotMatch(htmlBodyBlock[0], /overflow-x\s*:\s*hidden/, 'overflow-x: hidden on body creates a nested scroll container');
+  assert.doesNotMatch(htmlBodyBlock[0], /overscroll-behavior-y\s*:\s*contain/, 'overscroll-behavior-y: contain on body traps vertical touch scroll chaining');
 });
