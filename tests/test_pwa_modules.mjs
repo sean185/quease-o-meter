@@ -290,6 +290,7 @@ test('classifyJourneyVerdict and buildJourneyVerdict highlight key contributor c
   );
   assert.equal(vAgg.badge, 'Mixed Comfort');
   assert.match(vAgg.key_factor, /Aggressive driving inputs/);
+  assert.ok(!vAgg.bullets.some((b) => /Driving inputs rated/i.test(b)), 'bullets should not duplicate driver key_factor');
 
   const vSmooth = buildJourneyVerdict(
     { summary: { calm_pct: 85, p50_score: 14 } },
@@ -301,4 +302,5 @@ test('classifyJourneyVerdict and buildJourneyVerdict highlight key contributor c
   );
   assert.equal(vSmooth.badge, 'Smooth Ride');
   assert.match(vSmooth.key_factor, /Gentle driving inputs/);
+  assert.ok(!vSmooth.bullets.some((b) => /^(Driving inputs rated|Motion buildup)/i.test(b)), 'bullets should not duplicate calm_driver key_factor');
 });

@@ -1553,57 +1553,77 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   const meanFast = tlCnt ? sumFast / tlCnt : 0;
   const meanSlow = tlCnt ? sumSlow / tlCnt : 0;
 
-  // Identify the #1 key contributor driving this verdict
+  // Identify the #1 key contributor driving this verdict and tag its category
+  // so supporting bullets never repeat what Key factor already states.
   let keyFactor = null;
+  let keyCat = 'other';
+  const evPart = (bumps || surges)
+    ? `; ${bumps} bump${bumps === 1 ? '' : 's'}, ${surges} surge${surges === 1 ? '' : 's'}`
+    : '';
   if (tone === 'watch' || tone === 'rough') {
     const driverHeavy = driverStyle?.available && (driverStyle.label === 'Aggressive' || driverStyle.label === 'Brisk');
     const swayHeavy = peakBuild >= 45 || (tlCnt > 0 && meanSlow > meanFast + 6);
     const roadHeavy = (iso.available && iso.score < 55) || (bumps >= 3 && bumps > surges);
     if (fingerprint?.mount_stability?.likely_handheld) {
-      keyFactor = 'Handheld or loose mount wobble — motion scores may be inflated';
+      keyCat = 'handheld';
+      keyFactor = fingerprint.mount_stability.note || 'Handheld or loose mount wobble — motion scores may be inflated';
     } else if (driverStyle?.available && driverStyle.label === 'Aggressive' && meanFast >= meanSlow - 4) {
-      keyFactor = `Aggressive driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³)`;
+      keyCat = 'driver';
+      keyFactor = `Aggressive driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³${evPart})`;
     } else if (swayHeavy && meanSlow > meanFast + 4) {
+      keyCat = 'sway';
       keyFactor = `Sustained low-frequency sway & braking waves (peak ${peakBuild}% buildup)`;
     } else if (driverHeavy) {
-      keyFactor = `${driverStyle.label} driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³)`;
+      keyCat = 'driver';
+      keyFactor = `${driverStyle.label} driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³${evPart})`;
     } else if (swayHeavy) {
+      keyCat = 'sway';
       keyFactor = `Sustained sway buildup (peak ${peakBuild}%)`;
     } else if (roadHeavy) {
+      keyCat = 'road';
       keyFactor = `Rough road surface & bumps (${bumps} bump${bumps === 1 ? '' : 's'}${iso.available ? `, Ride Isolation ${iso.score}/100` : ''})`;
     } else if (surges >= 2) {
+      keyCat = 'surges';
       keyFactor = `Repeated braking & acceleration surges (${surges} surge${surges === 1 ? '' : 's'})`;
     } else {
+      keyCat = 'p50';
       keyFactor = `Elevated horizontal motion (P50 Q ${journey?.summary?.p50_score ?? 0})`;
     }
   } else {
     if (driverStyle?.available && (driverStyle.label === 'Gentle' || driverStyle.label === 'Balanced')) {
-      keyFactor = `${driverStyle.label} driving inputs & low sway buildup (peak ${peakBuild}%)`;
+      keyCat = 'calm_driver';
+      keyFactor = `${driverStyle.label} driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³) & low sway buildup (peak ${peakBuild}%)`;
     } else if (iso.available && iso.score >= 70) {
-      keyFactor = `Strong suspension isolation (${iso.score}/100) & low sway buildup`;
+      keyCat = 'calm_iso';
+      keyFactor = `Strong suspension isolation (${iso.score}/100) & low sway buildup (peak ${peakBuild}%)`;
     } else {
+      keyCat = 'sway';
       keyFactor = `Low sway & gentle horizontal motion (peak ${peakBuild}% buildup)`;
     }
   }
 
   const bullets = [];
-  if (peakBuild < 25) {
-    bullets.push(`Motion buildup stayed low (peak ${peakBuild}%) — well below the queasy zone.`);
-  } else if (peakBuild < 60) {
-    bullets.push(`Moderate motion buildup (peak ${peakBuild}%) — noticeable sway/braking stretches.`);
-  } else {
-    bullets.push(`High motion buildup (peak ${peakBuild}%) — sustained sway or repeated surges.`);
+  if (keyCat !== 'sway' && keyCat !== 'calm_driver' && keyCat !== 'calm_iso') {
+    if (peakBuild < 25) {
+      bullets.push(`Motion buildup stayed low (peak ${peakBuild}%) — well below the queasy zone.`);
+    } else if (peakBuild < 60) {
+      bullets.push(`Moderate motion buildup (peak ${peakBuild}%) — noticeable sway/braking stretches.`);
+    } else {
+      bullets.push(`High motion buildup (peak ${peakBuild}%) — sustained sway or repeated surges.`);
+    }
   }
 
-  if (driverStyle?.available) {
-    bullets.push(`Driving inputs rated ${driverStyle.label} (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³; ${bumps} bump${bumps === 1 ? '' : 's'}, ${surges} surge${surges === 1 ? '' : 's'}).`);
-  } else {
-    bullets.push(`Detected ${bumps} notable bump${bumps === 1 ? '' : 's'} and ${surges} horizontal surge${surges === 1 ? '' : 's'}.`);
+  if (keyCat !== 'driver' && keyCat !== 'calm_driver' && keyCat !== 'surges') {
+    if (driverStyle?.available) {
+      bullets.push(`Driving inputs rated ${driverStyle.label} (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³; ${bumps} bump${bumps === 1 ? '' : 's'}, ${surges} surge${surges === 1 ? '' : 's'}).`);
+    } else if (keyCat !== 'road') {
+      bullets.push(`Detected ${bumps} notable bump${bumps === 1 ? '' : 's'} and ${surges} horizontal surge${surges === 1 ? '' : 's'}.`);
+    }
   }
 
   if (fingerprint?.mount_stability?.likely_handheld && fingerprint.mount_stability.note) {
-    bullets.push(fingerprint.mount_stability.note);
-  } else if (fingerprint?.available) {
+    if (keyCat !== 'handheld') bullets.push(fingerprint.mount_stability.note);
+  } else if (fingerprint?.available && keyCat !== 'road' && keyCat !== 'calm_iso') {
     const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–20 Hz ${iso.rms_2_20} m/s²)` : null;
     const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
       ? `roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
@@ -1615,8 +1635,10 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
     }
   }
 
-  const p50Desc = describeQScore(journey?.summary?.p50_score ?? 0);
-  bullets.push(`Typical driving smoothness: P50 Q ${p50Desc.score} (${p50Desc.label} — ${p50Desc.feel.toLowerCase()}).`);
+  if (keyCat !== 'p50') {
+    const p50Desc = describeQScore(journey?.summary?.p50_score ?? 0);
+    bullets.push(`Typical driving smoothness: P50 Q ${p50Desc.score} (${p50Desc.label} — ${p50Desc.feel.toLowerCase()}).`);
+  }
 
   return { tone, badge, headline, key_factor: keyFactor, bullets };
 }
