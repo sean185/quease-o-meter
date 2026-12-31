@@ -4678,9 +4678,23 @@ $('revVehicleSel')?.addEventListener('change', async () => {
     sel.insertBefore(opt, sel.lastElementChild);
     sel.value = v;
   }
-  await updateJourneyFields(activeReviewId, { vehicle_name: v });
-  if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v;
-  await renderSavedList();
+  try {
+    await updateJourneyFields(activeReviewId, { vehicle_name: v });
+    if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v;
+    await renderSavedList();
+    const msg = $('shareCardMsg');
+    if (msg) {
+      msg.textContent = `Tagged ride as ${v}`;
+      msg.classList.remove('hidden');
+      setTimeout(() => { if (msg.textContent === `Tagged ride as ${v}`) msg.classList.add('hidden'); }, 2200);
+    }
+  } catch (err) {
+    const msg = $('shareCardMsg');
+    if (msg) {
+      msg.textContent = `Could not save vehicle: ${err?.message || 'storage error'}`;
+      msg.classList.remove('hidden');
+    }
+  }
 });
 
 $('revNote').addEventListener('change', async () => {
@@ -5584,7 +5598,7 @@ async function importSingleZip(file) {
     },
     meter_config: cfg,
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
-    vehicle_name: garageState?.vehicle_name || 'BYD M6',
+    vehicle_name: meta.vehicle_name || garageState?.vehicle_name || 'BYD M6',
     stream_stats: streamStats,
     summary,
     annotations,

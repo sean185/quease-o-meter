@@ -304,3 +304,17 @@ test('classifyJourneyVerdict and buildJourneyVerdict highlight key contributor c
   assert.match(vSmooth.key_factor, /Gentle driving inputs/);
   assert.ok(!vSmooth.bullets.some((b) => /^(Driving inputs rated|Motion buildup)/i.test(b)), 'bullets should not duplicate calm_driver key_factor');
 });
+
+test('storage.js reqPromise never mutates results and readwrite txs never await reqPromise', () => {
+  const src = fs.readFileSync(new URL('../pwa/storage.js', import.meta.url), 'utf8');
+  const reqFn = src.match(/function reqPromise\(req\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(reqFn, 'expected reqPromise helper');
+  assert.doesNotMatch(reqFn[0], /onversionchange|dbPromise/, 'reqPromise must only resolve(req.result) without mutating req.result');
+  // Verify no function with a readwrite transaction awaits reqPromise
+  const fns = src.split(/(?=export\s+async\s+function\s+)/);
+  for (const fn of fns) {
+    if (fn.includes("'readwrite'")) {
+      assert.doesNotMatch(fn, /await\s+reqPromise\(/, 'readwrite IDB tx must not await reqPromise before mutating store');
+    }
+  }
+});

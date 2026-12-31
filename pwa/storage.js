@@ -63,18 +63,8 @@ function txDone(tx) {
 
 function reqPromise(req) {
   return new Promise((resolve, reject) => {
-    req.onsuccess = () => {
-      const db = req.result;
-      db.onversionchange = () => {
-        db.close();
-        dbPromise = null;
-      };
-      resolve(db);
-    };
-    req.onerror = () => {
-      dbPromise = null;
-      reject(req.error);
-    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
   });
 }
 
@@ -194,11 +184,22 @@ export async function updateJourneyFields(journeyId, patch) {
   const db = await openDb();
   const tx = db.transaction('journeys', 'readwrite');
   const store = tx.objectStore('journeys');
-  const existing = await reqPromise(store.get(journeyId));
-  if (existing) {
-    store.put({ ...existing, ...patch });
-  }
-  await txDone(tx);
+  // Perform put() synchronously inside getReq.onsuccess so the IDB transaction
+  // never auto-commits across a microtask boundary (prevents TransactionInactiveError).
+  return new Promise((resolve, reject) => {
+    let updated = null;
+    tx.oncomplete = () => resolve(updated);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    const getReq = store.get(journeyId);
+    getReq.onsuccess = () => {
+      const existing = getReq.result;
+      if (existing) {
+        updated = { ...existing, ...patch };
+        store.put(updated);
+      }
+    };
+  });
 }
 
 export async function listJourneys() {
@@ -239,34 +240,48 @@ export async function stripRawImuForJourney(journeyId, journeyPatch = {}) {
   const db = await openDb();
   const tx = db.transaction(['journeys', 'raw_chunks'], 'readwrite');
   const jStore = tx.objectStore('journeys');
-  const existing = await reqPromise(jStore.get(journeyId));
-  if (existing) {
-    jStore.put({ ...existing, ...journeyPatch, raw_imu_archived: true });
-  }
   const chunkStore = tx.objectStore('raw_chunks');
   const idx = chunkStore.index('by_journey_stream');
-  let deleted = 0;
-  for (const stream of ['accel', 'gravity', 'gyro']) {
-    const keys = await reqPromise(idx.getAllKeys([journeyId, stream]));
-    for (const k of keys) {
-      chunkStore.delete(k);
-      deleted++;
+  return new Promise((resolve, reject) => {
+    let deleted = 0;
+    tx.oncomplete = () => resolve(deleted);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    const getReq = jStore.get(journeyId);
+    getReq.onsuccess = () => {
+      const existing = getReq.result;
+      if (existing) {
+        jStore.put({ ...existing, ...journeyPatch, raw_imu_archived: true });
+      }
+    };
+    for (const stream of ['accel', 'gravity', 'gyro']) {
+      const kReq = idx.getAllKeys([journeyId, stream]);
+      kReq.onsuccess = () => {
+        for (const k of (kReq.result || [])) {
+          chunkStore.delete(k);
+          deleted++;
+        }
+      };
     }
-  }
-  await txDone(tx);
-  return deleted;
+  });
 }
 
 export async function deleteJourney(journeyId) {
   const db = await openDb();
   const tx = db.transaction(['journeys', 'timeline_1hz', 'raw_chunks'], 'readwrite');
-  tx.objectStore('journeys').delete(journeyId);
-  tx.objectStore('timeline_1hz').delete(journeyId);
-  const idx = tx.objectStore('raw_chunks').index('by_journey');
-  const keys = await reqPromise(idx.getAllKeys(journeyId));
   const chunkStore = tx.objectStore('raw_chunks');
-  for (const k of keys) chunkStore.delete(k);
-  await txDone(tx);
+  const idx = chunkStore.index('by_journey');
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    tx.objectStore('journeys').delete(journeyId);
+    tx.objectStore('timeline_1hz').delete(journeyId);
+    const kReq = idx.getAllKeys(journeyId);
+    kReq.onsuccess = () => {
+      for (const k of (kReq.result || [])) chunkStore.delete(k);
+    };
+  });
 }
 
 /**
@@ -276,21 +291,32 @@ export async function deleteJourney(journeyId) {
 export async function cleanupOrphanChunks() {
   const db = await openDb();
   const tx = db.transaction(['journeys', 'timeline_1hz', 'raw_chunks'], 'readwrite');
-  const validIds = new Set(await reqPromise(tx.objectStore('journeys').getAllKeys()));
+  const jStore = tx.objectStore('journeys');
   const tlStore = tx.objectStore('timeline_1hz');
-  const tlKeys = await reqPromise(tlStore.getAllKeys());
-  let removed = 0;
-  for (const k of tlKeys) {
-    if (!validIds.has(k)) { tlStore.delete(k); removed++; }
-  }
   const chunkStore = tx.objectStore('raw_chunks');
-  const chunkKeys = await reqPromise(chunkStore.getAllKeys());
-  for (const k of chunkKeys) {
-    const jid = Array.isArray(k) ? k[0] : null;
-    if (jid && !validIds.has(jid)) { chunkStore.delete(k); removed++; }
-  }
-  await txDone(tx);
-  return removed;
+  return new Promise((resolve, reject) => {
+    let removed = 0;
+    tx.oncomplete = () => resolve(removed);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+    const validReq = jStore.getAllKeys();
+    validReq.onsuccess = () => {
+      const validIds = new Set(validReq.result || []);
+      const tlReq = tlStore.getAllKeys();
+      tlReq.onsuccess = () => {
+        for (const k of (tlReq.result || [])) {
+          if (!validIds.has(k)) { tlStore.delete(k); removed++; }
+        }
+      };
+      const chReq = chunkStore.getAllKeys();
+      chReq.onsuccess = () => {
+        for (const k of (chReq.result || [])) {
+          const jid = Array.isArray(k) ? k[0] : null;
+          if (jid && !validIds.has(jid)) { chunkStore.delete(k); removed++; }
+        }
+      };
+    };
+  });
 }
 
 export function normalizeGarageState(raw) {
