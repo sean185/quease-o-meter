@@ -1136,6 +1136,10 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   let steadyTotalMoving = 0;
   let steadyKeptMoving = 0;
   let humpsExcluded = 0;
+  let buzzExcluded = 0;
+  const buzzWindows = opts.buzzWindows ?? (opts.excludeBuzz !== false
+    ? detectBuzzWindows(accelRows, gravityRows, gyroRows, locRows, { precomputed: { vert, horiz } })
+    : []);
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
 
@@ -1153,6 +1157,12 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const nAccel = accelRows.length;
 
   for (let s = 0; s + fftSize <= uav.length; s += hop) {
+    const tWinStart = uts[s];
+    const tWinEnd = uts[s + fftSize - 1];
+    if (buzzWindows.length && buzzWindows.some((w) => w.start_s <= tWinEnd && w.end_s >= tWinStart)) {
+      buzzExcluded++;
+      continue;
+    }
     let mean = 0;
     for (let k = 0; k < fftSize; k++) mean += uav[s + k];
     mean /= fftSize;
@@ -1162,8 +1172,6 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     }
     fftRadix2(re, im);
 
-    const tWinStart = uts[s];
-    const tWinEnd = uts[s + fftSize - 1];
     const centerT = uts[s + (fftSize >> 1)];
     const spMs = hasLoc ? lookupSpeedMs(locRows, centerT, 5.0) : null;
     const kmh = spMs != null ? spMs * 3.6 : null;
@@ -1386,6 +1394,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       kept: steadyKeptMoving,
       total: steadyTotalMoving,
       humps_excluded: humpsExcluded,
+      buzz_excluded: buzzExcluded,
       fallback: steadyEnabled && steadyTotalMoving > 0 && !usedSteadyUrban && !usedSteadyHwy
     },
     quality: {
@@ -1447,7 +1456,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
   idle: {
     title: 'Idle Serenity (Stopped 10–20 Hz)',
     summary: 'Measures vertical micro-vibration while stopped (< 1.5 km/h). Captures EV vs ICE idle smoothness and midday A/C compressor / radiator fan buzz.',
-    caveat: 'Requires rigid mount; Chrome 0.1 m/s² quantization sets a floor around ~0.025 m/s².',
+    caveat: 'Requires rigid mount; Chrome 0.1 m/s² quantization sets a floor around ~0.025 m/s². Phone vibration notifications are auto-masked, though Do Not Disturb / Driving Focus is still recommended.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Whisper EV Idle', ref: '< 0.028 m/s²', feel: 'Virtually imperceptible cabin vibration' },
       { min: 70, max: 79, range: '70–79', label: 'Calm Idle', ref: '0.028–0.045 m/s²', feel: 'Light A/C fan or ultra-smooth hybrid idle' },
@@ -1893,4 +1902,113 @@ export function detectMicRouteShift(rows, opts = {}) {
     post_db: Number(best.post.toFixed(1)),
     note: `Mic route changed mid-drive (${stepRounded > 0 ? '+' : ''}${stepRounded} dB at ${mmss}) — dBFS not comparable`
   };
+}
+
+/**
+ * Detect brief phone vibration notifications (haptic buzzes) and stationary screen/console taps.
+ * Phone LRAs (~150–250 Hz) alias into 10–30 Hz at 60 Hz PWA rates and create sharp sample-to-sample
+ * chatter without real chassis body heave (1–2 Hz) or gyro pitch/roll.
+ * Returns merged [{ start_s, end_s, kind: 'buzz', reason }].
+ */
+export function detectBuzzWindows(accelRows, gravityRows, gyroRows, locRows, opts = {}) {
+  const n = accelRows ? accelRows.length : 0;
+  if (n < 30) return [];
+  const { vert, horiz } = opts.precomputed || splitVertHoriz(accelRows, gravityRows);
+  const cleanLoc = locRows && locRows.length >= 3 ? filterAccurateGps(locRows) : [];
+  const hasLoc = cleanLoc.length >= 3;
+  const hasGyro = gyroRows && gyroRows.length >= 10;
+  const tStart = accelRows[0].t;
+  const tEnd = accelRows[n - 1].t;
+  if (tEnd - tStart < 1.0) return [];
+
+  const rawWins = [];
+  let ia = 0, ig = 0, il = 0;
+  const ng = hasGyro ? gyroRows.length : 0;
+  const nl = cleanLoc.length;
+
+  for (let t0 = tStart; t0 + 0.5 <= tEnd; t0 += 0.5) {
+    const t1 = t0 + 1.0;
+    while (ia < n && accelRows[ia].t < t0) ia++;
+    let j = ia;
+    let cnt = 0;
+    let sumDv2 = 0, sumDh2 = 0, maxDa2 = 0, maxAv = 0;
+    const bSum = [0, 0, 0, 0];
+    const bCnt = [0, 0, 0, 0];
+    let prevV = null, prevH = null;
+
+    while (j < n && accelRows[j].t <= t1) {
+      const av = vert[j];
+      const ah = horiz[j];
+      const absV = av < 0 ? -av : av;
+      if (absV > maxAv) maxAv = absV;
+      if (prevV != null) {
+        const dv = av - prevV;
+        const dh = ah - prevH;
+        const da2 = dv * dv + dh * dh;
+        if (da2 > maxDa2) maxDa2 = da2;
+        sumDv2 += dv * dv;
+        sumDh2 += dh * dh;
+      }
+      prevV = av;
+      prevH = ah;
+      const bi = Math.min(3, Math.max(0, ((accelRows[j].t - t0) * 4) | 0));
+      bSum[bi] += av;
+      bCnt[bi]++;
+      cnt++;
+      j++;
+    }
+    if (cnt < 8) continue;
+
+    let maxOmega2 = 0;
+    if (hasGyro) {
+      while (ig < ng && gyroRows[ig].t < t0) ig++;
+      for (let k = ig; k < ng && gyroRows[k].t <= t1; k++) {
+        const w = gyroRows[k];
+        const w2 = w.x * w.x + w.y * w.y + w.z * w.z;
+        if (w2 > maxOmega2) maxOmega2 = w2;
+      }
+    }
+
+    let isStopped = false;
+    if (hasLoc) {
+      const tMid = t0 + 0.5;
+      while (il + 1 < nl && Math.abs(cleanLoc[il + 1].t - tMid) <= Math.abs(cleanLoc[il].t - tMid)) il++;
+      const lr = cleanLoc[il];
+      if (Math.abs(lr.t - tMid) <= 4.0 && lr.speed != null && Number.isFinite(lr.speed) && lr.speed * 3.6 < 1.5) {
+        isStopped = true;
+      }
+    }
+    const maxDa = Math.sqrt(maxDa2);
+    const maxOmega = Math.sqrt(maxOmega2);
+    const hfRms = Math.sqrt((sumDv2 + sumDh2) / Math.max(1, cnt - 1)) / Math.SQRT2;
+
+    let lfSum2 = 0, lfN = 0;
+    for (let b = 0; b < 4; b++) {
+      if (bCnt[b] > 0) {
+        const m = bSum[b] / bCnt[b];
+        lfSum2 += m * m;
+        lfN++;
+      }
+    }
+    const lfRms = lfN > 0 ? Math.sqrt(lfSum2 / lfN) : 0;
+
+    if (isStopped && maxOmega < 0.8 && (maxDa >= 0.8 || maxAv >= 1.2 || hfRms >= 0.25)) {
+      rawWins.push({ start_s: Math.max(tStart, t0 - 0.5), end_s: Math.min(tEnd, t1 + 0.5), kind: 'buzz', reason: 'buzz_stopped' });
+    } else if (!isStopped && maxOmega < 0.25 && hfRms >= 0.45 && (hfRms / Math.max(lfRms, 0.05)) >= 3.5) {
+      rawWins.push({ start_s: Math.max(tStart, t0 - 0.5), end_s: Math.min(tEnd, t1 + 0.5), kind: 'buzz', reason: 'buzz_moving' });
+    }
+  }
+
+  if (!rawWins.length) return [];
+  const merged = [rawWins[0]];
+  for (let i = 1; i < rawWins.length; i++) {
+    const cur = rawWins[i];
+    const last = merged[merged.length - 1];
+    if (cur.start_s <= last.end_s + 1.5 && cur.reason === last.reason) {
+      last.end_s = Math.max(last.end_s, cur.end_s);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged.filter((w) => w.reason === 'buzz_stopped' || (w.end_s - w.start_s) <= 8.5);
 }

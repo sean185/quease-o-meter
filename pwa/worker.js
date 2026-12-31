@@ -12,6 +12,7 @@ import {
   computeDriverStyle,
   computeRideIsolation,
   computeVibBands,
+  detectBuzzWindows,
   detectEvents,
   detectHandlingWindows,
   detectMicRouteShift,
@@ -84,7 +85,9 @@ function handleAnalyzeReview(p) {
     ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
     : null;
   const cleanLoc = filterAccurateGps(loc);
-  const handlingWindows = detectHandlingWindows(gravity, gyro);
+  const pickupWindows = detectHandlingWindows(gravity, gyro).map((w) => ({ ...w, kind: 'handling' }));
+  const buzzWindows = detectBuzzWindows(accel, gravity, gyro, cleanLoc, { precomputed });
+  const handlingWindows = [...pickupWindows, ...buzzWindows].sort((a, b) => a.start_s - b.start_s);
   const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
   const rawEvents = detectEvents(accel, gravity, activeTimeline, { precomputed });
   const allEvents = annotateEventsWithInfra(rawEvents, cleanLoc, infra, 35);
@@ -95,7 +98,7 @@ function handleAnalyzeReview(p) {
   const ds = driverStyleEnabled ? computeDriverStyle(accel, gravity, { precomputed }) : { available: false, label: 'OFF' };
   const buildup = recomputeBuildup(activeTimeline, meterConfig);
   const placement = journey.mount_placement || 'console_rigid';
-  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra });
+  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra, buzzWindows });
   const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, buildup);
   const rideIso = computeRideIsolation(fingerprint);
   const coarseGpsCount = loc.length - cleanLoc.length;

@@ -15,6 +15,7 @@ import {
   computeVehicleStatCard,
   computeVibBands,
   describeQScore,
+  detectBuzzWindows,
   detectEvents,
   detectHandlingWindows,
   detectMicRouteShift,
@@ -2875,7 +2876,9 @@ async function openReview(journeyId, { push = true } = {}) {
     const precomputed = accel.length >= 10
       ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
       : null;
-    const handlingWindows = detectHandlingWindows(gravity, gyro);
+    const pickupWindows = detectHandlingWindows(gravity, gyro).map((w) => ({ ...w, kind: 'handling' }));
+    const buzzWindows = detectBuzzWindows(accel, gravity, gyro, cleanLoc, { precomputed });
+    const handlingWindows = [...pickupWindows, ...buzzWindows].sort((a, b) => a.start_s - b.start_s);
     const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
     const rawEvents = detectEvents(accel, gravity, activeTimeline, { precomputed });
     const allEvents = annotateEventsWithInfra(rawEvents, cleanLoc, infra, 35);
@@ -2886,7 +2889,7 @@ async function openReview(journeyId, { push = true } = {}) {
     const ds = driverStyleEnabled ? computeDriverStyle(accel, gravity, { precomputed }) : { available: false, label: 'OFF' };
     const buildup = recomputeBuildup(activeTimeline, meterConfig);
     const placement = journey.mount_placement || 'console_rigid';
-    const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra });
+    const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra, buzzWindows });
     const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, buildup);
     const rideIso = computeRideIsolation(fingerprint);
     const micShift = detectMicRouteShift(activeTimeline);
@@ -4185,7 +4188,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v2', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v3', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4220,7 +4223,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v2', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v3', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 

@@ -20,6 +20,7 @@ import {
   computeDriverStyle,
   computeVehicleStatCard,
   computeVibBands,
+  detectBuzzWindows,
   detectEvents,
   detectHandlingWindows,
   detectMicRouteShift,
@@ -350,4 +351,28 @@ test('computeVehicleStatCard reports per-band readiness % and SCORE_EXPLAINERS c
   for (const id of ['overall', 'calm', 'p50q']) {
     assert.ok(SCORE_EXPLAINERS[id], `Missing SCORE_EXPLAINERS entry for ${id}`);
   }
+});
+
+test('detectBuzzWindows masks stopped & moving haptic buzzes without flagging real road bumps', () => {
+  const { accel, gravity, gyro, loc } = makeSyntheticRide(30, 60);
+  // 1) Stopped haptic buzz at t = 2.0..2.8s (aliased 22 Hz chatter, low gyro)
+  for (let i = 120; i < 168; i++) {
+    const t = accel[i].t;
+    accel[i] = { ...accel[i], z: 1.3 * Math.sin(2 * Math.PI * 22 * t) };
+    gyro[i] = { ...gyro[i], x: 0.005, y: 0.005, z: 0.005 };
+  }
+  // 2) Moving haptic buzz at t = 18.0..19.0s (high-freq chatter, zero low-freq heave, low gyro)
+  for (let i = 1080; i < 1140; i++) {
+    const t = accel[i].t;
+    accel[i] = { ...accel[i], x: 0.4 * Math.cos(2 * Math.PI * 24 * t), y: 0, z: 1.5 * Math.sin(2 * Math.PI * 22 * t) };
+    gyro[i] = { ...gyro[i], x: 0.01, y: 0.01, z: 0.01 };
+  }
+  // Note: makeSyntheticRide already has a real 3.5 m/s² road bump at t = 10.0s
+  const wins = detectBuzzWindows(accel, gravity, gyro, loc);
+  assert.ok(wins.some((w) => w.reason === 'buzz_stopped' && w.start_s <= 2.4 && w.end_s >= 2.4), 'should detect stopped buzz');
+  assert.ok(wins.some((w) => w.reason === 'buzz_moving' && w.start_s <= 18.5 && w.end_s >= 18.5), 'should detect moving buzz');
+  assert.ok(!wins.some((w) => w.start_s <= 10.0 && w.end_s >= 10.0), 'must NOT mask real road bump at t=10s');
+
+  const fp = computeCarFingerprint(accel, gravity, gyro, loc, { buzzWindows: wins });
+  assert.ok(fp.steady_gate.buzz_excluded > 0, 'fingerprint FFT must exclude buzz-contaminated windows');
 });
