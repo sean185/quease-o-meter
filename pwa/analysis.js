@@ -359,9 +359,250 @@ export function computeVibBands(accelRows, gravityRows) {
 }
 
 /**
- * Compare two saved journeys side-by-side (A = baseline, B = comparison).
+ * Human-readable QScore anchor ladder (uncalibrated phone-derived proxy).
+ * Maps 0–100 QScore to plain-English passenger feel and quadratic buildup speed.
  */
-export function compareJourneys(jA, jB) {
+export const QSCORE_ANCHOR_BANDS = Object.freeze([
+  { min: 0, max: 20, id: 'glassy', label: 'Glassy', tone: 'calm', feel: 'Read freely; motion buildup recovers', anchor: 'Steady expressway cruise' },
+  { min: 20, max: 30, id: 'smooth', label: 'Smooth', tone: 'calm', feel: 'Gentle urban driving; no buildup', anchor: 'Calm family city drive' },
+  { min: 30, max: 45, id: 'active', label: 'Active', tone: 'watch', feel: 'Noticeable stops/turns; reading gets tiring', anchor: 'Normal city traffic' },
+  { min: 45, max: 60, id: 'choppy', label: 'Choppy', tone: 'watch', feel: 'Sway-heavy or brisk; sensitive passengers feel it', anchor: 'Brisk stop-go / spirited pull' },
+  { min: 60, max: 100, id: 'rough', label: 'Rough', tone: 'rough', feel: 'Rapid queasiness onset', anchor: 'Spiral ramp / harsh surges' }
+]);
+
+/**
+ * Instantaneous motion buildup rate (%/min) at a steady QScore under cfg.
+ */
+export function buildupRatePerMin(q, cfg = {}) {
+  const thr = cfg.puke_threshold ?? 38.0;
+  const rate = cfg.puke_rate_per_s ?? 0.35;
+  if (!Number.isFinite(q) || q <= thr) return 0;
+  const ex = (q - thr) / 25.0;
+  return Number((ex * ex * rate * 60.0).toFixed(1));
+}
+
+/**
+ * Translate a QScore value into its human-feel tier and buildup pace.
+ */
+export function describeQScore(q, cfg = {}) {
+  const val = Number.isFinite(q) ? Math.max(0, Math.min(100, q)) : 0;
+  const band = QSCORE_ANCHOR_BANDS.find((b) => val < b.max) || QSCORE_ANCHOR_BANDS[QSCORE_ANCHOR_BANDS.length - 1];
+  const rate = buildupRatePerMin(val, cfg);
+  const minsTo100 = rate > 0.05 ? Number((100 / rate).toFixed(1)) : null;
+  return {
+    score: Number(val.toFixed(1)),
+    ...band,
+    buildup_pct_per_min: rate,
+    mins_to_100: minsTo100
+  };
+}
+
+/**
+ * Translate a QScore difference (B minus A) into human-meaningful smoothness & buildup terms.
+ */
+export function translateQDelta(qA, qB, cfg = {}) {
+  const a = Number.isFinite(qA) ? qA : 0;
+  const b = Number.isFinite(qB) ? qB : 0;
+  const dq = Number((b - a).toFixed(1));
+  const absDq = Math.abs(dq);
+  const tiers = Number((absDq / 10).toFixed(1));
+  const rateA = buildupRatePerMin(a, cfg);
+  const rateB = buildupRatePerMin(b, cfg);
+
+  if (absDq < 2.0) {
+    return {
+      delta_q: dq,
+      direction: 'same',
+      tier_shift: 0,
+      buildup_note: 'essentially identical driving smoothness',
+      summary: `Nearly identical driving smoothness (${dq >= 0 ? '+' : ''}${dq} Q).`
+    };
+  }
+
+  const calmer = dq < 0;
+  const tierTxt = tiers >= 0.4 ? `≈ ${tiers} tier${tiers === 1 ? '' : 's'} ${calmer ? 'calmer' : 'rougher'}` : (calmer ? 'slightly calmer' : 'slightly rougher');
+  let buildupNote = 'both below buildup zone';
+  if (rateA > 0.1 && rateB > 0.1) {
+    const ratio = rateB / rateA;
+    if (ratio < 0.85) {
+      buildupNote = `~${Math.round((1 - ratio) * 100)}% slower buildup`;
+    } else if (ratio > 1.15) {
+      buildupNote = `~${ratio.toFixed(1)}× faster buildup`;
+    } else {
+      buildupNote = 'similar buildup pace';
+    }
+  } else if (rateB > 0.1 && rateA <= 0.1) {
+    buildupNote = `enters buildup zone (${rateB}%/min)`;
+  } else if (rateA > 0.1 && rateB <= 0.1) {
+    buildupNote = `drops out of buildup zone (was ${rateA}%/min)`;
+  }
+
+  return {
+    delta_q: dq,
+    direction: calmer ? 'calmer' : 'rougher',
+    tier_shift: tiers,
+    buildup_note: buildupNote,
+    summary: `Ride B is ${dq >= 0 ? '+' : ''}${dq} Q (${tierTxt} · ${buildupNote}).`
+  };
+}
+
+/**
+ * Compute a 0–100 Suspension Ride Isolation proxy (higher = calmer chassis) from a Car Fingerprint's
+ * vertical 2–20 Hz Welch PSD bands (2–4 Hz chassis, 4–8 Hz torso resonance, 10–20 Hz wheel-hop).
+ * Separates suspension/tyre isolation from horizontal driver-input QScore.
+ * Uncalibrated phone-derived proxy — NOT ISO 2631-1 seat/floor compliance.
+ */
+export function computeRideIsolation(fingerprint) {
+  if (!fingerprint || !fingerprint.available || !fingerprint.psd) {
+    return { available: false, score: null, label: 'Need more data', rms_2_20: null, rms_4_8: null, bucket: null };
+  }
+  const bucket = fingerprint.psd.urban ? 'urban' : (fingerprint.psd.highway ? 'highway' : (fingerprint.psd.all ? 'all' : null));
+  const b = bucket ? fingerprint.psd[bucket] : null;
+  if (!b || b.rms_2_4 == null || b.rms_4_8 == null || b.rms_10_20 == null) {
+    return { available: false, score: null, label: 'Need moving windows', rms_2_20: null, rms_4_8: null, bucket: null };
+  }
+  const rms220 = Math.sqrt(
+    b.rms_2_4 * b.rms_2_4 + b.rms_4_8 * b.rms_4_8 + b.rms_10_20 * b.rms_10_20
+  );
+  // Smooth monotonic 0–100 scale (higher = calmer suspension; well-behaved across native & PWA tiers)
+  const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-1.8 * rms220))));
+  let label = 'Busy / Harsh';
+  let tone = 'rough';
+  if (score >= 70) { label = 'Plush / Well-Isolated'; tone = 'calm'; }
+  else if (score >= 60) { label = 'Composed'; tone = 'calm'; }
+  else if (score >= 48) { label = 'Firm / Moderate'; tone = 'watch'; }
+  return {
+    available: true,
+    score,
+    label,
+    tone,
+    rms_2_20: Number(rms220.toFixed(4)),
+    rms_4_8: b.rms_4_8,
+    rms_10_20: b.rms_10_20,
+    bucket
+  };
+}
+
+/**
+ * Aggregate empirical human comfort feedback across saved journeys:
+ * pairs live quick-feel taps (Queasy/Dizzy/Uncomfy) with preceding 30 s & 120 s QScore windows,
+ * and groups post-drive ratings (fine/queasy/puked) by P50 & P95 QScore.
+ */
+export function computePersonalComfortCurve(items) {
+  const FEEL_KEYS = {
+    feel_queasy: 'Queasy',
+    feel_dizzy: 'Dizzy',
+    feel_uncomfortable: 'Uncomfy'
+  };
+  const tapsByType = { Queasy: [], Dizzy: [], Uncomfy: [] };
+  const allTaps = [];
+  const byRating = { fine: [], queasy: [], puked: [] };
+
+  const meanWindowQ = (timeline, tEnd, winS) => {
+    if (!timeline || !timeline.length) return null;
+    const tStart = tEnd - winS;
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < timeline.length; i++) {
+      const p = timeline[i];
+      if (p.t >= tStart && p.t <= tEnd + 0.5 && Number.isFinite(p.nausea_proxy)) {
+        sum += p.nausea_proxy;
+        cnt++;
+      }
+    }
+    return cnt > 0 ? Number((sum / cnt).toFixed(1)) : null;
+  };
+
+  for (const item of (items || [])) {
+    const j = item.journey || item;
+    const tl = item.timeline || [];
+    if (!j) continue;
+
+    if (j.passenger_rating && byRating[j.passenger_rating]) {
+      byRating[j.passenger_rating].push({
+        p50: j.summary?.p50_score ?? null,
+        p95: j.summary?.p95_score ?? null,
+        calm_pct: j.summary?.calm_pct ?? null
+      });
+    }
+
+    const anns = j.annotations || [];
+    for (const a of anns) {
+      const label = FEEL_KEYS[a.text];
+      if (!label) continue;
+      const q30 = Number.isFinite(a.q_30s) ? a.q_30s : meanWindowQ(tl, a.t, 30);
+      const q120 = Number.isFinite(a.q_120s) ? a.q_120s : meanWindowQ(tl, a.t, 120);
+      const rec = { label, t: a.t, q30, q120 };
+      tapsByType[label].push(rec);
+      allTaps.push(rec);
+    }
+  }
+
+  const med = (arr) => {
+    const clean = arr.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+    if (!clean.length) return null;
+    const m = clean.length >> 1;
+    return Number((clean.length % 2 ? clean[m] : (clean[m - 1] + clean[m]) / 2).toFixed(1));
+  };
+
+  const tapStats = Object.entries(tapsByType).map(([label, list]) => ({
+    label,
+    count: list.length,
+    med_q30: med(list.map((r) => r.q30)),
+    med_q120: med(list.map((r) => r.q120))
+  }));
+
+  const ratingStats = ['fine', 'queasy', 'puked'].map((key) => ({
+    key,
+    label: key === 'fine' ? 'Fine' : (key === 'queasy' ? 'Queasy' : 'Puked'),
+    count: byRating[key].length,
+    med_p50: med(byRating[key].map((r) => r.p50)),
+    med_p95: med(byRating[key].map((r) => r.p95))
+  }));
+
+  const ratedTotal = ratingStats.reduce((s, r) => s + r.count, 0);
+  const discomfortQ = [
+    ...allTaps.map((r) => r.q120 ?? r.q30),
+    ...byRating.queasy.map((r) => r.p50),
+    ...byRating.puked.map((r) => r.p50)
+  ].filter((v) => Number.isFinite(v));
+  const empiricalCeiling = discomfortQ.length >= 2 ? med(discomfortQ) : (discomfortQ.length === 1 ? discomfortQ[0] : null);
+
+  const insights = [];
+  if (allTaps.length > 0) {
+    const m30 = med(allTaps.map((r) => r.q30));
+    const m120 = med(allTaps.map((r) => r.q120));
+    insights.push(`Across ${allTaps.length} live discomfort tap${allTaps.length === 1 ? '' : 's'}, median preceding Q was ${m30 ?? '--'} (30 s) and ${m120 ?? '--'} (2 min).`);
+  }
+  const fineStat = ratingStats[0];
+  const queasyStat = ratingStats[1];
+  if (fineStat.count > 0 && fineStat.med_p50 != null) {
+    insights.push(`Rides rated Fine (n=${fineStat.count}) had median P50 Q ${fineStat.med_p50} (P95 ${fineStat.med_p95 ?? '--'}).`);
+  }
+  if (queasyStat.count > 0 && queasyStat.med_p50 != null) {
+    insights.push(`Rides rated Queasy (n=${queasyStat.count}) averaged P50 Q ${queasyStat.med_p50} (P95 ${queasyStat.med_p95 ?? '--'}).`);
+  }
+  if (empiricalCeiling != null) {
+    const sug = empiricalCeiling < 28 ? 'Toddler / Extra Gentle' : (empiricalCeiling < 38 ? 'Sensitive' : 'Standard (Adult)');
+    insights.push(`Personal discomfort cluster sits near Q ${empiricalCeiling} — closest sensitivity preset: ${sug}.`);
+  }
+
+  return {
+    tap_total: allTaps.length,
+    rated_total: ratedTotal,
+    has_data: allTaps.length > 0 || ratedTotal > 0,
+    tap_stats: tapStats,
+    rating_stats: ratingStats,
+    empirical_ceiling_q: empiricalCeiling,
+    insights
+  };
+}
+
+/**
+ * Compare two saved journeys side-by-side (A = baseline, B = comparison).
+ * Optionally accepts uniform 40 Hz Car Fingerprints (fpA, fpB) to separate
+ * horizontal driving smoothness (QScore) from vertical suspension isolation.
+ */
+export function compareJourneys(jA, jB, opts = {}) {
   const sA = jA.summary || {};
   const sB = jB.summary || {};
   const stA = jA.stream_stats?.accel || {};
@@ -375,17 +616,73 @@ export function compareJourneys(jA, jB) {
     notes.push(`Modes differ (${jA.mode.toUpperCase()} vs ${jB.mode.toUpperCase()}).`);
   }
 
-  return {
-    rows: [
-      { label: 'Duration', a: formatMmss(jA.duration_s), b: formatMmss(jB.duration_s), delta: `${jB.duration_s - jA.duration_s >= 0 ? '+' : ''}${jB.duration_s - jA.duration_s}s`, better: null },
-      { label: 'Calm %', a: `${sA.calm_pct ?? 0}%`, b: `${sB.calm_pct ?? 0}%`, delta: `${(sB.calm_pct ?? 0) - (sA.calm_pct ?? 0) >= 0 ? '+' : ''}${(sB.calm_pct ?? 0) - (sA.calm_pct ?? 0)}%`, better: (sB.calm_pct ?? 0) > (sA.calm_pct ?? 0) ? 'b' : ((sB.calm_pct ?? 0) < (sA.calm_pct ?? 0) ? 'a' : null) },
-      { label: 'P50 QScore', a: `${sA.p50_score ?? 0}`, b: `${sB.p50_score ?? 0}`, delta: `${((sB.p50_score ?? 0) - (sA.p50_score ?? 0)) >= 0 ? '+' : ''}${((sB.p50_score ?? 0) - (sA.p50_score ?? 0)).toFixed(1)}`, better: (sB.p50_score ?? 0) < (sA.p50_score ?? 0) ? 'b' : ((sB.p50_score ?? 0) > (sA.p50_score ?? 0) ? 'a' : null) },
-      { label: 'P95 QScore', a: `${sA.p95_score ?? 0}`, b: `${sB.p95_score ?? 0}`, delta: `${((sB.p95_score ?? 0) - (sA.p95_score ?? 0)) >= 0 ? '+' : ''}${((sB.p95_score ?? 0) - (sA.p95_score ?? 0)).toFixed(1)}`, better: (sB.p95_score ?? 0) < (sA.p95_score ?? 0) ? 'b' : ((sB.p95_score ?? 0) > (sA.p95_score ?? 0) ? 'a' : null) },
-      { label: 'Max QScore', a: `${sA.max_score ?? 0}`, b: `${sB.max_score ?? 0}`, delta: `${((sB.max_score ?? 0) - (sA.max_score ?? 0)) >= 0 ? '+' : ''}${((sB.max_score ?? 0) - (sA.max_score ?? 0)).toFixed(1)}`, better: (sB.max_score ?? 0) < (sA.max_score ?? 0) ? 'b' : ((sB.max_score ?? 0) > (sA.max_score ?? 0) ? 'a' : null) },
-      { label: 'IMU Rate', a: `${stA.hz || 0} Hz`, b: `${stB.hz || 0} Hz`, delta: `${((stB.hz || 0) - (stA.hz || 0)) >= 0 ? '+' : ''}${((stB.hz || 0) - (stA.hz || 0)).toFixed(1)} Hz`, better: null }
-    ],
-    notes
-  };
+  const p50A = sA.p50_score ?? 0;
+  const p50B = sB.p50_score ?? 0;
+  const qDelta = translateQDelta(p50A, p50B, opts.cfg);
+
+  const rows = [
+    { label: 'Duration', a: formatMmss(jA.duration_s), b: formatMmss(jB.duration_s), delta: `${jB.duration_s - jA.duration_s >= 0 ? '+' : ''}${jB.duration_s - jA.duration_s}s`, better: null },
+    { label: 'Calm %', a: `${sA.calm_pct ?? 0}%`, b: `${sB.calm_pct ?? 0}%`, delta: `${(sB.calm_pct ?? 0) - (sA.calm_pct ?? 0) >= 0 ? '+' : ''}${(sB.calm_pct ?? 0) - (sA.calm_pct ?? 0)}%`, better: (sB.calm_pct ?? 0) > (sA.calm_pct ?? 0) ? 'b' : ((sB.calm_pct ?? 0) < (sA.calm_pct ?? 0) ? 'a' : null) },
+    { label: 'P50 QScore (driving)', a: `${p50A}`, b: `${p50B}`, delta: `${(p50B - p50A) >= 0 ? '+' : ''}${(p50B - p50A).toFixed(1)}`, better: p50B < p50A ? 'b' : (p50B > p50A ? 'a' : null) },
+    { label: 'P95 QScore', a: `${sA.p95_score ?? 0}`, b: `${sB.p95_score ?? 0}`, delta: `${((sB.p95_score ?? 0) - (sA.p95_score ?? 0)) >= 0 ? '+' : ''}${((sB.p95_score ?? 0) - (sA.p95_score ?? 0)).toFixed(1)}`, better: (sB.p95_score ?? 0) < (sA.p95_score ?? 0) ? 'b' : ((sB.p95_score ?? 0) > (sA.p95_score ?? 0) ? 'a' : null) },
+    { label: 'Max QScore', a: `${sA.max_score ?? 0}`, b: `${sB.max_score ?? 0}`, delta: `${((sB.max_score ?? 0) - (sA.max_score ?? 0)) >= 0 ? '+' : ''}${((sB.max_score ?? 0) - (sA.max_score ?? 0)).toFixed(1)}`, better: (sB.max_score ?? 0) < (sA.max_score ?? 0) ? 'b' : ((sB.max_score ?? 0) > (sA.max_score ?? 0) ? 'a' : null) }
+  ];
+
+  let rideNote = null;
+  if (opts.fpA && opts.fpB) {
+    const isoA = computeRideIsolation(opts.fpA);
+    const isoB = computeRideIsolation(opts.fpB);
+    if (isoA.available && isoB.available) {
+      const dIso = isoB.score - isoA.score;
+      const pctRms = isoA.rms_2_20 > 0 ? ((isoB.rms_2_20 - isoA.rms_2_20) / isoA.rms_2_20) * 100 : 0;
+      rows.push({
+        label: 'Ride Isolation (proxy)',
+        a: `${isoA.score}`,
+        b: `${isoB.score}`,
+        delta: `${dIso >= 0 ? '+' : ''}${dIso}`,
+        better: isoB.score > isoA.score ? 'b' : (isoB.score < isoA.score ? 'a' : null)
+      });
+      rows.push({
+        label: '2–20 Hz Vert RMS',
+        a: `${isoA.rms_2_20}`,
+        b: `${isoB.rms_2_20}`,
+        delta: `${pctRms >= 0 ? '+' : ''}${pctRms.toFixed(1)}%`,
+        better: isoB.rms_2_20 < isoA.rms_2_20 ? 'b' : (isoB.rms_2_20 > isoA.rms_2_20 ? 'a' : null)
+      });
+      if (Math.abs(pctRms) >= 5) {
+        rideNote = `Suspension isolation (2–20 Hz vertical, 40 Hz grid): Ride B is ${Math.abs(pctRms).toFixed(0)}% ${pctRms < 0 ? 'calmer' : 'firmer/busier'} (${isoB.score} vs ${isoA.score}).`;
+      } else {
+        rideNote = `Suspension isolation (2–20 Hz vertical) is similar (${isoB.score} vs ${isoA.score}).`;
+      }
+    }
+    const rA = opts.fpA.body_compliance?.corner_roll_dps_per_ms2;
+    const rB = opts.fpB.body_compliance?.corner_roll_dps_per_ms2;
+    if (rA != null && rB != null) {
+      const pctRoll = rA > 0 ? ((rB - rA) / rA) * 100 : 0;
+      rows.push({
+        label: 'Corner Roll (°/s/m/s²)',
+        a: `${rA}`,
+        b: `${rB}`,
+        delta: `${pctRoll >= 0 ? '+' : ''}${pctRoll.toFixed(0)}%`,
+        better: rB < rA ? 'b' : (rB > rA ? 'a' : null)
+      });
+    }
+    const qStepA = opts.fpA.quality?.quantization_step_ms2;
+    const qStepB = opts.fpB.quality?.quantization_step_ms2;
+    if (qStepA != null && qStepB != null && Math.abs(qStepA - qStepB) > 0.04) {
+      notes.push(`Sensor quantization differs (±${qStepA} vs ±${qStepB} m/s²) — compare high-band RMS only within the same capture tier.`);
+    }
+  }
+
+  rows.push({
+    label: 'IMU Rate',
+    a: `${stA.hz || 0} Hz`,
+    b: `${stB.hz || 0} Hz`,
+    delta: `${((stB.hz || 0) - (stA.hz || 0)) >= 0 ? '+' : ''}${((stB.hz || 0) - (stA.hz || 0)).toFixed(1)} Hz`,
+    better: null
+  });
+
+  return { rows, notes, q_delta: qDelta, ride_note: rideNote };
 }
 
 /**
@@ -853,6 +1150,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   }
 
   // Quality grade & honest caveats
+  const mountStability = detectMountStability(gravityRows, locRows);
   const qualityGrade = samp.frame_drop_pct > 25 || samp.mean_hz < 35
     ? 'Fair (frame drops)'
     : (samp.frame_drop_pct > 10 ? 'Good (minor drops)' : 'Clean');
@@ -860,27 +1158,34 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     ? `Effective IMU ${samp.mean_hz} Hz (Nyquist ~${(samp.mean_hz / 2).toFixed(0)} Hz): 4-cyl ICE idle (23–30 Hz) aliases into 15–22 Hz.`
     : null;
   const isSeatCushion = placement === 'front_seat_cushion' || placement === 'rear_seat_cushion';
-  const placementNote = isSeatCushion
-    ? 'Seat cushion absorbs 10–20 Hz tyre harshness (~30–60%); corner roll & 1–2 Hz ride remain comparable.'
-    : null;
+  const placementNotes = [];
+  if (mountStability.likely_handheld && mountStability.note) placementNotes.push(mountStability.note);
+  if (isSeatCushion) {
+    placementNotes.push('Seat cushion absorbs 10–20 Hz tyre harshness (~30–60%); corner roll & 1–2 Hz ride remain comparable.');
+  }
+  const placementNote = placementNotes.length ? placementNotes.join(' ') : null;
 
   // Plain-English trait tags
   const traits = [];
-  if (cornerRoll != null) {
-    if (cornerRoll <= 1.55) traits.push('Flat cornering');
-    else if (cornerRoll >= 1.85) traits.push('Tall-body roll');
-    else traits.push('Balanced roll');
+  if (mountStability.likely_handheld) {
+    traits.push('Likely handheld');
+  } else {
+    if (cornerRoll != null) {
+      if (cornerRoll <= 1.55) traits.push('Flat cornering');
+      else if (cornerRoll >= 1.85) traits.push('Tall-body roll');
+      else traits.push('Balanced roll');
+    }
+    const primary = psd.urban || psd.all;
+    if (primary?.ratio_1_2_to_2_4 != null) {
+      if (primary.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
+      else if (primary.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
+    }
+    if (psd.stopped?.rms_10_20 != null) {
+      if (psd.stopped.rms_10_20 <= 0.036) traits.push('Quiet EV-like idle');
+      else if (psd.stopped.rms_10_20 >= 0.048) traits.push('Active ICE-like idle');
+    }
+    if (isSeatCushion) traits.push('Seat-cushioned');
   }
-  const primary = psd.urban || psd.all;
-  if (primary?.ratio_1_2_to_2_4 != null) {
-    if (primary.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
-    else if (primary.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
-  }
-  if (psd.stopped?.rms_10_20 != null) {
-    if (psd.stopped.rms_10_20 <= 0.036) traits.push('Quiet EV-like idle');
-    else if (psd.stopped.rms_10_20 >= 0.048) traits.push('Active ICE-like idle');
-  }
-  if (isSeatCushion) traits.push('Seat-cushioned');
 
   const modeLabel = `${Math.round(effectiveFs)} Hz ${resampled ? 'resampled' : 'native'}`;
 
@@ -891,6 +1196,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     resampled,
     mode_label: modeLabel,
     mount_placement: placement,
+    mount_stability: mountStability,
     quality: {
       grade: qualityGrade,
       mean_hz: samp.mean_hz,
@@ -957,14 +1263,88 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
     bullets.push(`Detected ${bumps} notable bump${bumps === 1 ? '' : 's'} and ${surges} horizontal surge${surges === 1 ? '' : 's'}.`);
   }
 
-  if (fingerprint?.available && fingerprint.traits?.length) {
+  if (fingerprint?.mount_stability?.likely_handheld && fingerprint.mount_stability.note) {
+    bullets.push(fingerprint.mount_stability.note);
+  } else if (fingerprint?.available) {
+    const iso = computeRideIsolation(fingerprint);
+    const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–20 Hz ${iso.rms_2_20} m/s²)` : null;
     const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
-      ? ` · roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
-      : '';
-    bullets.push(`Car feel: ${fingerprint.traits.slice(0, 3).join(' · ')}${rollStr}.`);
+      ? `roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
+      : null;
+    const traitsStr = fingerprint.traits?.length ? fingerprint.traits.slice(0, 2).join(' · ') : null;
+    const parts = [isoStr, traitsStr, rollStr].filter(Boolean);
+    if (parts.length) {
+      bullets.push(`Suspension & chassis (proxy): ${parts.join(' · ')}.`);
+    }
   }
 
+  const p50Desc = describeQScore(journey?.summary?.p50_score ?? 0);
+  bullets.push(`Typical driving smoothness: P50 Q ${p50Desc.score} (${p50Desc.label} — ${p50Desc.feel.toLowerCase()}).`);
+
   return { tone, badge, headline, bullets };
+}
+
+/**
+ * Detect likely handheld or loose-mount wobble by measuring gravity-vector angular
+ * deviation while stationary (GPS speed < 1.8 km/h). Works at any rigid mount angle
+ * (flat console or angled dash cradle) because it measures deviation from the ride's
+ * own stationary median gravity vector rather than absolute tilt from flat.
+ */
+export function detectMountStability(gravityRows, locRows, opts = {}) {
+  const stdThreshDeg = opts.stdThreshDeg ?? 3.0;
+  const p90ThreshDeg = opts.p90ThreshDeg ?? 6.0;
+  if (!gravityRows || gravityRows.length < 30 || !locRows || locRows.length < 3) {
+    return { available: false, likely_handheld: false, stopped_samples: 0, stopped_tilt_std_deg: null, stopped_tilt_p90_deg: null, note: null };
+  }
+
+  const stride = Math.max(1, Math.floor(gravityRows.length / 3000));
+  const stoppedUnit = [];
+  let li = 0;
+  const nLoc = locRows.length;
+  for (let i = 0; i < gravityRows.length; i += stride) {
+    const g = gravityRows[i];
+    while (li + 1 < nLoc && Math.abs(locRows[li + 1].t - g.t) <= Math.abs(locRows[li].t - g.t)) li++;
+    const l = locRows[li];
+    if (!l || Math.abs(l.t - g.t) > 5.0 || l.speed == null || !Number.isFinite(l.speed) || l.speed >= 0.5) continue;
+    const gn = mag3(g.x, g.y, g.z);
+    if (gn < 1.0) continue;
+    stoppedUnit.push([g.x / gn, g.y / gn, g.z / gn]);
+  }
+
+  if (stoppedUnit.length < 15) {
+    return { available: false, likely_handheld: false, stopped_samples: stoppedUnit.length, stopped_tilt_std_deg: null, stopped_tilt_p90_deg: null, note: null };
+  }
+
+  const medX = medianOf(stoppedUnit.map((u) => u[0]));
+  const medY = medianOf(stoppedUnit.map((u) => u[1]));
+  const medZ = medianOf(stoppedUnit.map((u) => u[2]));
+  const mn = mag3(medX, medY, medZ);
+  if (mn < 1e-6) {
+    return { available: false, likely_handheld: false, stopped_samples: stoppedUnit.length, stopped_tilt_std_deg: null, stopped_tilt_p90_deg: null, note: null };
+  }
+  const rx = medX / mn, ry = medY / mn, rz = medZ / mn;
+
+  const devs = stoppedUnit.map(([ux, uy, uz]) => {
+    const dot = Math.max(-1, Math.min(1, ux * rx + uy * ry + uz * rz));
+    return (Math.acos(dot) * 180) / Math.PI;
+  });
+  const mean = devs.reduce((a, b) => a + b, 0) / devs.length;
+  const variance = devs.reduce((a, b) => a + (b - mean) ** 2, 0) / devs.length;
+  const stdDeg = Math.sqrt(variance);
+  const sorted = devs.slice().sort((a, b) => a - b);
+  const p90Deg = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
+  const likelyHandheld = stdDeg > stdThreshDeg || p90Deg > p90ThreshDeg;
+
+  return {
+    available: true,
+    likely_handheld: likelyHandheld,
+    stopped_samples: stoppedUnit.length,
+    stopped_tilt_std_deg: Number(stdDeg.toFixed(2)),
+    stopped_tilt_p90_deg: Number(p90Deg.toFixed(2)),
+    note: likelyHandheld
+      ? `Likely handheld or loose mount (stopped tilt wobble ±${stdDeg.toFixed(1)}°, P90 ${p90Deg.toFixed(1)}°) — car fingerprint & roll unreliable.`
+      : null
+  };
 }
 
 /**

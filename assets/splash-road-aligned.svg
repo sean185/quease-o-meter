@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>Quease-o-meter — Splash Road Aligned</title>
+  <defs>
+    <path id="sector" d="M114 93 Q108 86 116 80 A224 224 0 0 1 396 80 Q404 86 398 93 L340 151 Q334 157 327 152 A126 126 0 0 0 185 152 Q178 157 172 151Z"/>
+  </defs>
+  <rect width="512" height="512" rx="103" fill="#032b2a"/>
+  <g transform="translate(256 256) scale(.90) translate(-256 -256)">
+  <use xlink:href="#sector" fill="#ffdf14"/>
+  <use xlink:href="#sector" fill="#25dd46" transform="rotate(-90 256 256)"/>
+  <use xlink:href="#sector" fill="#ff333b" transform="rotate(90 256 256)"/>
+  <use xlink:href="#sector" fill="#526672" transform="rotate(180 256 256)"/>
+  <g stroke-linecap="round" fill="none">
+    <path d="M157.4 401 A175.35 175.35 0 0 0 354.6 401" stroke="#fff9e9" stroke-width="10" stroke-dasharray="21 26"/>
+    <g stroke="#101517" stroke-width="14">
+      <path d="M51 245 Q61 220 71 245 M92 245 Q102 220 112 245 M228 102 H284"/>
+      <path d="M394.5 229 l21 21 m0 -21 l-21 21 M432.5 229 l21 21 m0 -21 l-21 21"/>
+    </g>
+    <g stroke="white" stroke-width="18">
+      <path d="M279.1 262.05 L356.8 282.4"/>
+      <circle cx="256" cy="256" r="23"/>
+    </g>
+  </g>
+  <g fill="#101517">
+    <circle cx="236" cy="70" r="10"/><circle cx="276" cy="70" r="10"/>
+    <path d="M51 268 Q50 262 57 264 Q81 273 105 264 Q112 262 111 268 C105 311 57 311 51 268"/>
+    <circle cx="424" cy="300" r="29"/>
+  </g>
+  </g>
+  <g fill="#d4fa08">
+    <path d="M394 308 C382 289 405 275 418 293 Q447 343 470 359 C499 377 488 404 466 402 Q449 400 464 418 C488 446 460 467 440 443 Q425 424 422 443 C419 471 388 466 393 438 Q421 382 394 308Z"/>
+    <circle cx="475" cy="330" r="10"/><circle cx="438" cy="473" r="7"/>
+  </g>
+</svg>
+
+
+
+

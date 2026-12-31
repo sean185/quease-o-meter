@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>Quease-o-meter — Splash Road</title>
+  <defs>
+    <path id="sector" d="M114 93 Q108 86 116 80 A224 224 0 0 1 396 80 Q404 86 398 93 L340 151 Q334 157 327 152 A126 126 0 0 0 185 152 Q178 157 172 151Z"/>
+  </defs>
+  <rect width="512" height="512" rx="103" fill="#032b2a"/>
+  <use xlink:href="#sector" fill="#ffdf14"/>
+  <use xlink:href="#sector" fill="#25dd46" transform="rotate(-90 256 256)"/>
+  <use xlink:href="#sector" fill="#ff333b" transform="rotate(90 256 256)"/>
+  <use xlink:href="#sector" fill="#526672" transform="rotate(180 256 256)"/>
+  <g stroke-linecap="round" fill="none">
+    <path d="M157.4 401 A175.35 175.35 0 0 0 354.6 401" stroke="#fff9e9" stroke-width="10" stroke-dasharray="21 26"/>
+    <g stroke="#101517" stroke-width="14">
+      <path d="M51 245 Q61 220 71 245 M92 245 Q102 220 112 245 M228 102 H284"/>
+      <path d="M402 229 l21 21 m0 -21 l-21 21 M440 229 l21 21 m0 -21 l-21 21"/>
+    </g>
+    <g stroke="white" stroke-width="18">
+      <path d="M273 273 L330 330"/>
+      <circle cx="256" cy="256" r="23"/>
+    </g>
+  </g>
+  <g fill="#101517">
+    <circle cx="236" cy="70" r="10"/><circle cx="276" cy="70" r="10"/>
+    <path d="M51 268 Q50 262 57 264 Q81 273 105 264 Q112 262 111 268 C105 311 57 311 51 268"/>
+    <circle cx="408" cy="318" r="32"/>
+  </g>
+  <g fill="#d4fa08">
+    <path d="M394 330 C382 305 410 291 424 316 Q446 361 472 379 C498 399 476 422 458 413 C445 406 443 413 452 430 C469 462 440 479 424 454 C414 437 408 437 401 455 C389 484 357 470 369 441 C376 423 392 414 394 396 Q401 353 394 330"/>
+    <circle cx="478" cy="354" r="11"/><circle cx="371" cy="486" r="7"/>
+  </g>
+</svg>
+
+

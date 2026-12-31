@@ -1,17 +1,22 @@
 import {
   MAX_GPS_PLOT_ACCURACY_M,
+  QSCORE_ANCHOR_BANDS,
   annotateEventsWithInfra,
   buildJourneyVerdict,
+  buildupRatePerMin,
   compareJourneys,
   computeCarFingerprint,
   computeDriverStyle,
+  computePersonalComfortCurve,
+  computeRideIsolation,
   computeVibBands,
+  describeQScore,
   detectEvents,
   detectHandlingWindows,
   detectMicRouteShift,
   discoverSegments,
   filterAccurateGps
-} from './analysis.js?v=62';
+} from './analysis.js?v=63';
 import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js?v=61';
 import {
   clearAllData,
@@ -1662,7 +1667,24 @@ async function beginRecording({ simulator = false } = {}) {
 function logAnnotation(s, text) {
   const t = (performance.now() - s.t0Perf) / 1000;
   const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-  s.marks.push({ time_ns: timeNs, t: Number(t.toFixed(3)), text });
+  const entry = { time_ns: timeNs, t: Number(t.toFixed(3)), text };
+  if (typeof text === 'string' && text.startsWith('feel_') && Array.isArray(s.timeline) && s.timeline.length) {
+    const meanWin = (winS) => {
+      let sum = 0, cnt = 0;
+      const t0 = t - winS;
+      for (let i = s.timeline.length - 1; i >= 0; i--) {
+        const p = s.timeline[i];
+        if (p.t < t0) break;
+        if (Number.isFinite(p.nausea_proxy)) { sum += p.nausea_proxy; cnt++; }
+      }
+      return cnt > 0 ? Number((sum / cnt).toFixed(1)) : null;
+    };
+    const last = s.timeline[s.timeline.length - 1];
+    entry.q_now = Number.isFinite(last?.nausea_proxy) ? Number(last.nausea_proxy.toFixed(1)) : null;
+    entry.q_30s = meanWin(30);
+    entry.q_120s = meanWin(120);
+  }
+  s.marks.push(entry);
 }
 
 async function pauseRecording(reason = 'paused_manual') {
@@ -2399,8 +2421,15 @@ async function openReview(journeyId, { push = true } = {}) {
   }
   renderReviewVerdict(verdict);
   renderReviewFingerprint(fingerprint);
+  const rideIso = computeRideIsolation(fingerprint);
+  const isoEl = $('revRideIso');
+  if (isoEl) {
+    isoEl.textContent = rideIso.available ? `${rideIso.score}` : '--';
+    isoEl.className = `kpi-val mono ${rideIso.available ? `text-${rideIso.tone}` : ''}`;
+  }
+  renderQScaleList($('revQScaleList'), journey?.summary?.p50_score ?? null);
 
-  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict };
+  lastReviewData = { journey, loc, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
   renderPlaybackFrame();
   renderReviewEvents(events);
   renderReviewVib(vib);
@@ -2800,10 +2829,37 @@ async function openCompareView() {
 async function renderCompare() {
   const idA = $('cmpSelA').value;
   const idB = $('cmpSelB').value;
-  const [resA, resB] = await Promise.all([getJourney(idA), getJourney(idB)]);
+  const [resA, resB, accA, grvA, gyrA, locA, accB, grvB, gyrB, locB] = await Promise.all([
+    getJourney(idA),
+    getJourney(idB),
+    getRawStreamRows(idA, 'accel'),
+    getRawStreamRows(idA, 'gravity'),
+    getRawStreamRows(idA, 'gyro'),
+    getRawStreamRows(idA, 'loc'),
+    getRawStreamRows(idB, 'accel'),
+    getRawStreamRows(idB, 'gravity'),
+    getRawStreamRows(idB, 'gyro'),
+    getRawStreamRows(idB, 'loc')
+  ]);
   if (!resA.journey || !resB.journey) return;
 
-  const cmp = compareJourneys(resA.journey, resB.journey);
+  // Forced shared 40 Hz uniform grid for cross-car / cross-ride spectral parity
+  const fpA = accA.length >= 256 ? computeCarFingerprint(accA, grvA, gyrA, locA, { targetFs: 40, mountPlacement: resA.journey.mount_placement || 'console_rigid' }) : null;
+  const fpB = accB.length >= 256 ? computeCarFingerprint(accB, grvB, gyrB, locB, { targetFs: 40, mountPlacement: resB.journey.mount_placement || 'console_rigid' }) : null;
+
+  const cmp = compareJourneys(resA.journey, resB.journey, { fpA, fpB, cfg: meterConfig });
+  const sumEl = $('cmpSummary');
+  if (sumEl) {
+    const lines = [cmp.q_delta?.summary, cmp.ride_note].filter(Boolean);
+    if (lines.length) {
+      const tone = cmp.q_delta?.direction === 'calmer' ? 'calm' : (cmp.q_delta?.direction === 'rougher' ? 'watch' : 'calm');
+      sumEl.className = `verdict-card verdict-${tone}`;
+      sumEl.innerHTML = lines.map((l) => `<div style="font-size:13px; line-height:1.45;">${l}</div>`).join('');
+    } else {
+      sumEl.classList.add('hidden');
+    }
+  }
+
   const hdr = '<div class="cmp-row cmp-hdr"><span>Metric</span><span>A</span><span>B</span><span>Delta</span></div>';
   const body = cmp.rows.map((r) => `
     <div class="cmp-row">
@@ -3247,8 +3303,59 @@ function drawLabNoiseChart(timeline) {
   });
 }
 
+function renderQScaleList(container, highlightQ = null) {
+  if (!container) return;
+  const activeDesc = highlightQ != null ? describeQScore(highlightQ, meterConfig) : null;
+  container.innerHTML = QSCORE_ANCHOR_BANDS.map((b) => {
+    const isCur = activeDesc && activeDesc.id === b.id;
+    const midRate = buildupRatePerMin((b.min + b.max) * 0.5, meterConfig);
+    const rateTxt = midRate > 0 ? `~${midRate}%/min` : (b.min === 0 ? 'Recovers' : '0%/min');
+    return `
+      <div class="q-anchor-row${isCur ? ' active' : ''}">
+        <div class="q-anchor-head">
+          <span class="mono q-anchor-range text-${b.tone}">${b.min}–${b.max}</span>
+          <strong>${b.label}${isCur ? ' · This ride' : ''}</strong>
+          <span class="mono muted q-anchor-rate">${rateTxt}</span>
+        </div>
+        <div class="q-anchor-desc">${b.feel} <span class="muted">· e.g. ${b.anchor}</span></div>
+      </div>`;
+  }).join('');
+}
+
+async function renderPersonalComfortCurve(list) {
+  const badge = $('labCalibBadge');
+  const body = $('labCalibBody');
+  if (!body) return;
+  const items = await Promise.all((list || []).slice(0, 40).map((j) => getJourney(j.journey_id)));
+  const curve = computePersonalComfortCurve(items);
+  if (badge) {
+    badge.textContent = curve.has_data
+      ? `${curve.tap_total} tap${curve.tap_total === 1 ? '' : 's'} · ${curve.rated_total} rated`
+      : 'No feedback yet';
+  }
+  if (!curve.has_data) {
+    body.innerHTML = '<div class="sub" style="margin:0;">Tap <strong>Queasy / Dizzy / Uncomfy</strong> during a drive or rate <strong>How did the ride feel?</strong> in Review to calibrate your personal QScore ceiling.</div>';
+    return;
+  }
+  const tapRows = curve.tap_stats.filter((t) => t.count > 0).map((t) => `
+    <div class="calib-row">
+      <span>Live tap: <strong>${t.label}</strong> <span class="muted">(n=${t.count})</span></span>
+      <span class="mono">30s Q ${t.med_q30 ?? '--'} · 2m Q ${t.med_q120 ?? '--'}</span>
+    </div>`).join('');
+  const rateRows = curve.rating_stats.filter((r) => r.count > 0).map((r) => `
+    <div class="calib-row">
+      <span>Post-ride: <strong>${r.label}</strong> <span class="muted">(n=${r.count})</span></span>
+      <span class="mono">P50 Q ${r.med_p50 ?? '--'} · P95 ${r.med_p95 ?? '--'}</span>
+    </div>`).join('');
+  const insightList = curve.insights.length
+    ? `<ul class="verdict-list" style="margin-top:8px;">${curve.insights.map((s) => `<li>${s}</li>`).join('')}</ul>`
+    : '';
+  body.innerHTML = `<div class="calib-list">${tapRows}${rateRows}</div>${insightList}`;
+}
+
 async function renderLabView(selectedId = null) {
   drawLabWfCurve();
+  renderQScaleList($('labQScaleList'), null);
   const list = await listJourneys();
   const sel = $('labJourneySel');
   if (!list.length) {
@@ -3256,6 +3363,7 @@ async function renderLabView(selectedId = null) {
     drawLabHistogram([], null);
     drawLabVibChart(null);
     drawLabNoiseChart([]);
+    await renderPersonalComfortCurve([]);
     return;
   }
   const keepId = selectedId || sel.value || list[0].journey_id;
@@ -3271,6 +3379,7 @@ async function renderLabView(selectedId = null) {
   drawLabHistogram(timeline, journey?.summary);
   drawLabVibChart(computeVibBands(accel, gravity));
   drawLabNoiseChart(timeline);
+  await renderPersonalComfortCurve(list);
 }
 
 async function openGarageView(push = true) {
