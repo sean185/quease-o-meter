@@ -1409,6 +1409,96 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   };
 }
 
+export const SCORE_EXPLAINERS = Object.freeze({
+  isolation: {
+    title: 'Ride Isolation (2–20 Hz)',
+    summary: 'Measures how well suspension & tyres mute vertical road chatter, expansion joints, and harshness (2–4 Hz chassis, 4–8 Hz torso, 10–20 Hz wheel-hop). Higher is calmer. Every +10 pts ≈ 20–30% less vertical RMS (~40–50% less vibration energy).',
+    caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Compare only within the same capture tier (Chrome PWA vs native) and rigid console mount.',
+    bands: [
+      { min: 80, max: 100, range: '80–100', label: 'Flagship Plush', ref: '< 0.12 m/s²', feel: 'Air-suspension / glassy expressway feel' },
+      { min: 70, max: 79, range: '70–79', label: 'Plush / Well-Isolated', ref: '0.12–0.20 m/s²', feel: 'Joints & rough tarmac muted cleanly' },
+      { min: 60, max: 69, range: '60–69', label: 'Composed', ref: '0.20–0.28 m/s²', feel: 'Controlled everyday comfort' },
+      { min: 48, max: 59, range: '48–59', label: 'Firm / Moderate', ref: '0.28–0.41 m/s²', feel: 'Noticeable road chatter & joint thumps' },
+      { min: 0, max: 47, range: '< 48', label: 'Busy / Harsh', ref: '> 0.41 m/s²', feel: 'Tiring vertical buzz & sharp impacts' }
+    ]
+  },
+  corner: {
+    title: 'Corner Flatness (Roll Compliance)',
+    summary: 'Measures how much the body rolls per unit of lateral cornering force (|ω_tilt| / |a_h| in °/s per m/s²). Lower roll rate = higher score and less cabin head-toss in turns.',
+    caveat: 'Mount-angle agnostic via gravity-projected gyro. Needs ≥15 km/h turning segments on a rigid mount.',
+    bands: [
+      { min: 80, max: 100, range: '80–100', label: 'Flat / Sports-Taut', ref: '≤ 1.3 °/s per m/s²', feel: 'Minimal body lean in corners & roundabouts' },
+      { min: 70, max: 79, range: '70–79', label: 'Controlled', ref: '1.3–1.6 °/s per m/s²', feel: 'Composed tourer roll control' },
+      { min: 55, max: 69, range: '55–69', label: 'Balanced', ref: '1.6–2.0 °/s per m/s²', feel: 'Typical family SUV / MPV lean' },
+      { min: 0, max: 54, range: '< 55', label: 'Tall-Body Roll', ref: '> 2.0 °/s per m/s²', feel: 'Noticeable side-to-side sway in turns' }
+    ]
+  },
+  composure: {
+    title: 'Body Composure (1–2 Hz Float)',
+    summary: 'Measures primary sprung-body heave & float over road undulations (1–2 Hz). Higher score means the body settles cleanly instead of wallowing after humps or dips.',
+    caveat: 'Softer suspensions often trade slightly lower Body Composure for higher 2–20 Hz Ride Isolation.',
+    bands: [
+      { min: 80, max: 100, range: '80–100', label: 'Planted', ref: '< 0.09 m/s²', feel: 'Tight, single-cycle settle over undulations' },
+      { min: 70, max: 79, range: '70–79', label: 'Composed', ref: '0.09–0.14 m/s²', feel: 'Calm primary ride with minimal float' },
+      { min: 55, max: 69, range: '55–69', label: 'Soft Float', ref: '0.14–0.23 m/s²', feel: 'Cushy MPV / comfort-tuned float' },
+      { min: 0, max: 54, range: '< 55', label: 'Bouncy / Wallowy', ref: '> 0.23 m/s²', feel: 'Repeated vertical bobbing after dips' }
+    ]
+  },
+  idle: {
+    title: 'Idle Serenity (Stopped 10–20 Hz)',
+    summary: 'Measures vertical micro-vibration while stopped (< 1.5 km/h). Captures EV vs ICE idle smoothness and midday A/C compressor / radiator fan buzz.',
+    caveat: 'Requires rigid mount; Chrome 0.1 m/s² quantization sets a floor around ~0.025 m/s².',
+    bands: [
+      { min: 80, max: 100, range: '80–100', label: 'Whisper EV Idle', ref: '< 0.028 m/s²', feel: 'Virtually imperceptible cabin vibration' },
+      { min: 70, max: 79, range: '70–79', label: 'Calm Idle', ref: '0.028–0.045 m/s²', feel: 'Light A/C fan or ultra-smooth hybrid idle' },
+      { min: 55, max: 69, range: '55–69', label: 'Noticeable Hum', ref: '0.045–0.075 m/s²', feel: 'Typical 4-cyl ICE idle or heavy midday A/C' },
+      { min: 0, max: 54, range: '< 55', label: 'Busy Idle', ref: '> 0.075 m/s²', feel: 'Strong engine / compressor vibration at lights' }
+    ]
+  },
+  overall: {
+    title: 'Overall Comfort Score (0–100)',
+    summary: 'Equal-weighted average of your car\'s available chassis scores (Ride Isolation, Corner Flatness, Body Composure, Idle Serenity) pooled across rigid-mount steady-cruise rides.',
+    caveat: 'Excludes loose/handheld rides and overtaking/hump spikes. Reaches high confidence once all 4 speed/condition bands hit 100%.',
+    bands: [
+      { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: 'Top tier', feel: 'Luxury-grade isolation & composure' },
+      { min: 70, max: 79, range: '70–79', label: 'Class A · Composed Tourer', ref: 'Very smooth', feel: 'Refined highway & urban ride' },
+      { min: 60, max: 69, range: '60–69', label: 'Class B · Balanced Cruiser', ref: 'Good', feel: 'Solid everyday family comfort' },
+      { min: 50, max: 59, range: '50–59', label: 'Class C · Everyday Ride', ref: 'Average', feel: 'Noticeable road feel or body roll' },
+      { min: 0, max: 49, range: '< 50', label: 'Class D · Firm / Raw', ref: 'Busy', feel: 'Firm, sporty, or rough-riding chassis' }
+    ]
+  },
+  quietness: {
+    title: 'Cabin Quietness (Locked)',
+    summary: 'Intentionally locked until acoustic calibration is available. Phone microphone dBFS is uncalibrated relative digital level — not regulatory dBA.',
+    caveat: 'Android Chrome / Android Auto audio-focus handoffs can also shift mic gain by +20 to +55 dB mid-drive, making cross-car dBFS comparisons misleading.',
+    bands: []
+  },
+  calm: {
+    title: 'Calm Time % (Horizontal Smoothness)',
+    summary: 'Percentage of the journey spent in the Calm zone (QScore < 30), where horizontal jerk and 0.1–0.5 Hz sway stay below the nausea buildup threshold.',
+    caveat: 'Primarily reflects driving smoothness & traffic flow; see Ride Isolation for vertical suspension comfort.',
+    bands: [
+      { min: 75, max: 100, range: '75–100%', label: 'Smooth Ride', ref: 'Peak buildup < 35%', feel: 'Easy on motion-sensitive passengers' },
+      { min: 55, max: 74, range: '55–74%', label: 'Steady Trip', ref: 'Peak buildup < 60%', feel: 'Mostly calm with occasional brisk stretches' },
+      { min: 35, max: 54, range: '35–54%', label: 'Mixed Comfort', ref: 'Stop-start / sway', feel: 'Noticeable jolts or cornering/braking waves' },
+      { min: 0, max: 34, range: '< 35%', label: 'Motion-Heavy', ref: 'Sustained rough', feel: 'High chance of queasiness for sensitive riders' }
+    ]
+  },
+  p50q: {
+    title: 'Median QScore (P50 Q)',
+    summary: 'Your typical (50th-percentile) horizontal smoothness score across the ride. Lower is smoother. Above 38 Q, nausea buildup accelerates quadratically (~3–4× faster per +10 Q).',
+    caveat: 'Uncalibrated horizontal motion proxy combining fast 2 s jerk and slow 20 s 0.1–0.5 Hz sway.',
+    bands: [
+      { min: 0, max: 19, range: '0–19 Q', label: 'Glass-Smooth', ref: 'Chauffeur pace', feel: 'Effortless glide, zero buildup' },
+      { min: 20, max: 29, range: '20–29 Q', label: 'Calm', ref: 'Gentle commute', feel: 'Comfortable for most passengers' },
+      { min: 30, max: 37, range: '30–37 Q', label: 'Noticeable', ref: 'Watch zone', feel: 'Feelable lane changes & braking; below buildup' },
+      { min: 38, max: 49, range: '38–49 Q', label: 'Buildup Zone', ref: 'Quadratic ramp', feel: 'Sustained stretches trigger queasiness' },
+      { min: 50, max: 59, range: '50–59 Q', label: 'Brisk / Wavy', ref: 'Fast buildup', feel: 'Repeated surges or sway waves' },
+      { min: 60, max: 100, range: '60+ Q', label: 'Rough', ref: 'Steep buildup', feel: 'Hard braking, sharp turns, or carpark spirals' }
+    ]
+  }
+});
+
 /**
  * Pool rigid-mount Car Fingerprints for a vehicle into a Gran Turismo–style
  * Comfort & Chassis Stat Card (0–100 proxy scales; Cabin Quietness locked until calibrated).
@@ -1425,11 +1515,37 @@ export function computeVehicleStatCard(fingerprints) {
     valid.push(fp);
   }
 
+  // Pool clean window/sample counts across speed & motion bands for Data Readiness %
+  let urbanWin = 0, hwyWin = 0, cornerN = 0, stoppedWin = 0;
+  for (const fp of valid) {
+    urbanWin += fp.psd?.urban?.windows || 0;
+    hwyWin += fp.psd?.highway?.windows || 0;
+    stoppedWin += fp.psd?.stopped?.windows || 0;
+    cornerN += fp.body_compliance?.corner_n || 0;
+  }
+  const mkBand = (id, label, actual, target, unit) => ({
+    id,
+    label,
+    actual,
+    target,
+    unit,
+    pct: Math.min(100, Math.round((actual / target) * 100))
+  });
+  const readinessBands = [
+    mkBand('urban', 'Urban 20–55', urbanWin, 30, 'win'),
+    mkBand('highway', 'Hwy 70+', hwyWin, 20, 'win'),
+    mkBand('corners', 'Corners', cornerN, 40, 'turns'),
+    mkBand('stopped', 'Idle', stoppedWin, 15, 'win')
+  ];
+  const overallReadyPct = Math.round(readinessBands.reduce((a, b) => a + b.pct, 0) / readinessBands.length);
+  const readiness = { overall_pct: overallReadyPct, bands: readinessBands };
+
   const n = valid.length;
-  const conf = n >= 5
-    ? { tier: 'verified', label: `Verified · N=${n}` }
-    : (n >= 3 ? { tier: 'early', label: `Early Trend · N=${n}` }
-      : (n >= 1 ? { tier: 'provisional', label: `Provisional · N=${n}` }
+  const conf = overallReadyPct >= 90 && n >= 3
+    ? { tier: 'verified', label: `High Confidence · ${overallReadyPct}%` }
+    : (overallReadyPct >= 50
+      ? { tier: 'early', label: `Building · ${overallReadyPct}%` }
+      : (n >= 1 ? { tier: 'provisional', label: `Early · ${overallReadyPct}%` }
         : { tier: 'none', label: 'No Rigid Rides' }));
 
   if (n === 0) {
@@ -1438,6 +1554,7 @@ export function computeVehicleStatCard(fingerprints) {
       n_rigid: 0,
       n_excluded_loose: excludedLoose,
       confidence: conf,
+      readiness,
       overall: null,
       car_class: 'Unrated',
       stats: []
@@ -1500,6 +1617,7 @@ export function computeVehicleStatCard(fingerprints) {
     n_rigid: n,
     n_excluded_loose: excludedLoose,
     confidence: conf,
+    readiness,
     overall,
     car_class: carClass,
     stats

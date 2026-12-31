@@ -11,12 +11,14 @@ import {
   replayTimelineFromRaw
 } from '../pwa/dsp.js';
 import {
+  SCORE_EXPLAINERS,
   annotateEventsWithInfra,
   auditSampling,
   buildJourneyVerdict,
   classifyJourneyVerdict,
   computeCarFingerprint,
   computeDriverStyle,
+  computeVehicleStatCard,
   computeVibBands,
   detectEvents,
   detectHandlingWindows,
@@ -316,5 +318,36 @@ test('storage.js reqPromise never mutates results and readwrite txs never await 
     if (fn.includes("'readwrite'")) {
       assert.doesNotMatch(fn, /await\s+reqPromise\(/, 'readwrite IDB tx must not await reqPromise before mutating store');
     }
+  }
+});
+
+test('computeVehicleStatCard reports per-band readiness % and SCORE_EXPLAINERS covers all metrics', () => {
+  const fp = {
+    available: true,
+    mount_placement: 'console_rigid',
+    mount_stability: { likely_handheld: false },
+    psd: {
+      urban: { windows: 15, rms_1_2: 0.12, rms_2_4: 0.10, rms_4_8: 0.12, rms_10_20: 0.11 },
+      highway: { windows: 20, rms_1_2: 0.11, rms_2_4: 0.09, rms_4_8: 0.10, rms_10_20: 0.10 },
+      stopped: { windows: 15, rms_10_20: 0.025 }
+    },
+    body_compliance: { corner_roll_dps_per_ms2: 1.5, corner_n: 20 }
+  };
+  const card = computeVehicleStatCard([fp]);
+  assert.ok(card.available);
+  assert.equal(card.readiness.bands.length, 4);
+  const byId = Object.fromEntries(card.readiness.bands.map((b) => [b.id, b]));
+  assert.equal(byId.urban.pct, 50);
+  assert.equal(byId.highway.pct, 100);
+  assert.equal(byId.corners.pct, 50);
+  assert.equal(byId.stopped.pct, 100);
+  assert.equal(card.readiness.overall_pct, 75);
+  assert.match(card.confidence.label, /75%/);
+
+  for (const st of card.stats) {
+    assert.ok(SCORE_EXPLAINERS[st.id], `Missing SCORE_EXPLAINERS entry for ${st.id}`);
+  }
+  for (const id of ['overall', 'calm', 'p50q']) {
+    assert.ok(SCORE_EXPLAINERS[id], `Missing SCORE_EXPLAINERS entry for ${id}`);
   }
 });

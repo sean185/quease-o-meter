@@ -501,18 +501,18 @@
             <div id="revDur" class="kpi-val mono">00:00</div>
             <div class="kpi-lbl">Duration</div>
           </div>
-          <div class="kpi">
+          <button type="button" class="kpi kpi-tap" data-score-info="calm" aria-label="Explain Calm Time score">
             <div id="revCalm" class="kpi-val mono text-calm">0%</div>
-            <div class="kpi-lbl">Calm</div>
-          </div>
-          <div class="kpi">
+            <div class="kpi-lbl">Calm <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
+          </button>
+          <button type="button" class="kpi kpi-tap" data-score-info="p50q" aria-label="Explain Median QScore">
             <div id="revP50" class="kpi-val mono">0</div>
-            <div class="kpi-lbl">P50 Q</div>
-          </div>
-          <div class="kpi">
+            <div class="kpi-lbl">P50 Q <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
+          </button>
+          <button type="button" class="kpi kpi-tap" data-score-info="isolation" aria-label="Explain Ride Isolation score">
             <div id="revRideIso" class="kpi-val mono">--</div>
-            <div class="kpi-lbl">Ride Isol.</div>
-          </div>
+            <div class="kpi-lbl">Ride Isol. <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
+          </button>
         </div>
 
         <button type="button" id="btnShareRideCard" class="btn-secondary">
@@ -921,18 +921,19 @@
           <div class="stat-card-id">
             <div class="stat-card-title-row">
               <h2 id="garCardName" class="stat-card-name">BYD M6</h2>
-              <span id="garCardConf" class="pill">Provisional</span>
+              <button type="button" id="garCardConf" class="pill pill-tap" data-gar-info="confidence" aria-label="Data confidence details">Provisional</button>
             </div>
             <div id="garCardSpec" class="stat-card-spec">EV · 225/55 R17 · 260 kPa</div>
             <div id="garCardLoadout" class="stat-card-loadout">Loadout: Baseline Loadout</div>
           </div>
-          <div class="stat-overall-box">
+          <button type="button" class="stat-overall-box stat-overall-tap" data-gar-info="overall" aria-label="Overall Comfort score details">
             <div id="garCardOverall" class="stat-overall-val mono">--</div>
-            <div class="stat-overall-lbl">COMFORT</div>
-          </div>
+            <div class="stat-overall-lbl">COMFORT <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
+          </button>
         </div>
         <div id="garCardClass" class="stat-card-class">Calculating steady-cruise stats…</div>
         <div id="garCardBars" class="stat-bars"></div>
+        <div id="garReadiness" class="readiness-strip hidden" aria-label="Data confidence by driving band"></div>
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
       </div>
 
@@ -1315,6 +1316,22 @@
         <button type="button" id="btnCancelBulkExp" class="btn-secondary">Cancel</button>
         <button type="button" id="btnConfirmBulkExp" class="btn-primary">Download</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Score & Confidence Explainer Modal -->
+  <div id="scoreInfoModal" class="dialog-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="scoreInfoTitle">
+    <div class="dialog-card">
+      <div class="row-between">
+        <h2 id="scoreInfoTitle">Score Details</h2>
+        <button type="button" id="btnCloseScoreInfo" class="icon-btn" aria-label="Close score details">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="scoreInfoCurrent" class="score-info-current hidden"></div>
+      <p id="scoreInfoSummary" class="sub" style="margin:0;"></p>
+      <div id="scoreInfoBands" class="score-band-list"></div>
+      <p id="scoreInfoCaveat" class="field-hint" style="margin:0;"></p>
     </div>
   </div>
 

@@ -1,6 +1,7 @@
 import {
   MAX_GPS_PLOT_ACCURACY_M,
   QSCORE_ANCHOR_BANDS,
+  SCORE_EXPLAINERS,
   annotateEventsWithInfra,
   auditSampling,
   buildJourneyVerdict,
@@ -2821,6 +2822,7 @@ async function openReview(journeyId, { push = true } = {}) {
     renderReviewVerdict(verdict);
     renderReviewFingerprint(journey.archived_fingerprint || { available: false, reason: 'Raw IMU archived to save space.' });
     const rideIso = journey.archived_ride_iso || computeRideIsolation(journey.archived_fingerprint);
+    if (lastReviewData) lastReviewData.rideIso = rideIso;
     const isoEl = $('revRideIso');
     if (isoEl) {
       isoEl.textContent = rideIso?.available ? `${rideIso.score}` : '--';
@@ -4010,10 +4012,12 @@ function renderGarageCarChips(allJourneys = []) {
 }
 
 let garageCardCacheMem = null;
+let lastGarageCard = null;
 
 function paintGarageStatCard(card) {
+  lastGarageCard = card;
   $('garCardConf').textContent = card.confidence.label;
-  $('garCardConf').className = `pill ${card.confidence.tier === 'verified' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
+  $('garCardConf').className = `pill pill-tap ${card.confidence.tier === 'verified' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
   $('garCardOverall').textContent = card.overall != null ? `${card.overall}` : '--';
   $('garCardClass').textContent = card.available
     ? card.car_class
@@ -4025,31 +4029,140 @@ function paintGarageStatCard(card) {
     $('garCardBars').innerHTML = card.stats.map((st) => {
       if (st.locked) {
         return `
-          <div class="stat-bar-row stat-bar-locked">
+          <button type="button" class="stat-bar-row stat-bar-tap stat-bar-locked" data-gar-info="${st.id}">
             <div class="stat-bar-top">
-              <span>${st.label}</span>
+              <span>${st.label} <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></span>
               <span class="mono muted">🔒 Locked</span>
             </div>
             <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-locked" style="width:0%"></div></div>
             <div class="stat-bar-sub">${st.detail}</div>
-          </div>`;
+          </button>`;
       }
       const w = st.score != null ? Math.max(4, Math.min(100, st.score)) : 0;
       return `
-        <div class="stat-bar-row">
+        <button type="button" class="stat-bar-row stat-bar-tap" data-gar-info="${st.id}">
           <div class="stat-bar-top">
-            <span>${st.label}</span>
+            <span>${st.label} <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></span>
             <span class="mono stat-bar-num text-${st.tone}">${st.score != null ? st.score : '--'}</span>
           </div>
           <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-${st.tone}" style="width:${w}%"></div></div>
           <div class="stat-bar-sub">${st.detail}</div>
-        </div>`;
+        </button>`;
     }).join('');
   } else {
     $('garCardBars').innerHTML = '';
   }
+
+  const readyBox = $('garReadiness');
+  if (readyBox) {
+    if (card.readiness?.bands?.length) {
+      readyBox.innerHTML = card.readiness.bands.map((b) => `
+        <button type="button" class="readiness-cell" data-gar-info="confidence" aria-label="${escapeHtml(b.label)} data confidence ${b.pct}%">
+          <div class="readiness-top">
+            <span>${escapeHtml(b.label)}</span>
+            <strong class="mono${b.pct >= 100 ? ' text-calm' : ''}">${b.pct}%</strong>
+          </div>
+          <div class="readiness-track"><div class="readiness-fill${b.pct >= 100 ? ' done' : ''}" style="width:${b.pct}%"></div></div>
+        </button>`).join('');
+      readyBox.classList.remove('hidden');
+    } else {
+      readyBox.innerHTML = '';
+      readyBox.classList.add('hidden');
+    }
+  }
+
   const exclNote = card.n_excluded_loose > 0 ? ` · ${card.n_excluded_loose} loose-mount excluded` : '';
   $('garCardFooter').textContent = `Quease-o-meter · Steady-cruise 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
+}
+
+function closeScoreExplainer() {
+  $('scoreInfoModal')?.classList.add('hidden');
+}
+
+function openScoreExplainer(metricId, { score = null, unit = '', detail = '', card = null } = {}) {
+  const modal = $('scoreInfoModal');
+  if (!modal) return;
+  const titleEl = $('scoreInfoTitle');
+  const curEl = $('scoreInfoCurrent');
+  const sumEl = $('scoreInfoSummary');
+  const bandsEl = $('scoreInfoBands');
+  const cavEl = $('scoreInfoCaveat');
+
+  if (metricId === 'confidence') {
+    const r = card?.readiness;
+    const pct = r?.overall_pct ?? 0;
+    const nRigid = card?.n_rigid ?? 0;
+    titleEl.textContent = 'Data Confidence & Speed Coverage';
+    curEl.innerHTML = `
+      <div>
+        <div class="kpi-lbl">Overall Readiness</div>
+        <div class="mono" style="font-size:22px; font-weight:700;">${pct}%</div>
+      </div>
+      <div class="sub" style="margin:0; text-align:right;">${nRigid} rigid ride${nRigid === 1 ? '' : 's'} pooled<br/>Target: ≥90% across bands &amp; ≥3 rides</div>`;
+    curEl.classList.remove('hidden');
+    sumEl.textContent = 'Chassis comfort scores become reliable once your car has enough clean steady-cruise windows across city roads, expressways, corners, and traffic-light stops. Loose/handheld rides and road-hump spikes are automatically excluded.';
+    const bandHints = {
+      urban: '20–55 km/h steady city driving (~2.5 min clean)',
+      highway: '70+ km/h steady expressway cruise (~1.5 min clean)',
+      corners: 'Turning segments ≥15 km/h with lateral load',
+      stopped: 'Stopped <1.5 km/h at traffic lights (~1 min clean)'
+    };
+    bandsEl.innerHTML = (r?.bands || []).map((b) => {
+      const done = b.pct >= 100;
+      return `
+        <div class="score-band-row${done ? ' active' : ''}">
+          <div class="row-between">
+            <strong>${escapeHtml(b.label)}</strong>
+            <span class="mono${done ? ' text-calm' : ''}">${b.pct}% (${b.actual}/${b.target} ${escapeHtml(b.unit)})</span>
+          </div>
+          <div class="readiness-track" style="margin-top:4px;"><div class="readiness-fill${done ? ' done' : ''}" style="width:${b.pct}%"></div></div>
+          <div class="sub" style="margin:4px 0 0; font-size:11px;">${escapeHtml(bandHints[b.id] || '')}</div>
+        </div>`;
+    }).join('');
+    cavEl.textContent = 'Tip: One normal 20-minute commute covering city + expressway + turns typically pushes confidence past 60–80%.';
+    modal.classList.remove('hidden');
+    return;
+  }
+
+  const info = SCORE_EXPLAINERS[metricId];
+  if (!info) return;
+  titleEl.textContent = info.title;
+  sumEl.textContent = info.summary;
+  cavEl.textContent = info.caveat;
+
+  const numScore = Number.isFinite(Number(score)) ? Number(score) : null;
+  if (numScore != null) {
+    const activeBand = info.bands.find((b) => numScore >= b.min && numScore <= b.max);
+    curEl.innerHTML = `
+      <div>
+        <div class="kpi-lbl">Current Score</div>
+        <div class="mono" style="font-size:22px; font-weight:700;">${Math.round(numScore)}${escapeHtml(unit)}</div>
+      </div>
+      <div class="sub" style="margin:0; text-align:right;">
+        <strong>${escapeHtml(activeBand ? activeBand.label : '')}</strong>${detail ? `<br/>${escapeHtml(detail)}` : ''}
+      </div>`;
+    curEl.classList.remove('hidden');
+  } else {
+    curEl.innerHTML = '';
+    curEl.classList.add('hidden');
+  }
+
+  bandsEl.innerHTML = info.bands.map((b) => {
+    const isCur = numScore != null && numScore >= b.min && numScore <= b.max;
+    return `
+      <div class="score-band-row${isCur ? ' active' : ''}">
+        <div class="row-between">
+          <strong>${escapeHtml(b.label)}${isCur ? ' · Current' : ''}</strong>
+          <span class="mono">${escapeHtml(b.range)}</span>
+        </div>
+        <div class="row-between" style="margin-top:2px; font-size:11px; color:var(--muted);">
+          <span>${escapeHtml(b.feel)}</span>
+          <span class="mono">${escapeHtml(b.ref)}</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  modal.classList.remove('hidden');
 }
 
 async function renderGarageStatCard(car, allJourneys = null) {
@@ -4072,7 +4185,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v1', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v2', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4084,6 +4197,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   $('garCardOverall').textContent = '--';
   $('garCardClass').textContent = 'Pooling rigid-mount steady-cruise rides…';
   $('garCardBars').innerHTML = '';
+  $('garReadiness')?.classList.add('hidden');
 
   const infra = await loadSgInfra();
   const fps = [];
@@ -4106,7 +4220,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v1', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v2', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
@@ -5048,10 +5162,52 @@ $('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
 })();
 
 window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !$('scoreInfoModal')?.classList.contains('hidden')) {
+    closeScoreExplainer();
+    return;
+  }
   if (currentView !== 'review' || pbState.fsOpen) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (ev.key === 'ArrowLeft') stepReviewJourney(-1);
   else if (ev.key === 'ArrowRight') stepReviewJourney(1);
+});
+
+// Score & Data Confidence Explainer Modal wiring
+$('btnCloseScoreInfo')?.addEventListener('click', closeScoreExplainer);
+$('scoreInfoModal')?.addEventListener('click', (ev) => {
+  if (ev.target === $('scoreInfoModal')) closeScoreExplainer();
+});
+
+$('view-review')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-score-info]');
+  if (!btn) return;
+  const id = btn.dataset.scoreInfo;
+  const sum = lastReviewData?.journey?.summary || {};
+  if (id === 'calm') {
+    openScoreExplainer('calm', { score: sum.calm_pct, unit: '%', detail: `P50 ${sum.p50_score ?? '--'} Q` });
+  } else if (id === 'p50q') {
+    openScoreExplainer('p50q', { score: sum.p50_score, unit: ' Q', detail: `P95 ${sum.p95_score ?? '--'} Q` });
+  } else if (id === 'isolation') {
+    const iso = lastReviewData?.rideIso;
+    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS (${iso.band_label})` : 'Need rigid-mount moving windows';
+    openScoreExplainer('isolation', { score: iso?.available ? iso.score : null, detail });
+  }
+});
+
+$('garStatCard')?.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-gar-info]');
+  if (!btn) return;
+  const id = btn.dataset.garInfo;
+  if (id === 'confidence') {
+    openScoreExplainer('confidence', { card: lastGarageCard });
+    return;
+  }
+  if (id === 'overall') {
+    openScoreExplainer('overall', { score: lastGarageCard?.overall, detail: lastGarageCard?.car_class || '' });
+    return;
+  }
+  const st = (lastGarageCard?.stats || []).find((s) => s.id === id);
+  openScoreExplainer(id, { score: st?.score ?? null, detail: st?.detail || '' });
 });
 
 $('btnSetOpenCalib').addEventListener('click', () => openCalibrateView(true));

@@ -2762,6 +2762,116 @@ h2 {
 .verdict-rough .verdict-factor { border-left-color: var(--rough); }
 .verdict-calm .verdict-factor { border-left-color: var(--calm); }
 
+.kpi-tap,
+.stat-overall-tap,
+.stat-bar-tap,
+.pill-tap {
+  cursor: pointer;
+  text-align: inherit;
+  font: inherit;
+  color: inherit;
+}
+
+.kpi-tap {
+  border: 1px solid var(--border);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.kpi-tap:hover,
+.stat-overall-tap:hover,
+.stat-bar-tap:hover {
+  border-color: var(--accent-border);
+}
+
+.kpi-info-dot {
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.stat-bar-tap {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  padding: 4px 6px;
+  margin: -4px -6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.readiness-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.readiness-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.readiness-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.readiness-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.readiness-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.readiness-fill.done {
+  background: var(--calm);
+}
+
+.score-info-current {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.score-band-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.score-band-row {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.score-band-row.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
