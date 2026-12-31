@@ -109,7 +109,7 @@ const EXPERIMENT_KEY = 'quease.experimental';
 let experimental = false;
 try { experimental = localStorage.getItem(EXPERIMENT_KEY) === 'on'; } catch { /* default to standard */ }
 function rideText(text) {
-  return experimental ? text.replaceAll('Ride Isolation', 'Ride Refinement') : text;
+  return text.replaceAll('Ride Isolation', 'Ride Refinement');
 }
 let activeReviewId = null;
 let lastReviewData = null;
@@ -157,7 +157,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v97', { type: 'module' });
+    appWorker = new Worker('./worker.js?v98', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -4107,7 +4107,6 @@ function paintGarageStatCard(card) {
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
 
-  if (experimental && card.available) $('garCardClass').textContent += ' · Experimental mode';
   if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
   if (card.stats.length) {
     $('garCardBars').innerHTML = card.stats.map((st) => {
@@ -4212,9 +4211,7 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
   const info = SCORE_EXPLAINERS[metricId];
   if (!info) return;
   titleEl.textContent = rideText(info.title);
-  sumEl.textContent = experimental && metricId === 'overall'
-    ? 'Experimental passenger priorities give Body Composure 40%, Cornering 35% and Ride Refinement 25%. Available weights are rescaled when data is missing. These weights have not been validated against symptoms.'
-    : rideText(info.summary);
+  sumEl.textContent = info.summary;
   cavEl.textContent = rideText(info.caveat);
 
   const numScore = score != null && Number.isFinite(Number(score)) ? Number(score) : null;
@@ -4271,7 +4268,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   if (reqId !== garageCardReqId) return;
   const targetName = (car.vehicle_name || '').trim().toLowerCase();
   const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
-  const sig = (experimental ? 'passenger-v1|' : '') + matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
+  const sig = 'passenger-v1|' + matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
     garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
@@ -4311,7 +4308,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   }
   if (reqId !== garageCardReqId) return;
 
-  const card = computeVehicleStatCard(fps, { experimental });
+  const card = computeVehicleStatCard(fps);
   card.legacyCount=legacyCount;
   garageCardCacheMem[targetName] = { sig, card };
   savePref('garageStatCardCache_v10', garageCardCacheMem).catch(() => {});
@@ -4592,7 +4589,7 @@ async function renderRideShareCardBlob(data) {
   const kpis = [
     { lbl: 'CALM TIME', val: `${journey.summary?.calm_pct ?? 0}%`, sub: 'Horizontal QScore < 30', col: '#34d399' },
     { lbl: 'MEDIAN QSCORE (P50)', val: String(p50Val), sub: p50Desc.label, col: qScoreColor(p50Val) },
-    { lbl: rideText('Ride Isolation').toUpperCase(), val: isoText, sub: isoSub, col: '#38bdf8' },
+    { lbl: 'RIDE REFINEMENT', val: isoText, sub: isoSub, col: '#38bdf8' },
     { lbl: 'DURATION', val: formatDuration(journey.duration_s), sub: `${journey.mode.toUpperCase()} · ${PLACEMENT_LABELS[journey.mount_placement]?.split(' ')[0] || 'Mount'}`, col: '#f8fafc' }
   ];
   for (let i = 0; i < 4; i++) {
@@ -5217,9 +5214,6 @@ $('setPaletteSel').addEventListener('change', async () => {
 
 function syncExperimentalMode() {
   $('setExperimental').checked = experimental;
-  const label = $('rideMetricName');
-  label.textContent = rideText('Ride Isolation');
-  label.closest('button').setAttribute('aria-label', 'Explain ' + label.textContent + ' score');
 }
 syncExperimentalMode();
 $('setExperimental').addEventListener('change', (event) => {
@@ -5227,7 +5221,6 @@ $('setExperimental').addEventListener('change', (event) => {
   try {
     localStorage.setItem(EXPERIMENT_KEY, enabled ? 'on' : 'off');
     experimental = enabled;
-    garageCardReqId++;
   } catch {
     window.alert('Could not save this setting. Check site storage permissions.');
   }

@@ -130,3 +130,5 @@ Of five possible stop pairs, one had suspected vibration contamination and one d
 **[working]** At 2 Hz, moving the stop window 0.5 s earlier gave about 0.79 vs 0.77 and 0.5 s later gave 0.68 vs 0.66. The small gap shrinks and effectively vanishes at 3 Hz. These are unmatched events with different eligibility from the prior horizontal replay. Acceleration tests may affect launch comparisons. **[unconfirmed]** Pedal controllability, passenger preference and symptom prediction.
 
 **[verified] v97 scoring replay.** Standard → experimental gave M6 64 → 65 (eight eligible rides) and Sealion 7 67 → 69 (one). An offline browser upgrade from v96 initially reused the prior Garage card. Including the scoring variant in the signature restored the expected standard → preview → standard sequence on a synthetic fixture (90 → 93 → 90), including reloads.
+
+**[verified] v98 upgrade.** The same synthetic Garage fixture scored 93 across off → on → off after the offline v97 upgrade. Ride Refinement stayed visible in all three cases.

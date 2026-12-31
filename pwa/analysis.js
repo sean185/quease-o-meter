@@ -536,7 +536,7 @@ export function translateQDelta(qA, qB, cfg = {}) {
 }
 
 /**
- * Compute a 0–100 Suspension Ride Isolation proxy (higher = calmer chassis) from a Car Fingerprint's
+ * Compute a 0–100 Ride Refinement proxy (higher = calmer chassis) from a Car Fingerprint's
  * vertical 2–20 Hz Welch PSD bands (2–4 Hz chassis, 4–8 Hz torso resonance, 10–20 Hz wheel-hop).
  * Separates suspension/tyre isolation from horizontal driver-input QScore.
  * Uncalibrated phone-derived proxy — NOT ISO 2631-1 seat/floor compliance.
@@ -718,7 +718,7 @@ export function compareJourneys(jA, jB, opts = {}) {
       const dIso = isoB.score - isoA.score;
       const pctRms = isoA.rms_2_20 > 0 ? ((isoB.rms_2_20 - isoA.rms_2_20) / isoA.rms_2_20) * 100 : 0;
       rows.push({
-        label: 'Ride Isolation (proxy)',
+        label: 'Ride Refinement (proxy)',
         a: `${isoA.score}`,
         b: `${isoB.score}`,
         delta: `${dIso >= 0 ? '+' : ''}${dIso}`,
@@ -1554,7 +1554,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
 export const SCORE_EXPLAINERS = Object.freeze({
   isolation: {
-    title: 'Ride Isolation',
+    title: 'Ride Refinement',
     summary: 'Vertical vibration from 2 Hz to the usable upper limit (19.2 Hz on the shared 40 Hz grid). Steady windows use the median of complete broadband RMS values. Fallback windows use pooled power. Lower vibration scores higher.',
     caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Compare only within the same capture tier (Chrome PWA vs native) and rigid console mount.',
     bands: [
@@ -1595,7 +1595,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
   },
   overall: {
     title: 'Overall Chassis Comfort (0–100)',
-    summary: 'Weighted average of moving chassis dynamics pooled across rigid-mount steady-cruise rides: 40% Ride Isolation (2–19.2 Hz), 30% experimental Cornering, and 30% Body Composure (Wf + float). Stationary NVH (Idle Serenity & Cabin Quietness) is shown separately so EV silence never masks moving ride behavior.',
+    summary: 'Weighted average of moving chassis dynamics pooled across rigid-mount steady-cruise rides: 40% Body Composure (Wf + float), 35% Cornering and 25% Ride Refinement (2–19.2 Hz). Missing measures are skipped and the remaining weights are rescaled. These weights reflect passenger comfort priorities and have not been validated against symptoms. Stationary NVH (Idle Serenity & Cabin Quietness) is shown separately so EV silence never masks moving ride behavior.',
     caveat: 'Missing components redistribute weight. A single ride, mixed sources or sparse turning data limit comparison.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: '', feel: 'Luxury-grade isolation & composure' },
@@ -1614,7 +1614,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
   calm: {
     title: 'Calm Time % (Horizontal Smoothness)',
     summary: 'Percentage of the journey spent in the Calm zone (QScore < 30), using a fixed display band independent of the selected profile.',
-    caveat: 'Primarily reflects driving smoothness & traffic flow; see Ride Isolation for vertical suspension comfort.',
+    caveat: 'Primarily reflects driving smoothness & traffic flow; see Ride Refinement for vertical vibration at the phone.',
     bands: [
       { min: 75, max: 100, range: '75–100%', label: 'Smooth Ride', ref: 'Peak buildup < 35%', feel: 'Easy on motion-sensitive passengers' },
       { min: 55, max: 74, range: '55–74%', label: 'Steady Trip', ref: 'Peak buildup < 60%', feel: 'Mostly calm with occasional brisk stretches' },
@@ -1651,7 +1651,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
  * Pool rigid-mount Car Fingerprints for a vehicle into a Gran Turismo–style
  * Comfort & Chassis Stat Card (0–100 proxy scales; Cabin Quietness locked until calibrated).
  */
-export function computeVehicleStatCard(fingerprints, { experimental = false } = {}) {
+export function computeVehicleStatCard(fingerprints) {
   const valid = [];
   let excludedLoose = 0;
   for (const fp of (fingerprints || [])) {
@@ -1760,17 +1760,13 @@ export function computeVehicleStatCard(fingerprints, { experimental = false } = 
   const medIdle = idleList.length ? Number(medianOf(idleList).toFixed(3)) : null;
   const idleScore = medIdle != null ? clampScore(100 * Math.exp(-8.0 * medIdle), 35, 98) : null;
 
-  // Default moving-chassis Overall score: 40% Ride Isolation + 30% Corner Flatness + 30% Body Composure
+  // Default moving-chassis Overall score: 40% Body Composure + 35% Cornering + 25% Ride Refinement
   // (Idle Serenity & Cabin Quietness remain standalone NVH stats so EV idle silence never inflates moving scores)
-  const movingWeighted = (experimental ? [
+  const movingWeighted = [
     [composureScore, 40],
     [cornerScore, 35],
     [medIso, 25]
-  ] : [
-    [medIso, 0.40],
-    [cornerScore, 0.30],
-    [composureScore, 0.30]
-  ]).filter(([v]) => v != null);
+  ].filter(([v]) => v != null);
   const overall = movingWeighted.length
     ? Math.round(
       movingWeighted.reduce((acc, [v, w]) => acc + v * w, 0)
@@ -1907,9 +1903,9 @@ export function computeVehicleStatCard(fingerprints, { experimental = false } = 
   }
 
   const stats = [
-    { id: 'isolation', label: experimental ? 'Ride Refinement' : 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–19.2 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
-    { id: 'corner', label: 'Cornering', score: cornerScore, detail: `Experimental · ${cornerN} bends · ${cornerRides} rides`, tone: toneFor(cornerScore) },
     { id: 'composure', label: 'Body Composure', score: composureScore, detail: composureDetail, tone: toneFor(composureScore) },
+    { id: 'corner', label: 'Cornering', score: cornerScore, detail: `Experimental · ${cornerN} bends · ${cornerRides} rides`, tone: toneFor(cornerScore) },
+    { id: 'isolation', label: 'Ride Refinement', score: medIso, detail: medIsoRms != null ? `2–19.2 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
     { id: 'idle', label: 'Idle Serenity', score: idleScore, detail: medIdle != null ? `Stopped ${medIdle} m/s²` : 'Need stopped windows', tone: toneFor(idleScore) },
     { id: 'quietness', label: 'Cabin Quietness', score: null, locked: true, detail: 'Locked · uncalibrated dBFS ≠ dBA', tone: 'muted' }
   ];
@@ -1924,7 +1920,7 @@ export function computeVehicleStatCard(fingerprints, { experimental = false } = 
     car_class: carClass,
     archetype,
     regimes,
-    stats: experimental ? [stats[2], stats[1], stats[0], ...stats.slice(3)] : stats
+    stats
   };
 }
 
@@ -2003,7 +1999,7 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
       keyFactor = `Sustained sway buildup (peak ${peakBuild}%)`;
     } else if (roadHeavy) {
       keyCat = 'road';
-      keyFactor = `Rough road surface & bumps (${bumps} bump${bumps === 1 ? '' : 's'}${iso.available ? `, Ride Isolation ${iso.score}/100` : ''})`;
+      keyFactor = `Rough road surface & bumps (${bumps} bump${bumps === 1 ? '' : 's'}${iso.available ? `, Ride Refinement ${iso.score}/100` : ''})`;
     } else if (surges >= 2) {
       keyCat = 'surges';
       keyFactor = `Repeated braking & acceleration surges (${surges} surge${surges === 1 ? '' : 's'})`;
@@ -2046,7 +2042,7 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   if (fingerprint?.mount_stability?.likely_handheld && fingerprint.mount_stability.note) {
     if (keyCat !== 'handheld') bullets.push(fingerprint.mount_stability.note);
   } else if (fingerprint?.available && keyCat !== 'road' && keyCat !== 'calm_iso') {
-    const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–${iso.upper_hz.toFixed(1)} Hz ${iso.rms_2_20} m/s²)` : null;
+    const isoStr = iso.available ? `Ride Refinement ${iso.score}/100 (${iso.label}, 2–${iso.upper_hz.toFixed(1)} Hz ${iso.rms_2_20} m/s²)` : null;
     const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
       ? `experimental tilt ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
       : null;

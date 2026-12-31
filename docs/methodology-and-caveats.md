@@ -4,7 +4,7 @@ User-facing and engineering guide explaining **what Quease-o-meter measures**, *
 
 ## Reading the v96 scores
 
-**Verified in code.** Overall Chassis Comfort excludes idle vibration and sound. Missing moving components redistribute their weight. Ride Isolation integrates contiguous vertical power including 8–10 Hz before steady-window aggregation. The shared grid uses [2,19.2) Hz. Legacy summaries lack this information. Cornering counts candidate bends separately from 0.1-second samples. Its experimental score still uses qualifying ticks and cannot establish sustained lean angle. Mixed or incomplete evidence limits classification. See the [release requirements](research/metrics.md#v96-release).
+**Verified in code.** Overall Chassis Comfort excludes idle vibration and sound. Missing moving components redistribute their weight. Ride Refinement integrates contiguous vertical power including 8–10 Hz before steady-window aggregation. The shared grid uses [2,19.2) Hz. Legacy summaries lack this information. Cornering counts candidate bends separately from 0.1-second samples. Its experimental score still uses qualifying ticks and cannot establish sustained lean angle. Mixed or incomplete evidence limits classification. See the [release requirements](research/metrics.md#v96-release).
 
 **Unconfirmed for passengers.** The live meter combines fast jerk and slower horizontal motion. Its buildup depends on the sensitivity profile. Neither a class change nor a particular Q value establishes when someone will feel sick. See the [passenger validation plan](research/metrics.md#motion-sickness-requirements).
 
@@ -79,12 +79,11 @@ The v96 computation uses the following quantities.
 - **Layer 1 Steady-Cruise & Hump Gate:** Moving FFT windows are gated to steady cruise (`mean |a_h| ≤ 1.0 m/s²`, `|Δspeed| ≤ 10 km/h`, and `>35 m` from mapped LTA `RoadHump`/`SpeedRegulatingStrip` locations) and aggregated via **per-window median RMS** so overtaking bursts or isolated potholes do not skew chassis scores.
 - **3 Empirical Speed Regimes (not ISO speed bands):** Because road-wavelength excitation scales with speed ($f = v/\lambda$), vehicle chassis behavior is stratified into:
   1. **Stop-Start (`2–20 km/h`):** Time-domain tilt compliance $S_{\text{creep}} = \operatorname{clamp}(100 - (C_{\text{creep}} - 1.0)\times 16)$, unlocked at $N \ge 15$ qualifying samples.
-  2. **Urban (`20–60 km/h`):** $0.6\,S_{W_f} + 0.4\,S_{\text{roll}}$ alongside Urban `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
-  3. **Expressway (`≥65 km/h`):** $S_{W_f} = \operatorname{clamp}(100\,e^{-7.5\,a_{W_f}})$ alongside Expressway `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
+  2. **Urban (`20–60 km/h`):** $0.6\,S_{W_f} + 0.4\,S_{\text{roll}}$ alongside Urban `2–20 Hz` Ride Refinement; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
+  3. **Expressway (`≥65 km/h`):** $S_{W_f} = \operatorname{clamp}(100\,e^{-7.5\,a_{W_f}})$ alongside Expressway `2–20 Hz` Ride Refinement; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
 - **Garage Stat Card (`0–100` proxy scales, pooled median across rigid-mount rides):**
-  - **Experimental mode (off by default)** uses 40% Body Composure, 35% Cornering and 25% Ride Refinement (the same Ride Isolation metric). Rescale over available measures. These preferences have no symptom calibration.
-  - `Overall Chassis Comfort` (standard): Moving-only weighted average (`40% Ride Isolation + 30% experimental Cornering + 30% Body Composure`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
-  - `Ride Isolation`: $100\,e^{-1.8\,\text{RMS}_{2\text{–}19.2}}$
+  - `Overall Chassis Comfort` (standard): Moving-only weighted average (`40% Body Composure + 35% Cornering + 25% Ride Refinement`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
+  - `Ride Refinement`: $100\,e^{-1.8\,\text{RMS}_{2\text{–}19.2}}$
   - `Cornering`: $\operatorname{clamp}(100 - (C_{\text{corner}} - 0.8)\times 38)$
   - `Body Composure`: $0.75\,S_{W_f} + 0.25\,\operatorname{clamp}(100\,e^{-2.6\,\text{RMS}_{1\text{–}2}})$
   - `Idle Serenity`: $\operatorname{clamp}(100\,e^{-8.0\,\text{RMS}_{\text{stopped, 10–20}}})$

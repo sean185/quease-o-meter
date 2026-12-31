@@ -556,15 +556,11 @@ test('passenger priorities weight moving measures 40/35/25 and rescale missing e
     psd: { urban: { steady_gated: true, windows: 20, rms_1_2: 0.09, rms_2_20: 0.45, rms_wf: 0.03 } },
     body_compliance: { corner_roll_dps_per_ms2: 1.5, manoeuvres: 3, corner_n: 30 }
   };
-  const standard = computeVehicleStatCard([fp]);
-  assert.deepEqual(standard.stats.slice(0, 3).map(s => s.label), ['Ride Isolation', 'Cornering', 'Body Composure']);
-  const card = computeVehicleStatCard([fp], { experimental: true });
+  const card = computeVehicleStatCard([fp]);
   assert.deepEqual(card.stats.slice(0, 3).map(s => s.label), ['Body Composure', 'Cornering', 'Ride Refinement']);
   const [body, corner, ride] = card.stats.map(s => s.score);
-  assert.equal(standard.overall, Math.round((30 * body + 30 * corner + 40 * ride) / 100));
-  assert.notEqual(standard.overall, card.overall);
   assert.ok([body, corner, ride].every(Number.isFinite));
   assert.equal(card.overall, Math.round((40 * body + 35 * corner + 25 * ride) / 100));
-  const partial = computeVehicleStatCard([{ ...fp, body_compliance: null }], { experimental: true });
+  const partial = computeVehicleStatCard([{ ...fp, body_compliance: null }]);
   assert.equal(partial.overall, Math.round((40 * body + 25 * ride) / 65));
 });

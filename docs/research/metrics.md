@@ -99,6 +99,8 @@ What the science fixes vs. what stays tunable:
 
 Keep launch, sustained acceleration, braking approach and final stop separate. Report event counts and physical units offline. Preserve hard acceleration in exposure and identify deliberate tests separately from routine driving. Never infer pedal input. Require rigid mounting, verified stream semantics, independent forward-axis checks on held-out straight sections, and robustness to timing and filter choices. Suppress unsupported results. Compare repeated same-route runs at similar speeds and collect optional post-ride passenger impressions locally before proposing any score or weight.
 
-### Experimental mode (v97)
+### Standard scoring and Experimental mode (v98)
 
-Settings → Experimental mode defaults off on new and upgraded installations. Store the preference in this browser only. Standard mode keeps Ride Isolation and the v96 weights. Preview mode uses 40% Body Composure, 35% experimental Cornering and 25% Ride Refinement (same measurement as Ride Isolation). Show the mode on the Garage card, retain coverage and rescale over available metrics. Keep recording, live scoring, archives and raw data independent of this choice. Test switching both ways offline with an existing cached card. These are product preferences pending passenger validation.
+All installations use 40% Body Composure, 35% Cornering and 25% Ride Refinement (formerly Ride Isolation). Rescale over available metrics. These are product preferences pending validation against passenger reports.
+
+Settings → Experimental mode is a local opt-in reserved for Longitudinal Smoothness. The pilot remains offline. Switching modes must preserve scores, labels, recordings and archives. Verify both modes across offline reloads.
