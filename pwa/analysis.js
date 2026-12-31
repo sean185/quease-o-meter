@@ -1593,8 +1593,8 @@ export const SCORE_EXPLAINERS = Object.freeze({
     ]
   },
   overall: {
-    title: 'Overall Comfort Score (0–100)',
-    summary: 'Equal-weighted average of your car\'s available chassis scores (Ride Isolation, Corner Flatness, Body Composure, Idle Serenity) pooled across rigid-mount steady-cruise rides.',
+    title: 'Overall Chassis Comfort (0–100)',
+    summary: 'Weighted average of moving chassis dynamics pooled across rigid-mount steady-cruise rides: 40% Ride Isolation (2–20 Hz), 30% Corner Flatness (roll), and 30% Body Composure (Wf + float). Stationary NVH (Idle Serenity & Cabin Quietness) is shown separately so EV silence never masks moving ride behavior.',
     caveat: 'Excludes loose/handheld rides and overtaking/hump spikes. Reaches high confidence once all 4 speed/condition bands hit 100%.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: '', feel: 'Luxury-grade isolation & composure' },
@@ -1776,8 +1776,19 @@ export function computeVehicleStatCard(fingerprints) {
   const medIdle = idleList.length ? Number(medianOf(idleList).toFixed(3)) : null;
   const idleScore = medIdle != null ? clampScore(100 * Math.exp(-8.0 * medIdle), 35, 98) : null;
 
-  const availScores = [medIso, cornerScore, composureScore, idleScore].filter((v) => v != null);
-  const overall = availScores.length ? Math.round(availScores.reduce((a, b) => a + b, 0) / availScores.length) : null;
+  // Moving-chassis Overall score: 40% Ride Isolation + 30% Corner Flatness + 30% Body Composure
+  // (Idle Serenity & Cabin Quietness remain standalone NVH stats so EV idle silence never inflates moving scores)
+  const movingWeighted = [
+    [medIso, 0.40],
+    [cornerScore, 0.30],
+    [composureScore, 0.30]
+  ].filter(([v]) => v != null);
+  const overall = movingWeighted.length
+    ? Math.round(
+      movingWeighted.reduce((acc, [v, w]) => acc + v * w, 0)
+      / movingWeighted.reduce((acc, [, w]) => acc + w, 0)
+    )
+    : null;
 
   let carClass = 'Class C · Everyday Ride';
   if (overall != null) {
