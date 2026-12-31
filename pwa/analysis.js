@@ -1597,11 +1597,11 @@ export const SCORE_EXPLAINERS = Object.freeze({
     summary: 'Equal-weighted average of your car\'s available chassis scores (Ride Isolation, Corner Flatness, Body Composure, Idle Serenity) pooled across rigid-mount steady-cruise rides.',
     caveat: 'Excludes loose/handheld rides and overtaking/hump spikes. Reaches high confidence once all 4 speed/condition bands hit 100%.',
     bands: [
-      { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: 'Top tier', feel: 'Luxury-grade isolation & composure' },
-      { min: 70, max: 79, range: '70–79', label: 'Class A · Composed Tourer', ref: 'Very smooth', feel: 'Refined highway & urban ride' },
-      { min: 60, max: 69, range: '60–69', label: 'Class B · Balanced Cruiser', ref: 'Good', feel: 'Solid everyday family comfort' },
-      { min: 50, max: 59, range: '50–59', label: 'Class C · Everyday Ride', ref: 'Average', feel: 'Noticeable road feel or body roll' },
-      { min: 0, max: 49, range: '< 50', label: 'Class D · Firm / Raw', ref: 'Busy', feel: 'Firm, sporty, or rough-riding chassis' }
+      { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: '', feel: 'Luxury-grade isolation & composure' },
+      { min: 70, max: 79, range: '70–79', label: 'Class A · Composed Tourer', ref: '', feel: 'Refined highway & urban ride' },
+      { min: 60, max: 69, range: '60–69', label: 'Class B · Balanced Cruiser', ref: '', feel: 'Solid everyday family comfort' },
+      { min: 50, max: 59, range: '50–59', label: 'Class C · Everyday Ride', ref: '', feel: 'Noticeable road feel or body roll' },
+      { min: 0, max: 49, range: '< 50', label: 'Class D · Firm / Raw', ref: '', feel: 'Firm, sporty, or rough-riding chassis' }
     ]
   },
   quietness: {

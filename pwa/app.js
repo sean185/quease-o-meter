@@ -4114,7 +4114,7 @@ function paintGarageStatCard(card) {
         </div>
         <div class="regime-strip">
           ${card.regimes.map((rg) => `
-            <button type="button" class="regime-cell" data-gar-info="regimes" aria-label="${escapeHtml(rg.label)} ${escapeHtml(rg.speed_band)} ${escapeHtml(rg.status)}">
+            <button type="button" class="regime-cell" data-gar-info="regimes" data-regime-id="${rg.id}" aria-label="${escapeHtml(rg.label)} ${escapeHtml(rg.speed_band)} ${escapeHtml(rg.status)}">
               <div class="regime-top">
                 <span class="regime-lbl">${escapeHtml(rg.label)}</span>
                 <strong class="mono regime-score text-${rg.tone}">${rg.score != null ? rg.score : '--'}</strong>
@@ -4210,13 +4210,15 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
   const numScore = Number.isFinite(Number(score)) ? Number(score) : null;
   if (numScore != null) {
     const activeBand = info.bands.find((b) => numScore >= b.min && numScore <= b.max);
+    const bandLbl = activeBand ? activeBand.label : '';
+    const extraDetail = detail && detail.trim().toLowerCase() !== bandLbl.trim().toLowerCase() ? detail : '';
     curEl.innerHTML = `
       <div>
         <div class="kpi-lbl">Current Score</div>
         <div class="mono" style="font-size:22px; font-weight:700;">${Math.round(numScore)}${escapeHtml(unit)}</div>
       </div>
       <div class="sub" style="margin:0; text-align:right;">
-        <strong>${escapeHtml(activeBand ? activeBand.label : '')}</strong>${detail ? `<br/>${escapeHtml(detail)}` : ''}
+        <strong>${escapeHtml(bandLbl)}</strong>${extraDetail ? `<br/>${escapeHtml(extraDetail)}` : ''}
       </div>`;
     curEl.classList.remove('hidden');
   } else {
@@ -4234,7 +4236,7 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
         </div>
         <div class="row-between" style="margin-top:2px; font-size:11px; color:var(--muted);">
           <span>${escapeHtml(b.feel)}</span>
-          <span class="mono">${escapeHtml(b.ref)}</span>
+          ${b.ref ? `<span class="mono">${escapeHtml(b.ref)}</span>` : ''}
         </div>
       </div>`;
   }).join('');
@@ -5240,9 +5242,9 @@ $('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
 })();
 
 window.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && !$('scoreInfoModal')?.classList.contains('hidden')) {
-    closeScoreExplainer();
-    return;
+  if (ev.key === 'Escape') {
+    if (!$('tlOptionsModal')?.classList.contains('hidden')) { closeTlOptions(); return; }
+    if (!$('scoreInfoModal')?.classList.contains('hidden')) { closeScoreExplainer(); return; }
   }
   if (currentView !== 'review' || pbState.fsOpen) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
@@ -5262,12 +5264,6 @@ $('btnCloseTlOptions')?.addEventListener('click', closeTlOptions);
 $('tlOptionsModal')?.addEventListener('click', (ev) => {
   if (ev.target === $('tlOptionsModal')) closeTlOptions();
 });
-document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') {
-    closeTlOptions();
-    closeScoreExplainer();
-  }
-});
 
 $('view-review')?.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-score-info]');
@@ -5281,7 +5277,7 @@ $('view-review')?.addEventListener('click', (ev) => {
   } else if (id === 'isolation') {
     const iso = lastReviewData?.rideIso;
     const bucketTag = iso?.bucket ? ` (${iso.bucket})` : '';
-    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS${bucketTag}` : 'Need rigid-mount moving windows';
+    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS${bucketTag}` : 'Need rigid-mount steady clips';
     openScoreExplainer('isolation', { score: iso?.available ? iso.score : null, detail });
   }
 });
@@ -5295,7 +5291,18 @@ $('garStatCard')?.addEventListener('click', (ev) => {
     return;
   }
   if (id === 'overall') {
-    openScoreExplainer('overall', { score: lastGarageCard?.overall, detail: lastGarageCard?.car_class || '' });
+    const nR = lastGarageCard?.n_rigid ?? 0;
+    const arch = lastGarageCard?.archetype ? ` · ${lastGarageCard.archetype}` : '';
+    openScoreExplainer('overall', { score: lastGarageCard?.overall, detail: `${nR} rigid ride${nR === 1 ? '' : 's'}${arch}` });
+    return;
+  }
+  if (id === 'regimes') {
+    const rid = btn.dataset.regimeId;
+    const rg = (lastGarageCard?.regimes || []).find((r) => r.id === rid);
+    openScoreExplainer('regimes', {
+      score: rg?.score ?? null,
+      detail: rg ? `${rg.label} (${rg.speed_band}) · ${rg.detail}` : ''
+    });
     return;
   }
   const st = (lastGarageCard?.stats || []).find((s) => s.id === id);
