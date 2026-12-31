@@ -1680,9 +1680,9 @@ export function computeVehicleStatCard(fingerprints) {
     pct: Math.min(100, Math.round((actual / target) * 100))
   });
   const readinessBands = [
-    mkBand('urban', 'Urban 20–60', urbanWin, 30, 'clips'),
-    mkBand('highway', 'Hwy 65+', hwyWin, 20, 'clips'),
-    mkBand('corners', 'Corners', cornerN, 40, 'turns'),
+    mkBand('urban', 'Urban', urbanWin, 30, 'clips'),
+    mkBand('highway', 'Hwy', hwyWin, 20, 'clips'),
+    mkBand('corners', 'Turns', cornerN, 40, 'turns'),
     mkBand('stopped', 'Idle', stoppedWin, 15, 'clips')
   ];
   const overallReadyPct = Math.round(readinessBands.reduce((a, b) => a + b.pct, 0) / readinessBands.length);
@@ -1791,7 +1791,7 @@ export function computeVehicleStatCard(fingerprints) {
   const toneFor = (v) => (v == null ? 'muted' : (v >= 70 ? 'calm' : (v >= 55 ? 'watch' : 'rough')));
   const regimeStatus = (v, ready, early = false) => {
     if (!ready || v == null) return 'Needs data';
-    const base = v >= 70 ? 'Composed' : (v >= 55 ? 'Moderate' : 'Floaty / Queasy');
+    const base = v >= 70 ? 'Composed' : (v >= 55 ? 'Moderate' : 'Floaty');
     return early ? `${base} · Early` : base;
   };
 
