@@ -552,39 +552,20 @@
 
       <div class="review-split">
         <div class="card">
-          <div class="row-between" style="flex-wrap:wrap;">
-            <div class="audit-title">Playback &amp; Multi-Metric Timeline</div>
-            <span id="pbTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
+          <div class="row-between" style="flex-wrap:nowrap;">
+            <div class="audit-title">Timeline</div>
+            <div class="row-tight">
+              <span id="pbTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
+              <button type="button" id="btnTlExpand" class="icon-btn" title="Fullscreen wide timeline scrubber" aria-label="Expand timeline fullscreen">
+                <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+              </button>
+            </div>
           </div>
           <div class="pb-transport">
-            <button type="button" id="pbBack10" class="btn-mini">−10s</button>
+            <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event">‹ Ev</button>
             <button type="button" id="pbPlayBtn" class="btn-mini pb-play">▶ Play</button>
-            <button type="button" id="pbFwd10" class="btn-mini">+10s</button>
-            <select id="pbSpeedSel" class="pb-select" aria-label="Playback speed">
-              <option value="1">1×</option>
-              <option value="5" selected>5×</option>
-              <option value="15">15×</option>
-              <option value="30">30×</option>
-            </select>
-          </div>
-          <div class="pb-subbar">
-            <div class="pb-btn-group">
-              <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event">‹ Ev</button>
-              <button type="button" id="pbNextEv" class="btn-mini" title="Next event">Ev ›</button>
-              <select id="tlOverlaySel" class="pb-select" aria-label="Secondary timeline metric">
-                <option value="speed" selected>Speed (km/h)</option>
-                <option value="jerk">Jerk (fast)</option>
-                <option value="mic">Mic (dBFS)</option>
-                <option value="none">No overlay</option>
-              </select>
-            </div>
-            <div class="pb-btn-group" id="tlZoomGroup">
-              <button type="button" id="btnTrimToggle" class="btn-mini hidden" title="Toggle shading/excluding detected phone pickup and vibration buzz windows">Trimmed</button>
-              <button type="button" class="btn-mini active-pill tl-zbtn" data-tlwin="0">Fit</button>
-              <button type="button" class="btn-mini tl-zbtn" data-tlwin="300">5m</button>
-              <button type="button" class="btn-mini tl-zbtn" data-tlwin="60">1m</button>
-              <button type="button" id="btnTlExpand" class="btn-mini" title="Fullscreen wide timeline scrubber">Expand</button>
-            </div>
+            <button type="button" id="pbNextEv" class="btn-mini" title="Next event">Ev ›</button>
+            <button type="button" id="btnTlOptions" class="btn-mini" aria-haspopup="dialog" aria-controls="tlOptionsModal">Options</button>
           </div>
           <div id="revTlViewport" class="tl-viewport">
             <canvas id="revTimelineCanvas" class="tl-canvas" role="slider" aria-label="Scrub multi-metric journey timeline"></canvas>
@@ -1333,6 +1314,49 @@
       <p id="scoreInfoSummary" class="sub" style="margin:0;"></p>
       <div id="scoreInfoBands" class="score-band-list"></div>
       <p id="scoreInfoCaveat" class="field-hint" style="margin:0;"></p>
+    </div>
+  </div>
+
+  <!-- Timeline Secondary Controls Modal -->
+  <div id="tlOptionsModal" class="dialog-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="tlOptionsTitle">
+    <div class="dialog-card">
+      <div class="row-between">
+        <h2 id="tlOptionsTitle">Timeline Options</h2>
+        <button type="button" id="btnCloseTlOptions" class="icon-btn" aria-label="Close timeline options">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="tl-opt-group">
+        <span class="tl-opt-lbl">Playback Speed &amp; Nudge</span>
+        <div class="tl-opt-row">
+          <select id="pbSpeedSel" class="pb-select" aria-label="Playback speed">
+            <option value="1">1×</option>
+            <option value="5" selected>5×</option>
+            <option value="15">15×</option>
+            <option value="30">30×</option>
+          </select>
+          <button type="button" id="pbBack10" class="btn-mini">−10s</button>
+          <button type="button" id="pbFwd10" class="btn-mini">+10s</button>
+        </div>
+      </div>
+      <div class="tl-opt-group">
+        <span class="tl-opt-lbl">Secondary Overlay</span>
+        <select id="tlOverlaySel" class="pb-select" aria-label="Secondary timeline metric" style="width:100%;">
+          <option value="speed" selected>Speed (km/h)</option>
+          <option value="jerk">Jerk (fast)</option>
+          <option value="mic">Mic (dBFS)</option>
+          <option value="none">No overlay</option>
+        </select>
+      </div>
+      <div class="tl-opt-group">
+        <span class="tl-opt-lbl">Zoom Window &amp; Filtering</span>
+        <div class="pb-btn-group" id="tlZoomGroup">
+          <button type="button" class="btn-mini active-pill tl-zbtn" data-tlwin="0">Fit</button>
+          <button type="button" class="btn-mini tl-zbtn" data-tlwin="300">5m</button>
+          <button type="button" class="btn-mini tl-zbtn" data-tlwin="60">1m</button>
+          <button type="button" id="btnTrimToggle" class="btn-mini hidden" title="Toggle shading/excluding detected phone pickup and vibration buzz windows">Trimmed</button>
+        </div>
+      </div>
     </div>
   </div>
 

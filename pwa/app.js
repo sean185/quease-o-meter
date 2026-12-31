@@ -5220,6 +5220,19 @@ $('scoreInfoModal')?.addEventListener('click', (ev) => {
   if (ev.target === $('scoreInfoModal')) closeScoreExplainer();
 });
 
+const closeTlOptions = () => $('tlOptionsModal')?.classList.add('hidden');
+$('btnTlOptions')?.addEventListener('click', () => $('tlOptionsModal')?.classList.remove('hidden'));
+$('btnCloseTlOptions')?.addEventListener('click', closeTlOptions);
+$('tlOptionsModal')?.addEventListener('click', (ev) => {
+  if (ev.target === $('tlOptionsModal')) closeTlOptions();
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    closeTlOptions();
+    closeScoreExplainer();
+  }
+});
+
 $('view-review')?.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-score-info]');
   if (!btn) return;
