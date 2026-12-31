@@ -1680,17 +1680,17 @@ export function computeVehicleStatCard(fingerprints) {
     pct: Math.min(100, Math.round((actual / target) * 100))
   });
   const readinessBands = [
-    mkBand('urban', 'Urban 20–60', urbanWin, 30, 'win'),
-    mkBand('highway', 'Hwy 65+', hwyWin, 20, 'win'),
+    mkBand('urban', 'Urban 20–60', urbanWin, 30, 'clips'),
+    mkBand('highway', 'Hwy 65+', hwyWin, 20, 'clips'),
     mkBand('corners', 'Corners', cornerN, 40, 'turns'),
-    mkBand('stopped', 'Idle', stoppedWin, 15, 'win')
+    mkBand('stopped', 'Idle', stoppedWin, 15, 'clips')
   ];
   const overallReadyPct = Math.round(readinessBands.reduce((a, b) => a + b.pct, 0) / readinessBands.length);
   const readiness = { overall_pct: overallReadyPct, bands: readinessBands };
 
   const n = valid.length;
   const conf = overallReadyPct >= 90 && n >= 3
-    ? { tier: 'verified', label: `High Confidence · ${overallReadyPct}%` }
+    ? { tier: 'verified', label: `Verified · ${overallReadyPct}%` }
     : (overallReadyPct >= 50
       ? { tier: 'early', label: `Building · ${overallReadyPct}%` }
       : (n >= 1 ? { tier: 'provisional', label: `Early · ${overallReadyPct}%` }
@@ -1846,14 +1846,14 @@ export function computeVehicleStatCard(fingerprints) {
       early: urbanEarly,
       actual: urbanWin,
       target: 5,
-      unit: 'win',
+      unit: 'clips',
       score: urbanReady ? urbanScore : null,
       iso_score: urbanReady ? urbanIsoScore : null,
       wf_rms: medUrbanWf,
       tilt_ratio: medUrbanRoll,
       tone: urbanReady ? toneFor(urbanScore) : 'muted',
       status: regimeStatus(urbanScore, urbanReady, urbanEarly),
-      detail: urbanReady ? `Wf ${medUrbanWf.toFixed(3)} · Iso ${urbanIsoScore ?? '--'}` : `${urbanWin}/5 steady win`
+      detail: urbanReady ? `Wf ${medUrbanWf.toFixed(3)} · Iso ${urbanIsoScore ?? '--'}` : `${urbanWin}/5 steady clips`
     },
     {
       id: 'highway',
@@ -1863,14 +1863,14 @@ export function computeVehicleStatCard(fingerprints) {
       early: hwyEarly,
       actual: hwyWin,
       target: 5,
-      unit: 'win',
+      unit: 'clips',
       score: hwyReady ? hwyScore : null,
       iso_score: hwyReady ? hwyIsoScore : null,
       wf_rms: medHwyWf,
       tilt_ratio: null,
       tone: hwyReady ? toneFor(hwyScore) : 'muted',
       status: regimeStatus(hwyScore, hwyReady, hwyEarly),
-      detail: hwyReady ? `Wf ${medHwyWf.toFixed(3)} · Iso ${hwyIsoScore ?? '--'}` : `${hwyWin}/5 steady win`
+      detail: hwyReady ? `Wf ${medHwyWf.toFixed(3)} · Iso ${hwyIsoScore ?? '--'}` : `${hwyWin}/5 steady clips`
     }
   ];
 

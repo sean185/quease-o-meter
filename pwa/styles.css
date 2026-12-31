@@ -1619,8 +1619,14 @@ h2 {
 .stat-card-title-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+.stat-card-title-row .pill {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.2;
 }
 .stat-card-name {
   margin: 0;

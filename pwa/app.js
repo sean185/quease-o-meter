@@ -4177,7 +4177,7 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
       </div>
       <div class="sub" style="margin:0; text-align:right;">${nRigid} rigid ride${nRigid === 1 ? '' : 's'} pooled<br/>Target: ≥90% across bands &amp; ≥3 rides</div>`;
     curEl.classList.remove('hidden');
-    sumEl.textContent = 'Chassis comfort scores become reliable once your car has enough clean steady-cruise windows across city roads, expressways, corners, and traffic-light stops. Loose/handheld rides and road-hump spikes are automatically excluded.';
+    sumEl.textContent = 'Chassis comfort scores become reliable once your car has enough clean steady driving clips (~10 s each) across city roads, expressways, corners, and traffic-light stops. Loose/handheld rides and road-hump spikes are automatically excluded.';
     const bandHints = {
       urban: '20–60 km/h steady city driving (~2.5 min clean)',
       highway: '65+ km/h steady expressway cruise (~1.5 min clean)',
@@ -4262,7 +4262,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v6', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v7', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4298,7 +4298,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v6', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v7', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
