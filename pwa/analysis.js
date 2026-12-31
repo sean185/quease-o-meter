@@ -1571,14 +1571,14 @@ export const SCORE_EXPLAINERS = Object.freeze({
     ]
   },
   composure: {
-    title: 'Body Composure (1–2 Hz Float)',
-    summary: 'Measures primary sprung-body heave & float over road undulations (1–2 Hz). Higher score means the body settles cleanly instead of wallowing after humps or dips.',
-    caveat: 'Softer suspensions often trade slightly lower Body Composure for higher 2–20 Hz Ride Isolation.',
+    title: 'Body Composure (Wf 0.1–0.8 Hz + Float)',
+    summary: 'Measures vertical motion-sickness stability by weighting ISO 2631-1 Wf heave (0.1–0.8 Hz, 75%) alongside primary-ride float (1–2 Hz, 25%). Penalizes true low-frequency queasy heave without unfairly docking plush suspensions that isolate 2–20 Hz harshness.',
+    caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Wf is largely immune to Chrome 0.1 m/s² quantization, making it comparable across devices.',
     bands: [
-      { min: 80, max: 100, range: '80–100', label: 'Planted', ref: '< 0.09 m/s²', feel: 'Tight, single-cycle settle over undulations' },
-      { min: 70, max: 79, range: '70–79', label: 'Composed', ref: '0.09–0.14 m/s²', feel: 'Calm primary ride with minimal float' },
-      { min: 55, max: 69, range: '55–69', label: 'Soft Float', ref: '0.14–0.23 m/s²', feel: 'Cushy MPV / comfort-tuned float' },
-      { min: 0, max: 54, range: '< 55', label: 'Bouncy / Wallowy', ref: '> 0.23 m/s²', feel: 'Repeated vertical bobbing after dips' }
+      { min: 80, max: 100, range: '80–100', label: 'Planted', ref: 'Wf < 0.030 m/s²', feel: 'Minimal low-frequency heave; settles cleanly' },
+      { min: 70, max: 79, range: '70–79', label: 'Composed', ref: 'Wf 0.030–0.048 m/s²', feel: 'Calm primary ride with low motion-sickness leakage' },
+      { min: 55, max: 69, range: '55–69', label: 'Soft Float', ref: 'Wf 0.048–0.078 m/s²', feel: 'Cushy MPV / comfort-tuned float over swells' },
+      { min: 0, max: 54, range: '< 55', label: 'Floaty / Queasy', ref: 'Wf > 0.078 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or wallowing' }
     ]
   },
   idle: {
@@ -1715,6 +1715,7 @@ export function computeVehicleStatCard(fingerprints) {
   const isoRmsList = [];
   const rollList = [];
   const floatList = [];
+  const wfList = [];
   const idleList = [];
   const creepTiltList = [];
   const urbanWfList = [];
@@ -1737,6 +1738,7 @@ export function computeVehicleStatCard(fingerprints) {
     if (ur != null && Number.isFinite(ur)) urbanRollList.push(ur);
     const prim = fp.psd?.urban || fp.psd?.highway || fp.psd?.all;
     if (prim?.rms_1_2 != null && Number.isFinite(prim.rms_1_2)) floatList.push(prim.rms_1_2);
+    if (prim?.rms_wf != null && Number.isFinite(prim.rms_wf)) wfList.push(prim.rms_wf);
     if (fp.psd?.stopped?.rms_10_20 != null && Number.isFinite(fp.psd.stopped.rms_10_20)) idleList.push(fp.psd.stopped.rms_10_20);
 
     const ub = fp.psd?.urban;
@@ -1761,7 +1763,16 @@ export function computeVehicleStatCard(fingerprints) {
   const medRoll = rollList.length ? Number(medianOf(rollList).toFixed(2)) : null;
   const cornerScore = medRoll != null ? clampScore(100 - (medRoll - 0.8) * 38) : null;
   const medFloat = floatList.length ? Number(medianOf(floatList).toFixed(3)) : null;
-  const composureScore = medFloat != null ? clampScore(100 * Math.exp(-2.6 * medFloat)) : null;
+  const medWf = wfList.length ? Number(medianOf(wfList).toFixed(4)) : null;
+  const floatSubScore = medFloat != null ? clampScore(100 * Math.exp(-2.6 * medFloat)) : null;
+  const wfSubScore = medWf != null ? clampScore(100 * Math.exp(-7.5 * medWf)) : null;
+  // Weight ISO 2631-1 Wf (0.1-0.8 Hz) at 75% and primary float (1-2 Hz) at 25% so plush suspensions aren't unfairly penalized
+  const composureScore = wfSubScore != null && floatSubScore != null
+    ? Math.round(0.75 * wfSubScore + 0.25 * floatSubScore)
+    : (wfSubScore ?? floatSubScore);
+  const composureDetail = medWf != null && medFloat != null
+    ? `Wf ${medWf.toFixed(3)} · 1–2 Hz ${medFloat} m/s²`
+    : (medWf != null ? `Wf ${medWf.toFixed(3)} m/s²` : (medFloat != null ? `1–2 Hz ${medFloat} m/s²` : 'Need moving data'));
   const medIdle = idleList.length ? Number(medianOf(idleList).toFixed(3)) : null;
   const idleScore = medIdle != null ? clampScore(100 * Math.exp(-8.0 * medIdle), 35, 98) : null;
 
@@ -1778,14 +1789,14 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   const toneFor = (v) => (v == null ? 'muted' : (v >= 70 ? 'calm' : (v >= 55 ? 'watch' : 'rough')));
-  const regimeStatus = (v, ready) => {
+  const regimeStatus = (v, ready, early = false) => {
     if (!ready || v == null) return 'Needs data';
-    if (v >= 70) return 'Composed';
-    if (v >= 55) return 'Moderate';
-    return 'Floaty / Queasy';
+    const base = v >= 70 ? 'Composed' : (v >= 55 ? 'Moderate' : 'Floaty / Queasy');
+    return early ? `${base} · Early` : base;
   };
 
   // 3-Regime Speed-Band Motion-Sickness Profile (Stop-Start 2-20, Urban 20-60, Expressway 65+)
+  // Unlock display at >=5 steady windows (tagged Early until >=10) so single 10-12 min test drives still surface Wf
   const medCreepTilt = creepTiltList.length ? Number(medianOf(creepTiltList).toFixed(2)) : null;
   const creepReady = creepN >= 15 && medCreepTilt != null;
   const creepScore = medCreepTilt != null ? clampScore(100 - (medCreepTilt - 1.0) * 16) : null;
@@ -1793,7 +1804,8 @@ export function computeVehicleStatCard(fingerprints) {
   const medUrbanWf = urbanWfList.length ? Number(medianOf(urbanWfList).toFixed(4)) : null;
   const medUrbanIsoRms = urbanIsoList.length ? Number(medianOf(urbanIsoList).toFixed(3)) : null;
   const medUrbanRoll = urbanRollList.length ? Number(medianOf(urbanRollList).toFixed(2)) : medRoll;
-  const urbanReady = urbanWin >= 10 && medUrbanWf != null;
+  const urbanReady = urbanWin >= 5 && medUrbanWf != null;
+  const urbanEarly = urbanReady && urbanWin < 10;
   const urbanWfScore = medUrbanWf != null ? clampScore(100 * Math.exp(-7.5 * medUrbanWf)) : null;
   const urbanRollScore = medUrbanRoll != null ? clampScore(100 - (medUrbanRoll - 0.8) * 38) : null;
   const urbanScore = urbanWfScore != null && urbanRollScore != null
@@ -1803,7 +1815,8 @@ export function computeVehicleStatCard(fingerprints) {
 
   const medHwyWf = hwyWfList.length ? Number(medianOf(hwyWfList).toFixed(4)) : null;
   const medHwyIsoRms = hwyIsoList.length ? Number(medianOf(hwyIsoList).toFixed(3)) : null;
-  const hwyReady = hwyWin >= 10 && medHwyWf != null;
+  const hwyReady = hwyWin >= 5 && medHwyWf != null;
+  const hwyEarly = hwyReady && hwyWin < 10;
   const hwyScore = medHwyWf != null ? clampScore(100 * Math.exp(-7.5 * medHwyWf)) : null;
   const hwyIsoScore = medHwyIsoRms != null ? clampScore(100 * Math.exp(-1.8 * medHwyIsoRms), 0, 100) : null;
 
@@ -1813,6 +1826,7 @@ export function computeVehicleStatCard(fingerprints) {
       label: 'Stop-Start',
       speed_band: '2–20 km/h',
       ready: creepReady,
+      early: false,
       actual: creepN,
       target: 15,
       unit: 'ev',
@@ -1821,7 +1835,7 @@ export function computeVehicleStatCard(fingerprints) {
       wf_rms: null,
       tilt_ratio: medCreepTilt,
       tone: creepReady ? toneFor(creepScore) : 'muted',
-      status: regimeStatus(creepScore, creepReady),
+      status: regimeStatus(creepScore, creepReady, false),
       detail: creepReady ? `Tilt ${medCreepTilt} °/s/m/s²` : `${creepN}/15 low-speed events`
     },
     {
@@ -1829,32 +1843,34 @@ export function computeVehicleStatCard(fingerprints) {
       label: 'Urban',
       speed_band: '20–60 km/h',
       ready: urbanReady,
+      early: urbanEarly,
       actual: urbanWin,
-      target: 10,
+      target: 5,
       unit: 'win',
       score: urbanReady ? urbanScore : null,
       iso_score: urbanReady ? urbanIsoScore : null,
       wf_rms: medUrbanWf,
       tilt_ratio: medUrbanRoll,
       tone: urbanReady ? toneFor(urbanScore) : 'muted',
-      status: regimeStatus(urbanScore, urbanReady),
-      detail: urbanReady ? `Wf ${medUrbanWf.toFixed(3)} · Iso ${urbanIsoScore ?? '--'}` : `${urbanWin}/10 steady win`
+      status: regimeStatus(urbanScore, urbanReady, urbanEarly),
+      detail: urbanReady ? `Wf ${medUrbanWf.toFixed(3)} · Iso ${urbanIsoScore ?? '--'}` : `${urbanWin}/5 steady win`
     },
     {
       id: 'highway',
       label: 'Expressway',
       speed_band: '65+ km/h',
       ready: hwyReady,
+      early: hwyEarly,
       actual: hwyWin,
-      target: 10,
+      target: 5,
       unit: 'win',
       score: hwyReady ? hwyScore : null,
       iso_score: hwyReady ? hwyIsoScore : null,
       wf_rms: medHwyWf,
       tilt_ratio: null,
       tone: hwyReady ? toneFor(hwyScore) : 'muted',
-      status: regimeStatus(hwyScore, hwyReady),
-      detail: hwyReady ? `Wf ${medHwyWf.toFixed(3)} · Iso ${hwyIsoScore ?? '--'}` : `${hwyWin}/10 steady win`
+      status: regimeStatus(hwyScore, hwyReady, hwyEarly),
+      detail: hwyReady ? `Wf ${medHwyWf.toFixed(3)} · Iso ${hwyIsoScore ?? '--'}` : `${hwyWin}/5 steady win`
     }
   ];
 
@@ -1877,7 +1893,7 @@ export function computeVehicleStatCard(fingerprints) {
   const stats = [
     { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–20 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
     { id: 'corner', label: 'Corner Flatness', score: cornerScore, detail: medRoll != null ? `${medRoll} °/s per m/s²` : 'Need corners ≥15 km/h', tone: toneFor(cornerScore) },
-    { id: 'composure', label: 'Body Composure', score: composureScore, detail: medFloat != null ? `1–2 Hz ${medFloat} m/s²` : 'Need moving data', tone: toneFor(composureScore) },
+    { id: 'composure', label: 'Body Composure', score: composureScore, detail: composureDetail, tone: toneFor(composureScore) },
     { id: 'idle', label: 'Idle Serenity', score: idleScore, detail: medIdle != null ? `Stopped ${medIdle} m/s²` : 'Need stopped windows', tone: toneFor(idleScore) },
     { id: 'quietness', label: 'Cabin Quietness', score: null, locked: true, detail: 'Locked · uncalibrated dBFS ≠ dBA', tone: 'muted' }
   ];

@@ -1144,16 +1144,16 @@ async function renderSavedList() {
       <div class="saved-item-content">
         <div class="journey-top-row">
           <span class="journey-ts mono">${dt}</span>
-          ${noteText ? `<span class="journey-note">${escapeHtml(noteText)}</span>` : ''}
+          <div class="journey-chips-row">
+            ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
+            ${j.raw_imu_archived ? '<span class="journey-mode-tag">ARCHIVED</span>' : ''}
+            <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
+            ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
+            <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
+            ${j.passenger_rating ? `<span class="journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
+          </div>
         </div>
-        <div class="journey-chips-row">
-          ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
-          ${j.raw_imu_archived ? '<span class="journey-mode-tag">ARCHIVED</span>' : ''}
-          <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
-          ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
-          <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
-          ${j.passenger_rating ? `<span class="journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
-        </div>
+        ${noteText ? `<div class="journey-note-line">${escapeHtml(noteText)}</div>` : ''}
         <div class="journey-stats-row">
           <div class="journey-stat"><span class="journey-stat-lbl">Duration</span><strong class="mono">${dur}</strong></div>
           <div class="journey-stat"><span class="journey-stat-lbl">Calm</span><strong class="mono ${calmToneCls}">${calmPct}%</strong></div>
@@ -4261,7 +4261,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v5', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v6', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4297,7 +4297,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v5', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v6', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
