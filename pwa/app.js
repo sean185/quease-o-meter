@@ -5307,28 +5307,50 @@ $('btnResetConfig').addEventListener('click', async () => {
 $('btnCheckUpdate')?.addEventListener('click', async () => {
   const btn = $('btnCheckUpdate');
   if (btn) btn.textContent = 'Checking…';
+  let reloading = false;
   try {
     if (swRegistration) {
       await swRegistration.update();
-      const pending = swRegistration.installing || swRegistration.waiting;
-      if (pending) {
+      const installing = swRegistration.installing;
+      if (installing && installing.state !== 'installed' && installing.state !== 'activated' && installing.state !== 'redundant') {
         if (btn) btn.textContent = 'Installing update…';
         await new Promise((resolve) => {
-          const done = () => resolve();
-          pending.addEventListener('statechange', () => {
-            if (pending.state === 'activated' || pending.state === 'installed' || pending.state === 'redundant') done();
-          });
-          setTimeout(done, 4000);
+          const onState = () => {
+            if (installing.state === 'installed' || installing.state === 'activated' || installing.state === 'redundant') {
+              installing.removeEventListener('statechange', onState);
+              resolve();
+            }
+          };
+          installing.addEventListener('statechange', onState);
+          setTimeout(() => { installing.removeEventListener('statechange', onState); resolve(); }, 6000);
         });
+      }
+      const waiting = swRegistration.waiting || pendingSwWorker;
+      if (waiting) {
+        pendingSwWorker = waiting;
+        if (activeSession) {
+          if (btn) btn.textContent = 'Ready — reload after ride';
+        } else {
+          reloading = true;
+          if (btn) btn.textContent = 'Reloading…';
+          swReloadRequested = true;
+          waiting.postMessage({ type: 'SKIP_WAITING' });
+          setTimeout(() => window.location.reload(), 1500);
+          return;
+        }
       }
     }
     await readPwaMeta();
     renderPwaStatus();
-    if (btn) btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Checked';
+    if (btn && !reloading && !(swRegistration?.waiting || pendingSwWorker)) {
+      btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Checked';
+    }
   } catch {
     if (btn) btn.textContent = 'Check failed';
   }
-  setTimeout(() => { if (btn) btn.textContent = 'Check Update'; }, 2500);
+  if (!reloading) {
+    setTimeout(() => { if (btn) btn.textContent = 'Check Update'; }, 2500);
+  }
 });
 
 $('btnPersist').addEventListener('click', async () => {
