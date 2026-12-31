@@ -1175,8 +1175,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     uav = vert;
   }
 
-  const prefFft = effectiveFs >= 50 ? 1024 : 512;
-  const fftSize = uav.length >= prefFft ? prefFft : 512;
+  const fftSize = effectiveFs >= 80 ? 1024 : 512;
   const hop = fftSize >> 1;
   const hann = new Float32Array(fftSize);
   let winPow = 0;
@@ -1428,7 +1427,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
         const a = accelRows[ia];
         const av = a.x * ux + a.y * uy + a.z * uz;
         const ah = Math.sqrt(Math.max(0, (a.x - av * ux) ** 2 + (a.y - av * uy) ** 2 + (a.z - av * uz) ** 2));
-        if (ah < 0.8) continue;
+        if (ah < 1.0) continue;
 
         const w = gyroRows[iw];
         const wyaw = w.x * ux + w.y * uy + w.z * uz;
@@ -1789,7 +1788,7 @@ export function computeVehicleStatCard(fingerprints) {
   // 3-Regime Speed-Band Motion-Sickness Profile (Stop-Start 2-20, Urban 20-60, Expressway 65+)
   const medCreepTilt = creepTiltList.length ? Number(medianOf(creepTiltList).toFixed(2)) : null;
   const creepReady = creepN >= 15 && medCreepTilt != null;
-  const creepScore = medCreepTilt != null ? clampScore(100 - (medCreepTilt - 0.8) * 32) : null;
+  const creepScore = medCreepTilt != null ? clampScore(100 - (medCreepTilt - 1.0) * 16) : null;
 
   const medUrbanWf = urbanWfList.length ? Number(medianOf(urbanWfList).toFixed(4)) : null;
   const medUrbanIsoRms = urbanIsoList.length ? Number(medianOf(urbanIsoList).toFixed(3)) : null;

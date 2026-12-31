@@ -4261,7 +4261,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v4', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v5', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4297,7 +4297,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v4', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v5', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
