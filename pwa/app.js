@@ -1106,28 +1106,34 @@ async function renderSavedList() {
   for (const j of visible) {
     const dt = formatDateTime(j.started_at_iso);
     const dur = formatDuration(j.duration_s);
-    const rate = j.passenger_rating ? ` · ${j.passenger_rating}` : '';
+    const noteText = (j.notes || '').trim();
     const calmPct = Math.round(j.summary?.calm_pct ?? 0);
+    const p50Score = j.summary?.p50_score ?? 0;
+    const isoScore = j.summary?.ride_iso_score ?? j.archived_ride_iso?.score ?? null;
     const vInfo = j.archived_verdict?.badge
       ? { tone: j.archived_verdict.tone || 'calm', badge: j.archived_verdict.badge }
       : classifyJourneyVerdict(calmPct, j.summary?.peak_buildup ?? 0);
     const verdictPillCls = vInfo.tone === 'rough' ? 'pill-rough' : (vInfo.tone === 'watch' ? 'pill-watch' : 'pill-ok');
+    const isoToneCls = isoScore == null ? 'muted' : (isoScore >= 60 ? 'text-calm' : (isoScore >= 48 ? 'text-watch' : 'text-rough'));
     const inner = `
       <div class="saved-item-content">
         <div class="journey-top-row">
           <span class="journey-ts mono">${dt}</span>
-          <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
+          ${noteText ? `<span class="journey-note">${escapeHtml(noteText)}</span>` : ''}
         </div>
-        <div class="journey-meta-row">
+        <div class="journey-chips-row">
           ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
           ${j.raw_imu_archived ? '<span class="journey-mode-tag">ARCHIVED</span>' : ''}
           <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
           ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
-          <span class="mono">${dur}</span>
-          <span>·</span>
-          <span class="mono">${calmPct}% calm</span>
-          <span>·</span>
-          <span>P50 Q <strong class="mono">${j.summary?.p50_score ?? 0}</strong>${rate}</span>
+          <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
+          ${j.passenger_rating ? `<span class="journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
+        </div>
+        <div class="journey-stats-row">
+          <div class="journey-stat"><span class="journey-stat-lbl">Duration</span><strong class="mono">${dur}</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">Calm</span><strong class="mono text-calm">${calmPct}%</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">P50 Q</span><strong class="mono">${p50Score}</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">Isolation</span><strong class="mono ${isoToneCls}">${isoScore != null ? isoScore : '--'}</strong></div>
         </div>
       </div>`;
 
@@ -2904,6 +2910,12 @@ async function openReview(journeyId, { push = true } = {}) {
     activeTimeline, timelineRecomputed, calmPct, p50, handlingWindows, allEvents, events,
     vib, ds, buildup, fingerprint, verdict, rideIso, micShift
   } = analysisRes;
+
+  // Cache Ride Isolation score on journey.summary so Journeys list shows it without re-running FFTs
+  if (rideIso?.available && rideIso.score != null && journey.summary?.ride_iso_score !== rideIso.score) {
+    journey.summary = { ...(journey.summary || {}), ride_iso_score: rideIso.score };
+    updateJourneyMeta(journey.journey_id, { summary: journey.summary }).catch(() => {});
+  }
 
   if (timelineRecomputed) {
     const curDb = meterConfig.noise_deadband_ms2 ?? 0;
