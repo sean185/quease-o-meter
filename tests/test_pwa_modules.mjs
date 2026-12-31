@@ -448,3 +448,8 @@ test('iso2631WfGain matches ISO 2631-1:1997 Table 4 curve and 3-regime stat card
   assert.ok(cmp.rows.some((r) => r.label === 'Expressway Wf Heave'));
   assert.ok(cmp.rows.some((r) => r.label === 'Stop-Start Tilt (2–20)'));
 });
+
+test('app.js only invokes real storage.js exports for journey updates', () => {
+  const appSrc = fs.readFileSync(new URL('../pwa/app.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(appSrc, /\bupdateJourneyMeta\s*\(/, 'use updateJourneyFields from storage.js');
+});

@@ -1186,7 +1186,7 @@ async function renderSavedList() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'saved-item swipe-fg';
-      btn.innerHTML = `${inner}<svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>`;
+      btn.innerHTML = inner;
 
       let startX = 0;
       let deltaX = 0;
@@ -2914,7 +2914,7 @@ async function openReview(journeyId, { push = true } = {}) {
   // Cache Ride Isolation score on journey.summary so Journeys list shows it without re-running FFTs
   if (rideIso?.available && rideIso.score != null && journey.summary?.ride_iso_score !== rideIso.score) {
     journey.summary = { ...(journey.summary || {}), ride_iso_score: rideIso.score };
-    updateJourneyMeta(journey.journey_id, { summary: journey.summary }).catch(() => {});
+    updateJourneyFields(journey.journey_id, { summary: journey.summary }).catch(() => {});
   }
 
   if (timelineRecomputed) {
