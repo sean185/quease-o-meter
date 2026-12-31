@@ -1147,8 +1147,9 @@ async function renderSavedList() {
           <div class="journey-chips-row">
             ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
             ${j.raw_imu_archived ? '<span class="journey-mode-tag">ARCHIVED</span>' : ''}
-            <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
-            ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
+            ${j.mode === 'car' && j.vehicle_name
+              ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>`
+              : `<span class="journey-mode-tag">${j.mode.toUpperCase()}</span>`}
             <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
             ${j.passenger_rating ? `<span class="journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
           </div>

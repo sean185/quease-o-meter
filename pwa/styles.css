@@ -2151,16 +2151,16 @@ h2 {
 }
 
 .journey-ts {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--fg);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .journey-note-line {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   opacity: 0.9;
   white-space: nowrap;
@@ -2174,7 +2174,7 @@ h2 {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
 }
@@ -2182,9 +2182,9 @@ h2 {
 .journey-chips-row .journey-mode-tag,
 .journey-chips-row .journey-veh-tag,
 .journey-chips-row .pill {
-  font-size: 10px;
-  padding: 2px 6px;
-  line-height: 1.25;
+  font-size: 11px;
+  padding: 2px 7px;
+  line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -2192,7 +2192,7 @@ h2 {
 .journey-chips-row .journey-veh-tag {
   flex-shrink: 1;
   min-width: 0;
-  max-width: 96px;
+  max-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
