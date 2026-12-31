@@ -2493,7 +2493,6 @@ h2 {
   margin: 0 auto;
   padding: 6px 6px max(8px, env(safe-area-inset-bottom));
   background: var(--nav-bg);
-  backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
 }
 
@@ -2720,6 +2719,31 @@ h2 {
 }
 
 /* Reduced Motion Support */
+.app-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.app-banner-warn {
+  border-color: var(--watch-border);
+  background: var(--watch-soft);
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

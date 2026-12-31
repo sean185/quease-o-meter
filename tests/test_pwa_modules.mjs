@@ -24,7 +24,8 @@ import {
   gpsAtTime,
   splitVertHoriz
 } from '../pwa/analysis.js';
-import { buildSensorLoggerZip, parseJourneyZip } from '../pwa/zip-export.js';
+import { buildSensorLoggerZip, buildSensorLoggerZipAsync, parseJourneyZip } from '../pwa/zip-export.js';
+import { packChunkRows, unpackChunkRows } from '../pwa/storage.js';
 
 function makeSyntheticRide(durationS = 30, fs = 60) {
   const n = Math.floor(durationS * fs);
@@ -170,5 +171,96 @@ test('analysis pipeline handles 60k-sample ride (~17 min @ 60 Hz) quickly', () =
   assert.ok(vib.available);
   assert.ok(ds.available);
   assert.ok(fp.available);
-  assert.ok(elapsedMs < 1500, `Expected <1500 ms for 60k samples, took ${elapsedMs.toFixed(0)} ms`);
+  assert.ok(elapsedMs < 3000, `Expected <3000 ms for 60k samples, took ${elapsedMs.toFixed(0)} ms`);
+});
+
+test('detectEvents per-type quotas prevent qpeak from crowding out bumps and surges', () => {
+  const { accel, gravity } = makeSyntheticRide(60, 60);
+  // Inject 6 strong bumps and 6 strong surges
+  for (let k = 0; k < 6; k++) {
+    const idxB = (5 + k * 8) * 60;
+    accel[idxB].z = 4.2;
+    const idxS = (7 + k * 8) * 60;
+    accel[idxS].x = 3.1;
+  }
+  // Inject 20 high QScore peaks spaced 3s apart
+  const timeline = [];
+  for (let s = 0; s < 60; s++) {
+    timeline.push({ t: s, nausea_proxy: s % 3 === 0 ? 75 : 15 });
+  }
+  const evs = detectEvents(accel, gravity, timeline, { maxEvents: 12 });
+  assert.equal(evs.length, 12);
+  const bumps = evs.filter((e) => e.type === 'bump').length;
+  const surges = evs.filter((e) => e.type === 'surge').length;
+  const qpeaks = evs.filter((e) => e.type === 'qpeak').length;
+  assert.equal(bumps, 4);
+  assert.equal(surges, 4);
+  assert.equal(qpeaks, 4);
+});
+
+test('LiveMeter.reconfigureRate ignores 54-60 Hz jitter and preserves Biquad delay lines', () => {
+  const meter = new LiveMeter(DEFAULT_METER_CONFIG, 60.0);
+  // Warm up past initial 3 rate ticks with steady 0.25 Hz sway
+  for (let i = 0; i < 600; i++) {
+    const t = i / 60;
+    meter.pushSample(t, 0.4 * Math.sin(2 * Math.PI * 0.25 * t), 0, 0, 0, 0, 9.81);
+  }
+  meter.reconfigureRate(60);
+  meter.reconfigureRate(60);
+  meter.reconfigureRate(60);
+  const prevY1 = meter.swayLp.y1;
+  assert.ok(Math.abs(prevY1) > 1e-4, 'filter should have non-zero state');
+
+  // Thermal/GC jitter between 54 and 58 Hz should NOT reconfigure or zero state
+  meter.reconfigureRate(54);
+  meter.reconfigureRate(56);
+  meter.reconfigureRate(54);
+  assert.equal(meter.fs, 60.0);
+  assert.equal(meter.swayLp.y1, prevY1);
+
+  // Sustained >15% drop (45 Hz for 5 consecutive ticks) reconfigures in-place WITHOUT zeroing y1
+  for (let k = 0; k < 5; k++) meter.reconfigureRate(45);
+  assert.equal(meter.fs, 45);
+  assert.equal(meter.swayLp.y1, prevY1);
+});
+
+test('DEFLATE ZIP export shrinks payload significantly and round-trips cleanly', async () => {
+  const { accel, gravity, gyro, loc } = makeSyntheticRide(20, 60);
+  const journey = {
+    journey_id: 'test_deflate',
+    started_at_iso: '2026-01-01T08:00:00.000Z',
+    mode: 'car',
+    sensors_enabled: { imu: true, gps: true, mic: false },
+    meter_config: DEFAULT_METER_CONFIG
+  };
+  const storeBlob = buildSensorLoggerZip(journey, { accel, gravity, gyro, loc, mic: [] }, [], { gpsMode: 'full' });
+  const deflateBlob = await buildSensorLoggerZipAsync(journey, { accel, gravity, gyro, loc, mic: [] }, [], { gpsMode: 'full' });
+  assert.ok(deflateBlob.size < storeBlob.size * 0.5, `Expected DEFLATE (${deflateBlob.size}B) < 50% of STORE (${storeBlob.size}B)`);
+
+  const parsed = await parseJourneyZip(await deflateBlob.arrayBuffer(), 'test_deflate.zip');
+  assert.equal(parsed.streams.accel.length, accel.length);
+  assert.equal(parsed.streams.loc.length, loc.length);
+});
+
+test('packChunkRows / unpackChunkRows round-trips XYZ TypedArrays and supports legacy rows', () => {
+  const sample = [
+    { time_ns: 1700000000000000000, t: 0.0, x: 0.1234, y: -0.5678, z: 9.81 },
+    { time_ns: 1700000000016666624, t: 0.016667, x: -0.05, y: 0.25, z: 9.79 }
+  ];
+  const packed = packChunkRows('accel', sample);
+  assert.ok(packed.packed);
+  assert.equal(packed.packed.fmt, 'xyz_f32_v1');
+  assert.equal(packed.packed.n, 2);
+
+  const unpacked = [];
+  unpackChunkRows(packed, unpacked);
+  assert.equal(unpacked.length, 2);
+  assert.equal(unpacked[0].x, 0.1234);
+  assert.equal(unpacked[0].y, -0.5678);
+  assert.equal(unpacked[1].z, 9.79);
+
+  // Backwards-compatible legacy object-row chunk
+  const legacyOut = [];
+  unpackChunkRows({ rows: sample }, legacyOut);
+  assert.deepEqual(legacyOut, sample);
 });

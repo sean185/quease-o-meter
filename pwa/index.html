@@ -66,6 +66,22 @@
       </div>
     </header>
 
+    <div id="swUpdateBanner" class="app-banner hidden" role="status" aria-live="polite">
+      <span id="swUpdateText">New version ready</span>
+      <div class="row-tight">
+        <button type="button" id="btnSwReload" class="btn-mini pb-play">Reload</button>
+        <button type="button" id="btnSwDismiss" class="btn-mini">Later</button>
+      </div>
+    </div>
+
+    <div id="recoveryBanner" class="app-banner app-banner-warn hidden" role="status" aria-live="polite">
+      <span id="recoveryText">Interrupted ride found</span>
+      <div class="row-tight">
+        <button type="button" id="btnRecoverRide" class="btn-mini pb-play">Recover</button>
+        <button type="button" id="btnDiscardRide" class="btn-mini btn-mini-danger">Discard</button>
+      </div>
+    </div>
+
     <!-- STATE 1: SETUP (IDLE) -->
     <section id="view-setup" class="view view-flat">
       <div>
@@ -282,9 +298,11 @@
           <button type="button" id="btnDeleteSelected" class="btn-mini btn-mini-danger" disabled>Delete (0)</button>
         </div>
       </div>
+      <div id="journeysFilterBar" class="filter-chips hidden" role="group" aria-label="Filter journeys"></div>
       <div id="savedList" class="saved-list joined-list">
         <p class="sub">No journeys saved on this device yet.</p>
       </div>
+      <button type="button" id="btnLoadMoreJourneys" class="btn-secondary hidden">Show more</button>
     </section>
 
     <!-- STATE 2: ACTIVE LIVE HUD / PAUSED -->
@@ -694,6 +712,7 @@
           </div>
           <p id="exportMsg" class="sub text-calm hidden"></p>
           <div class="danger-zone">
+            <button type="button" id="btnArchiveImu" class="btn-secondary">Archive Raw IMU (Free Space)</button>
             <button type="button" id="btnDeleteRide" class="btn-secondary btn-danger">Delete Journey</button>
           </div>
         </div>

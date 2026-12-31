@@ -33,6 +33,114 @@ function dosDateTime(date = new Date()) {
   return { dosTime, dosDate };
 }
 
+async function deflateRaw(bytes) {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const cs = new CompressionStream('deflate-raw');
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const chunks = [];
+    const reader = cs.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.length;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export async function buildZipBlobAsync(files, { compress = true } = {}) {
+  const enc = new TextEncoder();
+  const { dosTime, dosDate } = dosDateTime();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const nameBytes = enc.encode(f.name);
+    const rawBytes = (f.content instanceof Uint8Array) ? f.content : enc.encode(String(f.content));
+    const crc = crc32(rawBytes);
+
+    let method = 0;
+    let payload = rawBytes;
+    if (compress && !f.storeOnly && rawBytes.length > 256) {
+      const deflated = await deflateRaw(rawBytes);
+      if (deflated && deflated.length < rawBytes.length) {
+        method = 8; // DEFLATE
+        payload = deflated;
+      }
+    }
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    u32(lv, 0, 0x04034b50);
+    u16(lv, 4, 20);
+    u16(lv, 6, 0x0800);
+    u16(lv, 8, method);
+    u16(lv, 10, dosTime);
+    u16(lv, 12, dosDate);
+    u32(lv, 14, crc);
+    u32(lv, 18, payload.length);
+    u32(lv, 22, rawBytes.length);
+    u16(lv, 26, nameBytes.length);
+    u16(lv, 28, 0);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, payload);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    u32(cv, 0, 0x02014b50);
+    u16(cv, 4, 20);
+    u16(cv, 6, 20);
+    u16(cv, 8, 0x0800);
+    u16(cv, 10, method);
+    u16(cv, 12, dosTime);
+    u16(cv, 14, dosDate);
+    u32(cv, 16, crc);
+    u32(cv, 20, payload.length);
+    u32(cv, 24, rawBytes.length);
+    u16(cv, 28, nameBytes.length);
+    u16(cv, 30, 0);
+    u16(cv, 32, 0);
+    u16(cv, 34, 0);
+    u16(cv, 36, 0);
+    u32(cv, 38, 0);
+    u32(cv, 42, offset);
+    ch.set(nameBytes, 46);
+    centralParts.push(ch);
+
+    offset += lh.length + payload.length;
+  }
+
+  let centralSize = 0;
+  for (const p of centralParts) centralSize += p.length;
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  u32(ev, 0, 0x06054b50);
+  u16(ev, 4, 0);
+  u16(ev, 6, 0);
+  u16(ev, 8, files.length);
+  u16(ev, 10, files.length);
+  u32(ev, 12, centralSize);
+  u32(ev, 16, offset);
+  u16(ev, 20, 0);
+
+  return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+}
+
 export function buildZipBlob(files) {
   const enc = new TextEncoder();
   const { dosTime, dosDate } = dosDateTime();
@@ -144,7 +252,7 @@ function buildXyzCsv(rows) {
  *   includeAnnotations: boolean (default true)
  *   fingerprint: optional car fingerprint summary object
  */
-export function buildSensorLoggerZip(journey, streams, annotations = [], options = {}) {
+function buildSensorLoggerZipFiles(journey, streams, annotations = [], options = {}) {
   const includeImu = options.includeImu !== false;
   const includeMic = options.includeMic !== false;
   const includeAnnotations = options.includeAnnotations !== false;
@@ -227,7 +335,15 @@ export function buildSensorLoggerZip(journey, streams, annotations = [], options
     files.push({ name: 'Annotation.csv', content: annLines.join('\n') + '\n' });
   }
 
-  return buildZipBlob(files);
+  return files;
+}
+
+export function buildSensorLoggerZip(journey, streams, annotations = [], options = {}) {
+  return buildZipBlob(buildSensorLoggerZipFiles(journey, streams, annotations, options));
+}
+
+export async function buildSensorLoggerZipAsync(journey, streams, annotations = [], options = {}) {
+  return buildZipBlobAsync(buildSensorLoggerZipFiles(journey, streams, annotations, options), { compress: true });
 }
 
 /**
@@ -256,9 +372,9 @@ export async function buildBulkJourneysZip(entries, options = {}) {
   files.push({ name: 'manifest.json', content: JSON.stringify(manifest, null, 2) });
   for (const e of entries) {
     const buf = new Uint8Array(await e.blob.arrayBuffer());
-    files.push({ name: e.filename, content: buf });
+    files.push({ name: e.filename, content: buf, storeOnly: true });
   }
-  return buildZipBlob(files);
+  return buildZipBlobAsync(files, { compress: true });
 }
 
 /**

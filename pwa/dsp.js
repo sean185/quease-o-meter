@@ -76,6 +76,14 @@ export class Biquad {
     );
   }
 
+  updateCoeffs(other) {
+    this.b0 = other.b0;
+    this.b1 = other.b1;
+    this.b2 = other.b2;
+    this.a1 = other.a1;
+    this.a2 = other.a2;
+  }
+
   step(x) {
     const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
     this.x2 = this.x1;
@@ -143,15 +151,32 @@ export class LiveMeter {
     this.swaySqEma = 0;
     this.pukeLoad = 0;
     this.lastEmitT = null;
+    this._rateTicks = 0;
+    this._rateShiftStreak = 0;
   }
 
   reconfigureRate(newFs) {
     if (!Number.isFinite(newFs) || newFs < 10) return;
-    if (Math.abs(newFs - this.fs) < 4) return;
+    this._rateTicks++;
+    const relDiff = Math.abs(newFs - this.fs) / Math.max(this.fs, 1);
+    // Allow initial rate lock during first 3s warmup if off by >=4 Hz;
+    // afterwards require a sustained >15% shift for 5 consecutive seconds to ignore thermal/GC jitter.
+    if (this._rateTicks <= 3) {
+      if (Math.abs(newFs - this.fs) < 4) return;
+    } else {
+      if (relDiff <= 0.15) {
+        this._rateShiftStreak = 0;
+        return;
+      }
+      this._rateShiftStreak++;
+      if (this._rateShiftStreak < 5) return;
+      this._rateShiftStreak = 0;
+    }
     this.fs = newFs;
-    this.lpH = Biquad.lowpass(this.cfg.jerk_lpf_hz, newFs);
-    this.swayHp = Biquad.highpass(this.cfg.sway_low_hz, newFs);
-    this.swayLp = Biquad.lowpass(this.cfg.sway_high_hz, newFs);
+    // Update coefficients in-place to preserve Biquad delay lines (avoids artificial sway dips)
+    this.lpH.updateCoeffs(Biquad.lowpass(this.cfg.jerk_lpf_hz, newFs));
+    this.swayHp.updateCoeffs(Biquad.highpass(this.cfg.sway_low_hz, newFs));
+    this.swayLp.updateCoeffs(Biquad.lowpass(this.cfg.sway_high_hz, newFs));
   }
 
   pushSample(tSec, ax, ay, az, gx = null, gy = null, gz = null) {

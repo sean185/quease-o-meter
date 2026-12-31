@@ -23,6 +23,7 @@ import {
 import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js';
 import {
   clearAllData,
+  cleanupOrphanChunks,
   deleteJourney,
   getGarageState,
   getJourney,
@@ -35,13 +36,14 @@ import {
   saveJourney,
   savePref,
   saveRawChunksBatch,
+  stripRawImuForJourney,
   updateJourneyFields
 } from './storage.js';
-import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip, triggerDownload } from './zip-export.js';
+import { buildBulkJourneysZip, buildPrivacySafeSummary, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
 
 const CHUNK_INTERVAL_MS = 10000;
-const round4 = (v) => Math.round(v * 1e4) * 1e-4;
-const round2 = (v) => Math.round(v * 1e2) * 1e-2;
+const round4 = (v) => Math.round(v * 1e4) / 1e4;
+const round2 = (v) => Math.round(v * 1e2) / 1e2;
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function maxOf(arr, floor = 0) {
   let m = floor;
@@ -118,12 +120,63 @@ const TILE_RETRY_COOLDOWN_MS = 15000;
 let reviewReqId = 0;
 let compareReqId = 0;
 let labReqId = 0;
+const tlCacheMap = new WeakMap();
+
+// Lazy ES-module Web Worker for offloading heavy post-ride analysis & ZIP I/O
+let appWorker = null;
+let workerDisabled = false;
+let workerReqSeq = 0;
+const workerPending = new Map();
+
+function getAppWorker() {
+  if (workerDisabled || typeof Worker === 'undefined') return null;
+  if (appWorker) return appWorker;
+  try {
+    appWorker = new Worker('./worker.js', { type: 'module' });
+    appWorker.onmessage = (ev) => {
+      const { id, ok, result, error } = ev.data || {};
+      const entry = workerPending.get(id);
+      if (!entry) return;
+      workerPending.delete(id);
+      if (ok) entry.resolve(result);
+      else entry.reject(new Error(error || 'Worker error'));
+    };
+    appWorker.onerror = () => {
+      workerDisabled = true;
+      for (const [, entry] of workerPending) entry.reject(new Error('Worker unavailable'));
+      workerPending.clear();
+      appWorker = null;
+    };
+    return appWorker;
+  } catch {
+    workerDisabled = true;
+    return null;
+  }
+}
+
+function runWorkerTask(type, payload, transfer = []) {
+  const w = getAppWorker();
+  if (!w) return Promise.reject(new Error('Worker unavailable'));
+  const id = ++workerReqSeq;
+  return new Promise((resolve, reject) => {
+    workerPending.set(id, { resolve, reject });
+    try {
+      w.postMessage({ id, type, payload }, transfer);
+    } catch (err) {
+      workerPending.delete(id);
+      reject(err);
+    }
+  });
+}
 let deleteArmed = false;
 let deleteArmTimer = null;
 let selectMode = false;
 let selectedIds = new Set();
 let multiDelArmed = false;
 let multiDelTimer = null;
+let journeyFilterMode = 'all';
+let journeyFilterVehicle = 'all';
+let journeysPageLimit = 30;
 
 async function loadSgInfra() {
   if (sgInfraCache) return sgInfraCache;
@@ -696,6 +749,18 @@ function formatBytes(bytes) {
 
 let swRegistration = null;
 let pwaMeta = { version: null, cached_at_iso: null };
+let pendingSwWorker = null;
+let swReloadRequested = false;
+
+function maybeShowSwUpdateBanner() {
+  const banner = $('swUpdateBanner');
+  if (!banner) return;
+  if (!pendingSwWorker || activeSession) {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+}
 
 async function readPwaMeta() {
   if (!('caches' in window)) return pwaMeta;
@@ -746,15 +811,32 @@ async function registerServiceWorker() {
   try {
     swRegistration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
     const refreshMeta = async () => { await readPwaMeta(); renderPwaStatus(); };
+    const onWaiting = (w) => {
+      if (!w) return;
+      pendingSwWorker = w;
+      maybeShowSwUpdateBanner();
+    };
     const watchWorker = (w) => {
       if (!w) return;
       w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) {
+          onWaiting(w);
+        }
         if (w.state === 'installed' || w.state === 'activated') refreshMeta();
       });
     };
-    watchWorker(swRegistration.installing || swRegistration.waiting);
+    if (swRegistration.waiting && navigator.serviceWorker.controller) {
+      onWaiting(swRegistration.waiting);
+    }
+    watchWorker(swRegistration.installing);
     swRegistration.addEventListener('updatefound', () => watchWorker(swRegistration.installing));
-    navigator.serviceWorker.addEventListener('controllerchange', refreshMeta);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (swReloadRequested) {
+        window.location.reload();
+        return;
+      }
+      refreshMeta();
+    });
     await refreshMeta();
   } catch {
     if ($('connPill')) {
@@ -923,12 +1005,75 @@ async function renderSavedList() {
   resetMultiDelArm();
 
   const box = $('savedList');
+  const filterBar = $('journeysFilterBar');
+  const loadMoreBtn = $('btnLoadMoreJourneys');
   if (list.length === 0) {
+    if (filterBar) filterBar.classList.add('hidden');
+    if (loadMoreBtn) loadMoreBtn.classList.add('hidden');
     box.innerHTML = '<p class="sub">No journeys saved on this device yet.</p>';
     return;
   }
+
+  // Build compact mode & vehicle filter chips when multiple modes or vehicles exist
+  const modes = Array.from(new Set(list.map((j) => j.mode).filter(Boolean)));
+  const vehicles = Array.from(new Set(list.filter((j) => j.mode === 'car' && j.vehicle_name).map((j) => j.vehicle_name)));
+  if (journeyFilterMode !== 'all' && !modes.includes(journeyFilterMode)) journeyFilterMode = 'all';
+  if (journeyFilterVehicle !== 'all' && !vehicles.includes(journeyFilterVehicle)) journeyFilterVehicle = 'all';
+
+  if (filterBar) {
+    const showFilters = modes.length >= 2 || vehicles.length >= 2;
+    filterBar.classList.toggle('hidden', !showFilters);
+    if (showFilters) {
+      filterBar.innerHTML = '';
+      const addChip = (label, active, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `btn-mini${active ? ' active-pill' : ''}`;
+        b.textContent = label;
+        b.addEventListener('click', onClick);
+        filterBar.appendChild(b);
+      };
+      addChip('All', journeyFilterMode === 'all' && journeyFilterVehicle === 'all', () => {
+        journeyFilterMode = 'all'; journeyFilterVehicle = 'all'; journeysPageLimit = 30; renderSavedList();
+      });
+      if (modes.length >= 2) {
+        for (const m of modes) {
+          addChip(m[0].toUpperCase() + m.slice(1), journeyFilterMode === m && journeyFilterVehicle === 'all', () => {
+            journeyFilterMode = m; journeyFilterVehicle = 'all'; journeysPageLimit = 30; renderSavedList();
+          });
+        }
+      }
+      if (vehicles.length >= 2) {
+        for (const v of vehicles) {
+          addChip(v, journeyFilterVehicle === v, () => {
+            journeyFilterMode = 'car'; journeyFilterVehicle = v; journeysPageLimit = 30; renderSavedList();
+          });
+        }
+      }
+    }
+  }
+
+  const filtered = list.filter((j) => {
+    if (journeyFilterMode !== 'all' && j.mode !== journeyFilterMode) return false;
+    if (journeyFilterVehicle !== 'all' && j.vehicle_name !== journeyFilterVehicle) return false;
+    return true;
+  });
+  const visible = filtered.slice(0, journeysPageLimit);
+  if (loadMoreBtn) {
+    const remaining = filtered.length - visible.length;
+    loadMoreBtn.classList.toggle('hidden', remaining <= 0);
+    if (remaining > 0) {
+      loadMoreBtn.textContent = `Show more (${remaining} remaining)`;
+      loadMoreBtn.onclick = () => { journeysPageLimit += 30; renderSavedList(); };
+    }
+  }
+
   box.innerHTML = '';
-  for (const j of list) {
+  if (visible.length === 0) {
+    box.innerHTML = '<p class="sub">No journeys match this filter.</p>';
+    return;
+  }
+  for (const j of visible) {
     const dt = formatDateTime(j.started_at_iso);
     const dur = formatDuration(j.duration_s);
     const rate = j.passenger_rating ? ` · ${j.passenger_rating}` : '';
@@ -943,6 +1088,7 @@ async function renderSavedList() {
         </div>
         <div class="journey-meta-row">
           ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
+          ${j.raw_imu_archived ? '<span class="journey-mode-tag">ARCHIVED</span>' : ''}
           <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
           ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
           <span class="mono">${dur}</span>
@@ -1499,7 +1645,7 @@ async function startImu(s) {
       s.source = 'GenericSensor';
 
       if ('GravitySensor' in window) {
-        const gs = new GravitySensor({ frequency: 60 });
+        const gs = new GravitySensor({ frequency: 30 });
         gs.addEventListener('reading', () => {
           if (s.paused) return;
           const t = (performance.now() - s.t0Perf) / 1000;
@@ -1515,7 +1661,7 @@ async function startImu(s) {
       }
 
       if ('Gyroscope' in window) {
-        const gy = new Gyroscope({ frequency: 60 });
+        const gy = new Gyroscope({ frequency: 30 });
         gy.addEventListener('reading', () => {
           if (s.paused) return;
           const t = (performance.now() - s.t0Perf) / 1000;
@@ -1797,108 +1943,26 @@ async function beginRecording({ simulator = false } = {}) {
     }
   }, 1000);
 
+  let flushTickCount = 0;
   s.flushTimer = setInterval(() => {
-    flushBuffers(s).catch(() => {});
+    flushTickCount++;
+    flushBuffers(s).then(() => {
+      // Every 30s (3rd 10s flush), checkpoint an in_progress journey so OS tab-kills don't lose the ride
+      if (flushTickCount % 3 === 0 && activeSession === s) {
+        checkpointRecording(s).catch(() => {});
+      }
+    }).catch(() => {});
   }, CHUNK_INTERVAL_MS);
 }
 
-function logAnnotation(s, text) {
-  const t = (performance.now() - s.t0Perf) / 1000;
-  const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
-  const entry = { time_ns: timeNs, t: Number(t.toFixed(3)), text };
-  if (typeof text === 'string' && text.startsWith('feel_') && Array.isArray(s.timeline) && s.timeline.length) {
-    const meanWin = (winS) => {
-      let sum = 0, cnt = 0;
-      const t0 = t - winS;
-      for (let i = s.timeline.length - 1; i >= 0; i--) {
-        const p = s.timeline[i];
-        if (p.t < t0) break;
-        if (Number.isFinite(p.nausea_proxy)) { sum += p.nausea_proxy; cnt++; }
-      }
-      return cnt > 0 ? Number((sum / cnt).toFixed(1)) : null;
-    };
-    const last = s.timeline[s.timeline.length - 1];
-    entry.q_now = Number.isFinite(last?.nausea_proxy) ? Number(last.nausea_proxy.toFixed(1)) : null;
-    entry.q_30s = meanWin(30);
-    entry.q_120s = meanWin(120);
-  }
-  s.marks.push(entry);
-}
-
-async function pauseRecording(reason = 'paused_manual') {
-  const s = activeSession;
-  if (!s || s.paused) return;
-  s.paused = true;
-  clearHudDim();
-  if (s.audioCtx && s.audioCtx.state === 'running') {
-    s.audioCtx.suspend().catch(() => {});
-  }
-  s.gaps += 1;
-  logAnnotation(s, reason);
-  await flushBuffers(s).catch(() => {});
-  $('recDot').classList.add('paused');
-  $('btnPause').textContent = 'Resume';
-  $('gapBannerText').textContent = reason === 'paused_background' ? 'Paused in background — gap logged' : 'Paused — gap logged';
-  $('gapCountBadge').textContent = `${s.gaps} gap${s.gaps === 1 ? '' : 's'}`;
-  $('gapBanner').classList.remove('hidden');
-}
-
-async function resumeRecording() {
-  const s = activeSession;
-  if (!s || !s.paused) return;
-  s.paused = false;
-  if (s.audioCtx && s.audioCtx.state === 'suspended') {
-    s.audioCtx.resume().catch(() => {});
-  }
-  logAnnotation(s, 'resumed');
-  $('recDot').classList.remove('paused');
-  $('btnPause').textContent = 'Pause';
-  resetHudDimTimer();
-  await acquireWakeLock();
-}
-
-async function cancelRecording() {
-  const s = activeSession;
-  if (!s) return;
-  clearInterval(s.uiTimer);
-  clearInterval(s.flushTimer);
-  clearTimeout(stopArmTimer);
-  clearTimeout(cancelArmTimer);
-  stopArmed = false;
-  cancelArmed = false;
-  clearHudDim();
-  stopSensors(s);
-  await releaseWakeLock();
-  activeSession = null;
-  try {
-    await deleteJourney(s.journeyId);
-  } catch { /* ignore */ }
-  showView('setup');
-  await refreshStorageInfo();
-  await renderSavedList();
-}
-
-async function finishRecording() {
-  const s = activeSession;
-  if (!s) return;
-  clearInterval(s.uiTimer);
-  clearInterval(s.flushTimer);
-  clearTimeout(stopArmTimer);
-  clearTimeout(cancelArmTimer);
-  stopArmed = false;
-  cancelArmed = false;
-  clearHudDim();
-  stopSensors(s);
-  await releaseWakeLock();
-  await flushBuffers(s);
-
+function buildJourneyRecord(s, { inProgress = false } = {}) {
   const durationS = Math.round((performance.now() - s.t0Perf) / 1000);
   const scores = s.timeline.map((p) => p.nausea_proxy);
   const calmCount = s.timeline.filter((p) => p.band === 'calm').length;
   const calmPct = s.timeline.length ? Math.round((calmCount / s.timeline.length) * 100) : 0;
-
-  const journey = {
+  return {
     journey_id: s.journeyId,
+    in_progress: inProgress,
     source: s.source === 'simulator' ? 'pwa_simulator' : 'pwa_live',
     mode: s.mode,
     started_at_iso: s.startedAtIso,
@@ -1933,9 +1997,121 @@ async function finishRecording() {
     passenger_rating: null,
     notes: ''
   };
+}
 
+async function checkpointRecording(s) {
+  if (!s || s.timeline.length < 3) return;
+  await saveJourney(buildJourneyRecord(s, { inProgress: true }), s.timeline);
+}
+
+function logAnnotation(s, text) {
+  const t = (performance.now() - s.t0Perf) / 1000;
+  const timeNs = Math.round((s.t0EpochMs + t * 1000) * 1e6);
+  const entry = { time_ns: timeNs, t: Number(t.toFixed(3)), text };
+  if (typeof text === 'string' && text.startsWith('feel_') && Array.isArray(s.timeline) && s.timeline.length) {
+    const meanWin = (winS) => {
+      let sum = 0, cnt = 0;
+      const t0 = t - winS;
+      for (let i = s.timeline.length - 1; i >= 0; i--) {
+        const p = s.timeline[i];
+        if (p.t < t0) break;
+        if (Number.isFinite(p.nausea_proxy)) { sum += p.nausea_proxy; cnt++; }
+      }
+      return cnt > 0 ? Number((sum / cnt).toFixed(1)) : null;
+    };
+    const last = s.timeline[s.timeline.length - 1];
+    entry.q_now = Number.isFinite(last?.nausea_proxy) ? Number(last.nausea_proxy.toFixed(1)) : null;
+    entry.q_30s = meanWin(30);
+    entry.q_120s = meanWin(120);
+  }
+  s.marks.push(entry);
+}
+
+async function pauseRecording(reason = 'paused_manual') {
+  const s = activeSession;
+  if (!s || s.paused) return;
+  s.paused = true;
+  clearHudDim();
+  if (s.audioCtx && s.audioCtx.state === 'running') {
+    s.audioCtx.suspend().catch(() => {});
+  }
+  // Stop GPS watchPosition while paused to save battery (restarts on resume)
+  if (s.gpsWatchId !== null) {
+    navigator.geolocation.clearWatch(s.gpsWatchId);
+    s.gpsWatchId = null;
+    if (s.sensorsEnabled.gps) {
+      $('hudGps').textContent = 'GPS PAUSED';
+      $('hudGps').className = 'badge badge-muted';
+    }
+  }
+  s.gaps += 1;
+  logAnnotation(s, reason);
+  await flushBuffers(s).catch(() => {});
+  await checkpointRecording(s).catch(() => {});
+  $('recDot').classList.add('paused');
+  $('btnPause').textContent = 'Resume';
+  $('gapBannerText').textContent = reason === 'paused_background' ? 'Paused in background — gap logged' : 'Paused — gap logged';
+  $('gapCountBadge').textContent = `${s.gaps} gap${s.gaps === 1 ? '' : 's'}`;
+  $('gapBanner').classList.remove('hidden');
+}
+
+async function resumeRecording() {
+  const s = activeSession;
+  if (!s || !s.paused) return;
+  s.paused = false;
+  if (s.audioCtx && s.audioCtx.state === 'suspended') {
+    s.audioCtx.resume().catch(() => {});
+  }
+  if (s.sensorsEnabled.gps && s.source !== 'simulator' && s.gpsWatchId === null) {
+    startGps(s);
+  }
+  logAnnotation(s, 'resumed');
+  $('recDot').classList.remove('paused');
+  $('btnPause').textContent = 'Pause';
+  resetHudDimTimer();
+  await acquireWakeLock();
+}
+
+async function cancelRecording() {
+  const s = activeSession;
+  if (!s) return;
+  clearInterval(s.uiTimer);
+  clearInterval(s.flushTimer);
+  clearTimeout(stopArmTimer);
+  clearTimeout(cancelArmTimer);
+  stopArmed = false;
+  cancelArmed = false;
+  clearHudDim();
+  stopSensors(s);
+  await releaseWakeLock();
+  activeSession = null;
+  try {
+    await deleteJourney(s.journeyId);
+  } catch { /* ignore */ }
+  showView('setup');
+  maybeShowSwUpdateBanner();
+  await refreshStorageInfo();
+  await renderSavedList();
+}
+
+async function finishRecording() {
+  const s = activeSession;
+  if (!s) return;
+  clearInterval(s.uiTimer);
+  clearInterval(s.flushTimer);
+  clearTimeout(stopArmTimer);
+  clearTimeout(cancelArmTimer);
+  stopArmed = false;
+  cancelArmed = false;
+  clearHudDim();
+  stopSensors(s);
+  await releaseWakeLock();
+  await flushBuffers(s);
+
+  const journey = buildJourneyRecord(s, { inProgress: false });
   await saveJourney(journey, s.timeline);
   activeSession = null;
+  maybeShowSwUpdateBanner();
   if (window.history?.replaceState) {
     window.history.replaceState({ view: 'journeys' }, '', '#journeys');
   }
@@ -1983,15 +2159,15 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     c.width = targetW;
     c.height = targetH;
   }
-  const ctx = c.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
+  const mainCtx = c.getContext('2d');
+  mainCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  mainCtx.clearRect(0, 0, W, H);
 
   if (!timeline || timeline.length < 2) {
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Not enough timeline samples', W / 2, H / 2);
+    mainCtx.fillStyle = cssVar('--muted');
+    mainCtx.font = '12px system-ui, sans-serif';
+    mainCtx.textAlign = 'center';
+    mainCtx.fillText('Not enough timeline samples', W / 2, H / 2);
     return;
   }
 
@@ -2005,6 +2181,19 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   const yScore = (s) => pad.t + ph - (Math.max(0, Math.min(100, s)) / 100) * ph;
   const ySpd = (k) => pad.t + ph - (Math.max(0, Math.min(110, k)) / 110) * ph;
   const yMic = (db) => pad.t + ph - ((Math.max(-70, Math.min(-10, db)) + 70) / 60) * ph;
+
+  // Offscreen static-layer cache: scrubbing & playback blit cached curves and draw ONLY the playhead
+  const cacheKey = `${activeReviewId || ''}|${W}x${H}@${dpr}|${pbState.tlOverlay}|${pbState.showTrimmed}|${currentTheme}|${palettePref}|${timeline.length}|${events?.length || 0}|${annotations?.length || 0}|${handlingWindows?.length || 0}|${pbState.buildup?.[pbState.buildup.length - 1] ?? ''}`;
+  let cached = tlCacheMap.get(c);
+  if (!cached || cached.key !== cacheKey) {
+    const off = cached?.off || document.createElement('canvas');
+    if (off.width !== targetW || off.height !== targetH) {
+      off.width = targetW;
+      off.height = targetH;
+    }
+    const ctx = off.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
 
   // 1. Comfort zone bands (Calm 0-30, Watch 30-60, Rough 60-100)
   ctx.fillStyle = 'rgba(52, 211, 153, 0.06)';
@@ -2212,19 +2401,25 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     ctx.arc(x, pad.t - 6, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
+    cached = { key: cacheKey, off };
+    tlCacheMap.set(c, cached);
+  }
+
+  // Blit cached static timeline layer in 1 drawImage call
+  mainCtx.drawImage(cached.off, 0, 0, W, H);
 
   // 10. Live playhead line + dot on QScore curve
   if (playheadT !== null && Number.isFinite(playheadT)) {
     const px = xOf(playheadT);
     const curPt = timeline[pbState.idx] || timeline[0];
     const py = yScore(curPt.nausea_proxy ?? 0);
-    ctx.strokeStyle = cssVar('--fg');
-    ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
-    ctx.fillStyle = cssVar('--accent');
-    ctx.strokeStyle = cssVar('--bg');
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    mainCtx.strokeStyle = cssVar('--fg');
+    mainCtx.lineWidth = 1.8;
+    mainCtx.beginPath(); mainCtx.moveTo(px, pad.t); mainCtx.lineTo(px, pad.t + ph); mainCtx.stroke();
+    mainCtx.fillStyle = cssVar('--accent');
+    mainCtx.strokeStyle = cssVar('--bg');
+    mainCtx.lineWidth = 2;
+    mainCtx.beginPath(); mainCtx.arc(px, py, 5, 0, Math.PI * 2); mainCtx.fill(); mainCtx.stroke();
 
     // Auto-scroll zoomed viewport gently during active playback
     if (pbState.playing && zFactor > 1) {
@@ -2527,69 +2722,26 @@ async function openReview(journeyId, { push = true } = {}) {
   $('exportMsg').classList.add('hidden');
   resetDeleteArm();
 
-  // Show screen immediately, then fill on-device analysis cards
+  // Show screen immediately, then run two-phase load:
+  // Phase 1 (~20ms): GPS + infra so Route Map, Timeline & Playback work instantaneously.
+  // Phase 2 (async Worker): raw IMU streams for FFT, Events, Fingerprint & Verdict.
   renderReviewTimeline(timeline, journey.annotations, [], journey.duration_s);
   showView('review', { push, journeyId });
 
-  const [accel, gravity, gyro, loc, infra] = await Promise.all([
-    getRawStreamRows(journeyId, 'accel'),
-    getRawStreamRows(journeyId, 'gravity'),
-    getRawStreamRows(journeyId, 'gyro'),
+  const archBtn = $('btnArchiveImu');
+  if (archBtn) archBtn.classList.toggle('hidden', !!journey.raw_imu_archived);
+
+  const [loc, infra] = await Promise.all([
     getRawStreamRows(journeyId, 'loc'),
     loadSgInfra()
   ]);
   if (reqId !== reviewReqId) return;
-  // Apply active calibrated deadband / DSP config on demand in memory (non-destructive)
-  const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
-  const curDb = meterConfig.noise_deadband_ms2 ?? 0;
-  let activeTimeline = timeline;
-  if (Math.abs(curDb - recDb) > 1e-4 && accel.length >= 10) {
-    const recomputed = replayTimelineFromRaw(accel, gravity, timeline, meterConfig);
-    if (recomputed && recomputed.length > 0) {
-      activeTimeline = recomputed;
-      const sc = activeTimeline.map((p) => p.nausea_proxy);
-      const calmN = activeTimeline.filter((p) => p.band === 'calm').length;
-      const calmPct = Math.round((calmN / activeTimeline.length) * 100);
-      const p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
-      $('revCalm').textContent = `${calmPct}%`;
-      $('revP50').textContent = `${p50}`;
-      $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
-    }
-  }
 
-  // Precompute shared gravity projection + sampling audit once (avoids 4x splitVertHoriz + 2x auditSampling)
-  const precomputed = accel.length >= 10
-    ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
-    : null;
   const cleanLoc = filterAccurateGps(loc);
   const mapCanvas = $('revMapCanvas');
   const mapFit = cleanLoc.length >= 2
     ? fitCameraForLocs(cleanLoc, mapCanvas?.width || 640, mapCanvas?.height || 360)
     : null;
-
-  const handlingWindows = detectHandlingWindows(gravity, gyro);
-  const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
-  const rawEvents = detectEvents(accel, gravity, activeTimeline, { precomputed });
-  const allEvents = annotateEventsWithInfra(rawEvents, cleanLoc, infra, 35);
-  const events = pbState.showTrimmed && handlingWindows.length
-    ? allEvents.filter((e) => !isHandled(e.t))
-    : allEvents;
-  const trimBtn = $('btnTrimToggle');
-  if (trimBtn) {
-    trimBtn.classList.toggle('hidden', handlingWindows.length === 0);
-    trimBtn.textContent = pbState.showTrimmed ? `Trimmed (${handlingWindows.length})` : `Raw (${handlingWindows.length})`;
-    trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
-  }
-  const vib = computeVibBands(accel, gravity, { precomputed });
-  let ds = { available: false, label: 'OFF' };
-  if (driverStyleEnabled) {
-    ds = computeDriverStyle(accel, gravity, { precomputed });
-    $('revDriverStyle').textContent = ds.label;
-    $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
-  } else {
-    $('revDriverStyle').textContent = 'OFF';
-    $('revDriverJerk').textContent = 'Disabled in Settings';
-  }
   const ep = (garageState?.epochs || []).find((e) => e.epoch_id === journey.loadout_epoch_id);
   $('revEpoch').textContent = ep ? ep.label : (journey.loadout_epoch_id || 'Baseline');
   stopPlayback();
@@ -2598,30 +2750,144 @@ async function openReview(journeyId, { push = true } = {}) {
   pbState.camLon = null;
   pbState.camZ = null;
   pbState.follow = true;
-  pbState.buildup = recomputeBuildup(activeTimeline, meterConfig);
+  pbState.buildup = recomputeBuildup(timeline, meterConfig);
   $('pbFollowBtn').classList.add('active-pill');
   $('revMapProvider').value = defaultMapProvider;
 
-  const placement = journey.mount_placement || 'console_rigid';
-  const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra });
-  const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, pbState.buildup);
   const coarseGpsCount = loc.length - cleanLoc.length;
   if (journey.sensors_enabled?.gps && coarseGpsCount > 0) {
     $('revGpsStat').textContent = `${st.loc?.rows || loc.length} pts · ${coarseGpsCount} coarse (>${MAX_GPS_PLOT_ACCURACY_M} m) filtered`;
   }
-  const micShift = detectMicRouteShift(activeTimeline);
+  renderQScaleList($('revQScaleList'), journey?.summary?.p50_score ?? null);
+
+  // Instant Phase-1 playback & map paint
+  lastReviewData = {
+    journey, loc, cleanLoc, mapFit, timeline,
+    events: journey.archived_events || [],
+    allEvents: journey.archived_events || [],
+    infra, handlingWindows: [],
+    fingerprint: journey.archived_fingerprint || null,
+    verdict: journey.archived_verdict || null,
+    rideIso: journey.archived_ride_iso || null
+  };
+  renderPlaybackFrame();
+
+  // If raw IMU was archived to save space, render stored summaries & finish immediately
+  if (journey.raw_imu_archived) {
+    const verdict = journey.archived_verdict || buildJourneyVerdict(journey, timeline, journey.archived_events || [], journey.archived_fingerprint || null, null, pbState.buildup);
+    renderReviewVerdict(verdict);
+    renderReviewFingerprint(journey.archived_fingerprint || { available: false, reason: 'Raw IMU archived to save space.' });
+    const rideIso = journey.archived_ride_iso || computeRideIsolation(journey.archived_fingerprint);
+    const isoEl = $('revRideIso');
+    if (isoEl) {
+      isoEl.textContent = rideIso?.available ? `${rideIso.score}` : '--';
+      isoEl.className = `kpi-val mono ${rideIso?.available ? `text-${rideIso.tone}` : ''}`;
+    }
+    renderReviewEvents(journey.archived_events || []);
+    renderReviewVib({ available: false, reason: 'Raw IMU archived to save space (1 Hz timeline & map preserved).' });
+    return;
+  }
+
+  // Phase 2: Load raw IMU streams and offload heavy DSP/FFT/fingerprint analysis to Web Worker
+  const [accel, gravity, gyro] = await Promise.all([
+    getRawStreamRows(journeyId, 'accel'),
+    getRawStreamRows(journeyId, 'gravity'),
+    getRawStreamRows(journeyId, 'gyro')
+  ]);
+  if (reqId !== reviewReqId) return;
+
+  let analysisRes = null;
+  try {
+    analysisRes = await runWorkerTask('analyzeReview', {
+      journey,
+      timeline,
+      accel,
+      gravity,
+      gyro,
+      loc,
+      infra,
+      meterConfig,
+      driverStyleEnabled,
+      showTrimmed: pbState.showTrimmed
+    });
+  } catch {
+    const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
+    const curDb = meterConfig.noise_deadband_ms2 ?? 0;
+    let activeTimeline = timeline;
+    let timelineRecomputed = false;
+    let calmPct = null, p50 = null;
+    if (Math.abs(curDb - recDb) > 1e-4 && accel.length >= 10) {
+      const recomputed = replayTimelineFromRaw(accel, gravity, timeline, meterConfig);
+      if (recomputed && recomputed.length > 0) {
+        activeTimeline = recomputed;
+        timelineRecomputed = true;
+        const sc = activeTimeline.map((p) => p.nausea_proxy);
+        const calmN = activeTimeline.filter((p) => p.band === 'calm').length;
+        calmPct = Math.round((calmN / activeTimeline.length) * 100);
+        p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
+      }
+    }
+    const precomputed = accel.length >= 10
+      ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
+      : null;
+    const handlingWindows = detectHandlingWindows(gravity, gyro);
+    const isHandled = (t) => handlingWindows.some((w) => t >= w.start_s && t <= w.end_s);
+    const rawEvents = detectEvents(accel, gravity, activeTimeline, { precomputed });
+    const allEvents = annotateEventsWithInfra(rawEvents, cleanLoc, infra, 35);
+    const events = pbState.showTrimmed && handlingWindows.length
+      ? allEvents.filter((e) => !isHandled(e.t))
+      : allEvents;
+    const vib = computeVibBands(accel, gravity, { precomputed });
+    const ds = driverStyleEnabled ? computeDriverStyle(accel, gravity, { precomputed }) : { available: false, label: 'OFF' };
+    const buildup = recomputeBuildup(activeTimeline, meterConfig);
+    const placement = journey.mount_placement || 'console_rigid';
+    const fingerprint = computeCarFingerprint(accel, gravity, gyro, loc, { mountPlacement: placement, precomputed, infra });
+    const verdict = buildJourneyVerdict(journey, activeTimeline, events, fingerprint, ds, buildup);
+    const rideIso = computeRideIsolation(fingerprint);
+    const micShift = detectMicRouteShift(activeTimeline);
+    analysisRes = {
+      activeTimeline, timelineRecomputed, calmPct, p50, handlingWindows, allEvents, events,
+      vib, ds, buildup, fingerprint, verdict, rideIso, cleanLoc, coarseGpsCount, micShift
+    };
+  }
+  if (reqId !== reviewReqId) return;
+
+  const {
+    activeTimeline, timelineRecomputed, calmPct, p50, handlingWindows, allEvents, events,
+    vib, ds, buildup, fingerprint, verdict, rideIso, micShift
+  } = analysisRes;
+
+  if (timelineRecomputed) {
+    const curDb = meterConfig.noise_deadband_ms2 ?? 0;
+    $('revCalm').textContent = `${calmPct}%`;
+    $('revP50').textContent = `${p50}`;
+    $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
+  }
+
+  const trimBtn = $('btnTrimToggle');
+  if (trimBtn) {
+    trimBtn.classList.toggle('hidden', handlingWindows.length === 0);
+    trimBtn.textContent = pbState.showTrimmed ? `Trimmed (${handlingWindows.length})` : `Raw (${handlingWindows.length})`;
+    trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
+  }
+  if (driverStyleEnabled) {
+    $('revDriverStyle').textContent = ds.label;
+    $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
+  } else {
+    $('revDriverStyle').textContent = 'OFF';
+    $('revDriverJerk').textContent = 'Disabled in Settings';
+  }
+  pbState.buildup = buildup;
   if (journey.sensors_enabled?.mic && micShift.shifted) {
     $('revMicStat').textContent = `${st.mic?.hz || 0} Hz · route flip ${micShift.step_db > 0 ? '+' : ''}${micShift.step_db} dB @ ${micShift.at_mmss} (not comparable)`;
   }
   renderReviewVerdict(verdict);
   renderReviewFingerprint(fingerprint);
-  const rideIso = computeRideIsolation(fingerprint);
   const isoEl = $('revRideIso');
   if (isoEl) {
     isoEl.textContent = rideIso.available ? `${rideIso.score}` : '--';
     isoEl.className = `kpi-val mono ${rideIso.available ? `text-${rideIso.tone}` : ''}`;
   }
-  renderQScaleList($('revQScaleList'), journey?.summary?.p50_score ?? null);
 
   lastReviewData = { journey, loc, cleanLoc, mapFit, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
   renderPlaybackFrame();
@@ -2871,7 +3137,7 @@ async function runStationaryCalibration() {
       la.start();
       sensors.push(la);
       if ('GravitySensor' in window) {
-        const gs = new GravitySensor({ frequency: 60 });
+        const gs = new GravitySensor({ frequency: 30 });
         gs.addEventListener('reading', () => {
           latestG = { x: gs.x || 0, y: gs.y || 0, z: gs.z || 0 };
           gravZ.push(gs.z || 0);
@@ -3041,12 +3307,21 @@ async function renderCompare() {
   ]);
   if (reqId !== compareReqId || !resA.journey || !resB.journey) return;
 
-  // Forced shared 40 Hz uniform grid + Layer 1 steady-cruise & hump gating for cross-car parity
+  // Forced shared 40 Hz uniform grid + Layer 1 steady-cruise & hump gating for cross-car parity (offloaded to Worker)
   const infra = await loadSgInfra();
-  const fpA = accA.length >= 256 ? computeCarFingerprint(accA, grvA, gyrA, locA, { targetFs: 40, mountPlacement: resA.journey.mount_placement || 'console_rigid', infra }) : null;
-  const fpB = accB.length >= 256 ? computeCarFingerprint(accB, grvB, gyrB, locB, { targetFs: 40, mountPlacement: resB.journey.mount_placement || 'console_rigid', infra }) : null;
-
-  const cmp = compareJourneys(resA.journey, resB.journey, { fpA, fpB, cfg: meterConfig });
+  if (reqId !== compareReqId) return;
+  let cmp;
+  try {
+    ({ cmp } = await runWorkerTask('analyzeCompare', {
+      journeyA: resA.journey, journeyB: resB.journey,
+      accA, grvA, gyrA, locA, accB, grvB, gyrB, locB, meterConfig, infra
+    }));
+  } catch {
+    const fpA = accA.length >= 256 ? computeCarFingerprint(accA, grvA, gyrA, locA, { targetFs: 40, mountPlacement: resA.journey.mount_placement || 'console_rigid', infra }) : null;
+    const fpB = accB.length >= 256 ? computeCarFingerprint(accB, grvB, gyrB, locB, { targetFs: 40, mountPlacement: resB.journey.mount_placement || 'console_rigid', infra }) : null;
+    cmp = compareJourneys(resA.journey, resB.journey, { fpA, fpB, cfg: meterConfig });
+  }
+  if (reqId !== compareReqId) return;
   const sumEl = $('cmpSummary');
   if (sumEl) {
     const lines = [cmp.q_delta?.summary, cmp.ride_note].filter(Boolean);
@@ -3865,18 +4140,29 @@ async function exportActiveReviewZip(opts = {}) {
     gpsMode !== 'none' ? getRawStreamRows(activeReviewId, 'loc') : Promise.resolve([]),
     includeMic ? getRawStreamRows(activeReviewId, 'mic') : Promise.resolve([])
   ]);
-  const blob = buildSensorLoggerZip(
-    journey,
-    { accel, gravity, gyro, loc, mic },
-    journey.annotations || [],
-    {
-      includeImu,
-      gpsMode,
-      includeMic,
-      includeAnnotations,
-      fingerprint: lastReviewData?.fingerprint || null
-    }
-  );
+  const zipOpts = {
+    includeImu,
+    gpsMode,
+    includeMic,
+    includeAnnotations,
+    fingerprint: lastReviewData?.fingerprint || null
+  };
+  let blob;
+  try {
+    ({ blob } = await runWorkerTask('exportZip', {
+      journey,
+      streams: { accel, gravity, gyro, loc, mic },
+      annotations: journey.annotations || [],
+      options: zipOpts
+    }));
+  } catch {
+    blob = await buildSensorLoggerZipAsync(
+      journey,
+      { accel, gravity, gyro, loc, mic },
+      journey.annotations || [],
+      zipOpts
+    );
+  }
   const stamp = localFilenameStamp(journey.started_at_iso);
   const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
   const filename = `queaseometer_${stamp}${suffix}.zip`;
@@ -4852,35 +5138,55 @@ $('btnToggleSelect').addEventListener('click', async () => {
 
 async function importSingleZip(file) {
   const buf = await file.arrayBuffer();
-  const { meta, streams, annotations } = await parseJourneyZip(buf, file.name);
-  const cfg = { ...DEFAULT_METER_CONFIG, ...(meta.meter_config || meterConfig) };
-  const timeline = replayTimelineFromRaw(streams.accel, streams.gravity, [], cfg) || [];
-
-  // Attach nearest GPS speed (km/h) and Mic dBFS without inventing 0 for missing data
-  const loc = streams.loc || [];
-  const mic = streams.mic || [];
-  let li = 0;
-  let mi = 0;
-  for (const pt of timeline) {
-    if (loc.length > 0) {
-      while (li + 1 < loc.length && Math.abs(loc[li + 1].t - pt.t) <= Math.abs(loc[li].t - pt.t)) li++;
-      const l = loc[li];
-      pt.speed_kmh = (Math.abs(l.t - pt.t) <= 5.0 && l.speed !== null && l.speed >= 0)
-        ? Number((l.speed * 3.6).toFixed(1))
-        : null;
-    } else {
-      pt.speed_kmh = null;
+  let parsed;
+  try {
+    parsed = await runWorkerTask('importZip', { arrayBuffer: buf, filename: file.name, meterConfig }, [buf]);
+  } catch {
+    const freshBuf = buf.byteLength ? buf : await file.arrayBuffer();
+    const { meta, streams, annotations } = await parseJourneyZip(freshBuf, file.name);
+    const cfg = { ...DEFAULT_METER_CONFIG, ...(meta.meter_config || meterConfig) };
+    const timeline = replayTimelineFromRaw(streams.accel, streams.gravity, [], cfg) || [];
+    const loc = streams.loc || [];
+    const mic = streams.mic || [];
+    let li = 0, mi = 0;
+    for (const pt of timeline) {
+      if (loc.length > 0) {
+        while (li + 1 < loc.length && Math.abs(loc[li + 1].t - pt.t) <= Math.abs(loc[li].t - pt.t)) li++;
+        const l = loc[li];
+        pt.speed_kmh = (Math.abs(l.t - pt.t) <= 5.0 && l.speed !== null && l.speed >= 0) ? Number((l.speed * 3.6).toFixed(1)) : null;
+      } else pt.speed_kmh = null;
+      if (mic.length > 0) {
+        while (mi + 1 < mic.length && Math.abs(mic[mi + 1].t - pt.t) <= Math.abs(mic[mi].t - pt.t)) mi++;
+        const m = mic[mi];
+        pt.dbfs = (Math.abs(m.t - pt.t) <= 2.0 && m.dbfs !== null) ? Number(m.dbfs.toFixed(1)) : null;
+      } else pt.dbfs = null;
     }
-    if (mic.length > 0) {
-      while (mi + 1 < mic.length && Math.abs(mic[mi + 1].t - pt.t) <= Math.abs(mic[mi].t - pt.t)) mi++;
-      const m = mic[mi];
-      pt.dbfs = (Math.abs(m.t - pt.t) <= 2.0 && m.dbfs !== null)
-        ? Number(m.dbfs.toFixed(1))
-        : null;
-    } else {
-      pt.dbfs = null;
-    }
+    const maxT = Math.max(streams.accel.length ? streams.accel[streams.accel.length - 1].t : 0, timeline.length ? timeline[timeline.length - 1].t : 0);
+    const durationS = Math.max(1, Math.round(maxT));
+    const scores = timeline.map((p) => p.nausea_proxy);
+    const calmCount = timeline.filter((p) => p.band === 'calm').length;
+    const calmPct = timeline.length ? Math.round((calmCount / timeline.length) * 100) : 0;
+    const gapsLogged = annotations.filter((a) => /pause|background|gap/i.test(a.text)).length;
+    parsed = {
+      meta, streams, annotations, timeline, cfg, durationS,
+      streamStats: {
+        accel: computeStreamStats(streams.accel.map((r) => r.t)),
+        gravity: computeStreamStats(streams.gravity.map((r) => r.t)),
+        gyro: computeStreamStats(streams.gyro.map((r) => r.t)),
+        loc: computeStreamStats(streams.loc.map((r) => r.t)),
+        mic: computeStreamStats(streams.mic.map((r) => r.t))
+      },
+      summary: {
+        samples_emitted: timeline.length,
+        calm_pct: calmPct,
+        p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
+        p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
+        max_score: Number(maxOf(scores, 0).toFixed(1)),
+        gaps_logged: gapsLogged
+      }
+    };
   }
+  const { meta, streams, annotations, timeline, cfg, durationS, streamStats, summary } = parsed;
 
   // Derive started_at_iso from Metadata.json or filename timestamp (queaseometer_YYYY-MM-DD_HH-MM-SS.zip)
   let startedAtIso = meta.recordingTime || null;
@@ -4893,11 +5199,6 @@ async function importSingleZip(file) {
   }
   if (!startedAtIso) startedAtIso = new Date().toISOString();
 
-  const maxT = Math.max(
-    streams.accel.length ? streams.accel[streams.accel.length - 1].t : 0,
-    timeline.length ? timeline[timeline.length - 1].t : 0
-  );
-  const durationS = Math.max(1, Math.round(maxT));
   const startedMs = new Date(startedAtIso).getTime() || Date.now();
   const journeyId = `imp_${startedMs}_${durationS}`;
 
@@ -4912,11 +5213,6 @@ async function importSingleZip(file) {
     }
     await saveRawChunksBatch(batch);
   }
-
-  const scores = timeline.map((p) => p.nausea_proxy);
-  const calmCount = timeline.filter((p) => p.band === 'calm').length;
-  const calmPct = timeline.length ? Math.round((calmCount / timeline.length) * 100) : 0;
-  const gapsLogged = annotations.filter((a) => /pause|background|gap/i.test(a.text)).length;
 
   const journey = {
     journey_id: journeyId,
@@ -4940,21 +5236,8 @@ async function importSingleZip(file) {
     meter_config: cfg,
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
     vehicle_name: garageState?.vehicle_name || 'BYD M6',
-    stream_stats: {
-      accel: computeStreamStats(streams.accel.map((r) => r.t)),
-      gravity: computeStreamStats(streams.gravity.map((r) => r.t)),
-      gyro: computeStreamStats(streams.gyro.map((r) => r.t)),
-      loc: computeStreamStats(streams.loc.map((r) => r.t)),
-      mic: computeStreamStats(streams.mic.map((r) => r.t))
-    },
-    summary: {
-      samples_emitted: timeline.length,
-      calm_pct: calmPct,
-      p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
-      p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
-      max_score: Number(maxOf(scores, 0).toFixed(1)),
-      gaps_logged: gapsLogged
-    },
+    stream_stats: streamStats,
+    summary,
     annotations,
     passenger_rating: meta.passenger_rating || null,
     notes: meta.notes || ''
@@ -5101,12 +5384,22 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
         gpsMode !== 'none' ? getRawStreamRows(id, 'loc') : Promise.resolve([]),
         includeMic ? getRawStreamRows(id, 'mic') : Promise.resolve([])
       ]);
-      const blob = buildSensorLoggerZip(
-        journey,
-        { accel, gravity, gyro, loc, mic },
-        journey.annotations || [],
-        { includeImu, gpsMode, includeMic, includeAnnotations }
-      );
+      let blob;
+      try {
+        ({ blob } = await runWorkerTask('exportZip', {
+          journey,
+          streams: { accel, gravity, gyro, loc, mic },
+          annotations: journey.annotations || [],
+          options: { includeImu, gpsMode, includeMic, includeAnnotations }
+        }));
+      } catch {
+        blob = await buildSensorLoggerZipAsync(
+          journey,
+          { accel, gravity, gyro, loc, mic },
+          journey.annotations || [],
+          { includeImu, gpsMode, includeMic, includeAnnotations }
+        );
+      }
       const stamp = localFilenameStamp(journey.started_at_iso);
       const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
       let fname = `queaseometer_${stamp}${suffix}.zip`;
@@ -5224,6 +5517,64 @@ async function seedSampleJourneyIfFirstInstall() {
   }
 }
 
+$('btnArchiveImu')?.addEventListener('click', async () => {
+  if (!activeReviewId || !lastReviewData) return;
+  const ok = window.confirm('Strip raw 60 Hz IMU chunks to free ~95% of this ride\'s storage? Keeps 1 Hz timeline, GPS map, verdict, and Ride Isolation summary.');
+  if (!ok) return;
+  const patch = {
+    archived_verdict: lastReviewData.verdict || null,
+    archived_fingerprint: lastReviewData.fingerprint || null,
+    archived_ride_iso: lastReviewData.rideIso || null,
+    archived_events: lastReviewData.events || []
+  };
+  const freed = await stripRawImuForJourney(activeReviewId, patch);
+  $('btnArchiveImu')?.classList.add('hidden');
+  const msg = $('exportMsg');
+  if (msg) {
+    msg.textContent = `Archived raw IMU (${freed} chunks freed). 1 Hz timeline, map & summary preserved.`;
+    msg.classList.remove('hidden');
+  }
+  await refreshStorageInfo();
+  await renderSavedList();
+});
+
+$('btnSwReload')?.addEventListener('click', () => {
+  if (pendingSwWorker) {
+    swReloadRequested = true;
+    pendingSwWorker.postMessage({ type: 'SKIP_WAITING' });
+  } else {
+    window.location.reload();
+  }
+});
+$('btnSwDismiss')?.addEventListener('click', () => {
+  $('swUpdateBanner')?.classList.add('hidden');
+});
+
+async function checkInterruptedRidesAndOrphans() {
+  cleanupOrphanChunks().catch(() => {});
+  const list = await listJourneys();
+  const interrupted = list.find((j) => j.in_progress === true);
+  const banner = $('recoveryBanner');
+  if (!interrupted || !banner) return;
+  const txt = $('recoveryText');
+  if (txt) {
+    txt.textContent = `Interrupted ride from ${formatDateTime(interrupted.started_at_iso)} (${formatDuration(interrupted.duration_s)})`;
+  }
+  banner.classList.remove('hidden');
+  $('btnRecoverRide').onclick = async () => {
+    await updateJourneyFields(interrupted.journey_id, { in_progress: false });
+    banner.classList.add('hidden');
+    await renderSavedList();
+    await openReview(interrupted.journey_id);
+  };
+  $('btnDiscardRide').onclick = async () => {
+    await deleteJourney(interrupted.journey_id);
+    banner.classList.add('hidden');
+    await refreshStorageInfo();
+    await renderSavedList();
+  };
+}
+
 // Boot
 (async function init() {
   await registerServiceWorker();
@@ -5288,6 +5639,7 @@ async function seedSampleJourneyIfFirstInstall() {
   }
   updatePreflight();
   await seedSampleJourneyIfFirstInstall();
+  await checkInterruptedRidesAndOrphans();
   await refreshStorageInfo();
   await renderSavedList();
 

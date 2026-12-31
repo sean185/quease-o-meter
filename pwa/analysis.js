@@ -84,28 +84,55 @@ export function detectEvents(accelRows, gravityRows, timeline, opts = {}) {
     }
   }
 
-  // Sort strongest within each type first, then merge nearby duplicates of the same type
-  candidates.sort((a, b) => b.value - a.value);
-  const kept = [];
+  // Rank and deduplicate per event type so QScore peaks (30-100 Q) never crowd out
+  // bumps/surges (2-15 m/s^2). Allocate balanced per-type quotas, then backfill unused slots.
+  const byType = { bump: [], surge: [], qpeak: [] };
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i];
-    let dup = false;
-    for (let j = 0; j < kept.length; j++) {
-      if (kept[j].type === c.type && Math.abs(kept[j].t - c.t) < mergeS) {
-        dup = true;
-        break;
-      }
-    }
-    if (dup) continue;
-    if (c.type === 'bump') {
-      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'bump', label: 'Vertical Bump', value: Number(c.value.toFixed(2)), unit: 'm/s²' });
-    } else if (c.type === 'surge') {
-      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'surge', label: 'Horiz Surge / Brake', value: Number(c.value.toFixed(2)), unit: 'm/s²' });
-    } else {
-      kept.push({ t: c.t, mmss: formatMmss(c.t), type: 'qpeak', label: c.value >= 60 ? 'Rough QScore Peak' : 'Watch QScore Peak', value: Number(c.value.toFixed(1)), unit: 'Q' });
-    }
-    if (kept.length >= maxEvents) break;
+    if (byType[c.type]) byType[c.type].push(c);
   }
+  const dedupeType = (list) => {
+    list.sort((a, b) => b.value - a.value);
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      let dup = false;
+      for (let j = 0; j < out.length; j++) {
+        if (Math.abs(out[j].t - c.t) < mergeS) { dup = true; break; }
+      }
+      if (!dup) out.push(c);
+    }
+    return out;
+  };
+  const deduped = {
+    bump: dedupeType(byType.bump),
+    surge: dedupeType(byType.surge),
+    qpeak: dedupeType(byType.qpeak)
+  };
+  const quota = Math.max(1, Math.floor(maxEvents / 3));
+  const selected = [];
+  const leftovers = [];
+  for (const type of ['bump', 'surge', 'qpeak']) {
+    const list = deduped[type];
+    for (let i = 0; i < list.length; i++) {
+      if (i < quota) selected.push(list[i]);
+      else leftovers.push({ ...list[i], rank: i });
+    }
+  }
+  // Fill any remaining slots round-robin by rank across types
+  leftovers.sort((a, b) => a.rank - b.rank || b.value - a.value);
+  for (let i = 0; i < leftovers.length && selected.length < maxEvents; i++) {
+    selected.push(leftovers[i]);
+  }
+  const kept = selected.slice(0, maxEvents).map((c) => {
+    if (c.type === 'bump') {
+      return { t: c.t, mmss: formatMmss(c.t), type: 'bump', label: 'Vertical Bump', value: Number(c.value.toFixed(2)), unit: 'm/s²' };
+    }
+    if (c.type === 'surge') {
+      return { t: c.t, mmss: formatMmss(c.t), type: 'surge', label: 'Horiz Surge / Brake', value: Number(c.value.toFixed(2)), unit: 'm/s²' };
+    }
+    return { t: c.t, mmss: formatMmss(c.t), type: 'qpeak', label: c.value >= 60 ? 'Rough QScore Peak' : 'Watch QScore Peak', value: Number(c.value.toFixed(1)), unit: 'Q' };
+  });
   kept.sort((a, b) => a.t - b.t);
   return kept;
 }
@@ -291,7 +318,7 @@ export function computeVibBands(accelRows, gravityRows, opts = {}) {
   let vert = rawVert;
   let resampled = false;
 
-  const irregular = Math.abs(samp.rate_ratio - 1) > 0.02 || samp.frame_drop_pct > 5;
+  const irregular = samp.rate_ratio > 1.05 || samp.frame_drop_pct > 5;
   if (irregular && samp.mean_hz >= 20) {
     fs = Math.max(20, Math.min(samp.median_hz, Math.floor(samp.mean_hz)));
     const rawTs = new Float64Array(accelRows.length);
@@ -1112,10 +1139,15 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
 
-  const k12_0 = Math.max(1, Math.floor(1.0 / binHz)), k12_1 = Math.min(nBins - 1, Math.ceil(2.0 / binHz));
-  const k24_0 = Math.max(1, Math.floor(2.0 / binHz)), k24_1 = Math.min(nBins - 1, Math.ceil(4.0 / binHz));
-  const k48_0 = Math.max(1, Math.floor(4.0 / binHz)), k48_1 = Math.min(nBins - 1, Math.ceil(8.0 / binHz));
-  const k1020_0 = Math.max(1, Math.floor(10.0 / binHz)), k1020_1 = Math.min(nBins - 1, Math.ceil(Math.min(19.5, effectiveFs * 0.48) / binHz));
+  // Half-open [fLo, fHi) bin ranges so adjacent bands (1-2, 2-4, 4-8 Hz) never double-count boundary bins
+  const bandBins = (fLo, fHi) => [
+    Math.max(1, Math.ceil(fLo / binHz)),
+    Math.min(nBins - 1, Math.ceil(fHi / binHz) - 1)
+  ];
+  const [k12_0, k12_1] = bandBins(1.0, 2.0);
+  const [k24_0, k24_1] = bandBins(2.0, 4.0);
+  const [k48_0, k48_1] = bandBins(4.0, 8.0);
+  const [k1020_0, k1020_1] = bandBins(10.0, Math.min(19.5, effectiveFs * 0.48));
 
   let ahCursor = 0;
   const nAccel = accelRows.length;
@@ -1204,9 +1236,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     for (let k = 0; k < nBins; k++) ms[k] = arr[k] / cnt;
 
     function bandStats(fLo, fHi) {
-      const k0 = Math.max(1, Math.floor(fLo / binHz));
-      const k1 = Math.min(nBins - 1, Math.ceil(fHi / binHz));
-      if (k1 <= k0) return { pk: null, rms: null };
+      const [k0, k1] = bandBins(fLo, fHi);
+      if (k1 < k0) return { pk: null, rms: null };
       let sum = 0, bk = k0;
       for (let k = k0; k <= k1; k++) {
         sum += ms[k];
