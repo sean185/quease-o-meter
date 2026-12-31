@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .audio import _fft_radix2
+from .events import Biquad
 from .loader import interpolate_series, load_recording
 
 VIB_BANDS: List[Tuple[str, float, float]] = [
@@ -56,14 +57,31 @@ def resample_uniform(
     target_fs: float,
     max_gap_s: float = 0.25,
 ) -> Tuple[List[float], List[float]]:
-    """Linearly resample a sorted time series onto a uniform grid at target_fs Hz."""
-    if len(ts) < 2 or target_fs <= 0:
+    """Linearly resample a sorted time series onto a uniform grid at target_fs Hz.
+
+    Applies a zero-phase Butterworth anti-aliasing low-pass filter at 0.45 * target_fs
+    when downsampling (src_fs > 1.1 * target_fs) to prevent 20-45 Hz road texture
+    from aliasing into 8-20 Hz.
+    """
+    n_src = len(ts)
+    if n_src < 2 or target_fs <= 0:
         return list(ts), list(vs)
     t0, t1 = ts[0], ts[-1]
+    span = max(t1 - t0, 1e-6)
+    src_fs = (n_src - 1) / span
+    src_v = vs
+    if src_fs > target_fs * 1.1 and n_src >= 16:
+        fc = max(1.0, min(target_fs * 0.45, src_fs * 0.45))
+        fwd = Biquad.lowpass(fc, src_fs)
+        tmp = [fwd.step(v) for v in vs]
+        bwd = Biquad.lowpass(fc, src_fs)
+        rev = [bwd.step(v) for v in reversed(tmp)]
+        rev.reverse()
+        src_v = rev
     dt = 1.0 / target_fs
     n = int((t1 - t0) / dt) + 1
     grid_t = [t0 + i * dt for i in range(n)]
-    interp = interpolate_series(ts, vs, grid_t, max_gap_s=max_gap_s)
+    interp = interpolate_series(ts, src_v, grid_t, max_gap_s=max_gap_s)
     clean_v = [v if v is not None else 0.0 for v in interp]
     return grid_t, clean_v
 

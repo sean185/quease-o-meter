@@ -4056,6 +4056,32 @@ function paintGarageStatCard(card) {
     $('garCardBars').innerHTML = '';
   }
 
+  const regBox = $('garRegimes');
+  if (regBox) {
+    if (card.regimes?.length) {
+      regBox.innerHTML = `
+        <div class="regime-hdr">
+          <span>Speed-Band Composure</span>
+          <span class="regime-arch">${escapeHtml(card.archetype || 'Building Speed Profile')}</span>
+        </div>
+        <div class="regime-strip">
+          ${card.regimes.map((rg) => `
+            <button type="button" class="regime-cell" data-gar-info="regimes" aria-label="${escapeHtml(rg.label)} ${escapeHtml(rg.speed_band)} ${escapeHtml(rg.status)}">
+              <div class="regime-top">
+                <span class="regime-lbl">${escapeHtml(rg.label)}</span>
+                <strong class="mono regime-score text-${rg.tone}">${rg.score != null ? rg.score : '--'}</strong>
+              </div>
+              <div class="regime-status text-${rg.tone}">${escapeHtml(rg.status)}</div>
+              <div class="mono regime-sub">${escapeHtml(rg.detail)}</div>
+            </button>`).join('')}
+        </div>`;
+      regBox.classList.remove('hidden');
+    } else {
+      regBox.innerHTML = '';
+      regBox.classList.add('hidden');
+    }
+  }
+
   const readyBox = $('garReadiness');
   if (readyBox) {
     if (card.readiness?.bands?.length) {
@@ -4105,8 +4131,8 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
     curEl.classList.remove('hidden');
     sumEl.textContent = 'Chassis comfort scores become reliable once your car has enough clean steady-cruise windows across city roads, expressways, corners, and traffic-light stops. Loose/handheld rides and road-hump spikes are automatically excluded.';
     const bandHints = {
-      urban: '20–55 km/h steady city driving (~2.5 min clean)',
-      highway: '70+ km/h steady expressway cruise (~1.5 min clean)',
+      urban: '20–60 km/h steady city driving (~2.5 min clean)',
+      highway: '65+ km/h steady expressway cruise (~1.5 min clean)',
       corners: 'Turning segments ≥15 km/h with lateral load',
       stopped: 'Stopped <1.5 km/h at traffic lights (~1 min clean)'
     };
@@ -4188,7 +4214,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v3', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v4', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4200,6 +4226,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   $('garCardOverall').textContent = '--';
   $('garCardClass').textContent = 'Pooling rigid-mount steady-cruise rides…';
   $('garCardBars').innerHTML = '';
+  $('garRegimes')?.classList.add('hidden');
   $('garReadiness')?.classList.add('hidden');
 
   const infra = await loadSgInfra();
@@ -4223,7 +4250,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const card = computeVehicleStatCard(fps);
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v3', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v4', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
@@ -5192,7 +5219,8 @@ $('view-review')?.addEventListener('click', (ev) => {
     openScoreExplainer('p50q', { score: sum.p50_score, unit: ' Q', detail: `P95 ${sum.p95_score ?? '--'} Q` });
   } else if (id === 'isolation') {
     const iso = lastReviewData?.rideIso;
-    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS (${iso.band_label})` : 'Need rigid-mount moving windows';
+    const bucketTag = iso?.bucket ? ` (${iso.bucket})` : '';
+    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS${bucketTag}` : 'Need rigid-mount moving windows';
     openScoreExplainer('isolation', { score: iso?.available ? iso.score : null, detail });
   }
 });

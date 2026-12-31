@@ -6,10 +6,34 @@
  * (NOT true ISO 2631-1 seat/floor compliance).
  */
 
-import { formatMmss } from './dsp.js';
+import { Biquad, formatMmss } from './dsp.js';
 
 function mag3(x, y, z) {
   return Math.sqrt(x * x + y * y + z * z);
+}
+
+/**
+ * Exact ISO 2631-1:1997 Wf vertical motion-sickness frequency weighting |Wf(j*2*pi*f)|.
+ * Peaks near 0.16–0.20 Hz (~1.00), rolls off above 0.5 Hz (~0.22) and 1.0 Hz (~0.02).
+ * Applied to phone IMU vertical PSD as an uncalibrated proxy (NOT seat/floor compliance).
+ */
+export function iso2631WfGain(f) {
+  if (!Number.isFinite(f) || f <= 0) return 0;
+  // Band-limiting: f1 = 0.08 Hz, f2 = 0.63 Hz, Q = 1/sqrt(2)
+  const r1 = 0.08 / f;
+  const hh = 1 / Math.sqrt((1 - r1 * r1) ** 2 + 2 * r1 * r1);
+  const r2 = f / 0.63;
+  const hl = 1 / Math.sqrt((1 - r2 * r2) ** 2 + 2 * r2 * r2);
+  // Acceleration-velocity transition: f3 = inf, f4 = 0.25 Hz, Q4 = 0.86
+  const r4 = f / 0.25;
+  const ht = 1 / Math.sqrt((1 - r4 * r4) ** 2 + (r4 / 0.86) ** 2);
+  // Upward step: f5 = 0.0625 Hz, f6 = 0.10 Hz, Q5 = Q6 = 0.80
+  const r5 = f / 0.0625;
+  const r6 = f / 0.1;
+  const hsNum = Math.sqrt((1 - r5 * r5) ** 2 + (r5 / 0.8) ** 2);
+  const hsDen = Math.sqrt((1 - r6 * r6) ** 2 + (r6 / 0.8) ** 2);
+  const hs = (0.0625 / 0.1) ** 2 * (hsNum / hsDen);
+  return hh * hl * ht * hs;
 }
 
 /**
@@ -245,11 +269,26 @@ export function auditSampling(rows) {
 
 /**
  * Linearly resample a sorted (ts, vs) stream onto a uniform time grid at targetFs Hz.
+ * Applies a zero-phase Butterworth anti-aliasing LPF at 0.45 * targetFs when downsampling
+ * (srcFs > 1.1 * targetFs) so 20–45 Hz road texture never aliases into 8–20 Hz.
  */
 export function resampleUniform(ts, vs, targetFs, maxGapS = 0.25) {
   const n = ts.length;
   if (n < 2 || targetFs <= 0) return { ts: Float64Array.from(ts), vs: Float32Array.from(vs) };
   const t0 = ts[0], t1 = ts[n - 1];
+  const span = Math.max(t1 - t0, 1e-6);
+  const srcFs = (n - 1) / span;
+  let srcV = vs;
+  if (srcFs > targetFs * 1.1 && n >= 16) {
+    const fc = Math.max(1.0, Math.min(targetFs * 0.45, srcFs * 0.45));
+    const fwd = Biquad.lowpass(fc, srcFs);
+    const tmp = new Float32Array(n);
+    for (let i = 0; i < n; i++) tmp[i] = fwd.step(vs[i]);
+    const bwd = Biquad.lowpass(fc, srcFs);
+    const filt = new Float32Array(n);
+    for (let i = n - 1; i >= 0; i--) filt[i] = bwd.step(tmp[i]);
+    srcV = filt;
+  }
   const dt = 1 / targetFs;
   const outN = Math.floor((t1 - t0) / dt) + 1;
   const outT = new Float64Array(outN);
@@ -260,16 +299,16 @@ export function resampleUniform(ts, vs, targetFs, maxGapS = 0.25) {
     outT[i] = t;
     while (j + 1 < n && ts[j + 1] < t) j++;
     if (j + 1 >= n) {
-      outV[i] = Math.abs(t - ts[n - 1]) <= maxGapS ? vs[n - 1] : 0;
+      outV[i] = Math.abs(t - ts[n - 1]) <= maxGapS ? srcV[n - 1] : 0;
     } else {
       const a = ts[j], b = ts[j + 1];
       if (b - a > maxGapS) {
         outV[i] = 0;
       } else if (b === a) {
-        outV[i] = vs[j];
+        outV[i] = srcV[j];
       } else {
         const alpha = (t - a) / (b - a);
-        outV[i] = vs[j] + alpha * (vs[j + 1] - vs[j]);
+        outV[i] = srcV[j] + alpha * (srcV[j + 1] - srcV[j]);
       }
     }
   }
@@ -717,6 +756,31 @@ export function compareJourneys(jA, jB, opts = {}) {
         better: rB < rA ? 'b' : (rB > rA ? 'a' : null)
       });
     }
+    const pushWfRow = (label, wfA, wfB) => {
+      if (wfA == null || wfB == null) return;
+      const pct = wfA > 1e-6 ? ((wfB - wfA) / wfA) * 100 : 0;
+      rows.push({
+        label,
+        a: `${wfA.toFixed(3)}`,
+        b: `${wfB.toFixed(3)}`,
+        delta: `${pct >= 0 ? '+' : ''}${pct.toFixed(0)}%`,
+        better: wfB < wfA ? 'b' : (wfB > wfA ? 'a' : null)
+      });
+    };
+    pushWfRow('Urban Wf Heave (proxy)', opts.fpA.psd?.urban?.rms_wf, opts.fpB.psd?.urban?.rms_wf);
+    pushWfRow('Expressway Wf Heave', opts.fpA.psd?.highway?.rms_wf, opts.fpB.psd?.highway?.rms_wf);
+    const crA = opts.fpA.body_compliance?.creep_tilt_dps_per_ms2;
+    const crB = opts.fpB.body_compliance?.creep_tilt_dps_per_ms2;
+    if (crA != null && crB != null) {
+      const pctCr = crA > 1e-6 ? ((crB - crA) / crA) * 100 : 0;
+      rows.push({
+        label: 'Stop-Start Tilt (2–20)',
+        a: `${crA}`,
+        b: `${crB}`,
+        delta: `${pctCr >= 0 ? '+' : ''}${pctCr.toFixed(0)}%`,
+        better: crB < crA ? 'b' : (crB > crA ? 'a' : null)
+      });
+    }
     const qStepA = opts.fpA.quality?.quantization_step_ms2;
     const qStepB = opts.fpB.quality?.quantization_step_ms2;
     if (qStepA != null && qStepB != null && Math.abs(qStepA - qStepB) > 0.04) {
@@ -1111,7 +1175,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     uav = vert;
   }
 
-  const fftSize = effectiveFs >= 80 ? 1024 : 512;
+  const prefFft = effectiveFs >= 50 ? 1024 : 512;
+  const fftSize = uav.length >= prefFft ? prefFft : 512;
   const hop = fftSize >> 1;
   const hann = new Float32Array(fftSize);
   let winPow = 0;
@@ -1123,6 +1188,14 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const norm = 2 / (fftSize * winPow);
   const binHz = effectiveFs / fftSize;
   const nBins = (fftSize >> 1) + 1;
+  const wfW2 = new Float32Array(nBins);
+  for (let k = 1; k < nBins; k++) {
+    const f = k * binHz;
+    if (f >= 0.05 && f < 2.0) {
+      const g = iso2631WfGain(f);
+      wfW2[k] = g * g;
+    }
+  }
   const hasLoc = locRows && locRows.length >= 5;
 
   const buckets = { stopped: new Float64Array(nBins), urban: new Float64Array(nBins), highway: new Float64Array(nBins), all: new Float64Array(nBins) };
@@ -1130,8 +1203,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const steadyBuckets = { urban: new Float64Array(nBins), highway: new Float64Array(nBins) };
   const steadyCounts = { urban: 0, highway: 0 };
   const steadyWinRms = {
-    urban: { r12: [], r24: [], r48: [], r1020: [] },
-    highway: { r12: [], r24: [], r48: [], r1020: [] }
+    urban: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [] },
+    highway: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [] }
   };
   let steadyTotalMoving = 0;
   let steadyKeptMoving = 0;
@@ -1143,11 +1216,12 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
 
-  // Half-open [fLo, fHi) bin ranges so adjacent bands (1-2, 2-4, 4-8 Hz) never double-count boundary bins
+  // Half-open [fLo, fHi) bin ranges so adjacent bands (0.1-0.8, 1-2, 2-4, 4-8 Hz) never double-count boundary bins
   const bandBins = (fLo, fHi) => [
     Math.max(1, Math.ceil(fLo / binHz)),
     Math.min(nBins - 1, Math.ceil(fHi / binHz) - 1)
   ];
+  const [k0108_0, k0108_1] = bandBins(0.1, 0.8);
   const [k12_0, k12_1] = bandBins(1.0, 2.0);
   const [k24_0, k24_1] = bandBins(2.0, 4.0);
   const [k48_0, k48_1] = bandBins(4.0, 8.0);
@@ -1178,8 +1252,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     let b = null;
     if (kmh != null) {
       if (kmh < 1.5) b = 'stopped';
-      else if (kmh >= 20 && kmh < 55) b = 'urban';
-      else if (kmh >= 70) b = 'highway';
+      else if (kmh >= 20 && kmh < 60) b = 'urban';
+      else if (kmh >= 65) b = 'highway';
     }
 
     // Layer 1 steady-cruise & mapped-hump gate for moving buckets (isolates chassis from overtaking pulls & humps)
@@ -1211,13 +1285,15 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     if (b) counts[b]++;
     if (isSteady) steadyCounts[b]++;
 
-    let s12 = 0, s24 = 0, s48 = 0, s1020 = 0;
+    let swf = 0, s0108 = 0, s12 = 0, s24 = 0, s48 = 0, s1020 = 0;
     for (let k = 0; k < nBins; k++) {
       const p = (re[k] * re[k] + im[k] * im[k]) * norm;
       allArr[k] += p;
       if (bArr) bArr[k] += p;
       if (sbArr) {
         sbArr[k] += p;
+        if (wfW2[k] > 0) swf += p * wfW2[k];
+        if (k >= k0108_0 && k <= k0108_1) s0108 += p;
         if (k >= k12_0 && k <= k12_1) s12 += p;
         if (k >= k24_0 && k <= k24_1) s24 += p;
         if (k >= k48_0 && k <= k48_1) s48 += p;
@@ -1225,6 +1301,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       }
     }
     if (isSteady) {
+      steadyWinRms[b].rwf.push(Math.sqrt(Math.max(0, swf)));
+      steadyWinRms[b].r0108.push(Math.sqrt(Math.max(0, s0108)));
       steadyWinRms[b].r12.push(Math.sqrt(Math.max(0, s12)));
       steadyWinRms[b].r24.push(Math.sqrt(Math.max(0, s24)));
       steadyWinRms[b].r48.push(Math.sqrt(Math.max(0, s48)));
@@ -1265,24 +1343,39 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
     const sp = bandStats(0.7, 2.5);
     const wh = bandStats(9.0, 18.0);
+    const b0108 = bandStats(0.1, 0.8);
     const b12 = bandStats(1.0, 2.0);
     const b24 = bandStats(2.0, 4.0);
     const b48 = bandStats(4.0, 8.0);
     const b1020 = bandStats(10.0, Math.min(19.5, effectiveFs * 0.48));
+    let wfSum = 0;
+    for (let k = 1; k < nBins; k++) {
+      if (wfW2[k] > 0) wfSum += ms[k] * wfW2[k];
+    }
+    const wfMeanRms = Number(Math.sqrt(Math.max(0, wfSum)).toFixed(4));
     // Prefer median across steady-cruise windows so a single pothole/joint doesn't skew the car score
+    const rwf = useSteady && steadyWinRms[name].rwf.length >= 2 ? Number(medianOf(steadyWinRms[name].rwf).toFixed(4)) : wfMeanRms;
+    const r0108 = useSteady && steadyWinRms[name].r0108.length >= 2 ? Number(medianOf(steadyWinRms[name].r0108).toFixed(4)) : b0108.rms;
     const r12 = useSteady && steadyWinRms[name].r12.length >= 2 ? Number(medianOf(steadyWinRms[name].r12).toFixed(4)) : b12.rms;
     const r24 = useSteady && steadyWinRms[name].r24.length >= 2 ? Number(medianOf(steadyWinRms[name].r24).toFixed(4)) : b24.rms;
     const r48 = useSteady && steadyWinRms[name].r48.length >= 2 ? Number(medianOf(steadyWinRms[name].r48).toFixed(4)) : b48.rms;
     const r1020 = useSteady && steadyWinRms[name].r1020.length >= 2 ? Number(medianOf(steadyWinRms[name].r1020).toFixed(4)) : b1020.rms;
+    const r220 = (r24 != null && r48 != null && r1020 != null)
+      ? Number(Math.sqrt(r24 * r24 + r48 * r48 + r1020 * r1020).toFixed(4))
+      : null;
     return {
       windows: cnt,
       steady_gated: useSteady,
       sprung_peak_hz: sp.pk,
       wheel_hop_peak_hz: wh.pk,
+      rms_wf: rwf,
+      rms_01_08: r0108,
       rms_1_2: r12,
       rms_2_4: r24,
       rms_4_8: r48,
       rms_10_20: r1020,
+      rms_2_20: r220,
+      ratio_wf_to_2_20: rwf != null && r220 > 1e-6 ? Number((rwf / r220).toFixed(3)) : null,
       ratio_1_2_to_2_4: r12 != null && r24 > 1e-6 ? Number((r12 / r24).toFixed(2)) : null,
       ratio_4_8_to_10_20: r48 != null && r1020 > 1e-6 ? Number((r48 / r1020).toFixed(2)) : null
     };
@@ -1296,10 +1389,17 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   };
 
   // Mount-orientation-agnostic roll & pitch compliance: |omega_tilt| / |a_h|
+  // Split across Stop-Start (2-20 km/h), Urban (20-60 km/h), and Expressway (65+ km/h) plus overall (>=15 km/h)
   let cornerRoll = null;
   let straightPitch = null;
   let cornerN = 0;
   let straightN = 0;
+  let creepTilt = null;
+  let creepRoll = null;
+  let creepPitch = null;
+  let creepN = 0;
+  let urbanRoll = null;
+  let urbanN = 0;
   if (gyroRows && gyroRows.length >= 50 && gravityRows && gravityRows.length >= 50) {
     const tStart = Math.max(gyroRows[0].t, gravityRows[0].t, accelRows[0].t);
     const tEnd = Math.min(gyroRows[gyroRows.length - 1].t, gravityRows[gravityRows.length - 1].t, accelRows[accelRows.length - 1].t);
@@ -1307,10 +1407,14 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       let iw = 0, ig = 0, ia = 0;
       const nw = gyroRows.length, ng = gravityRows.length, na = accelRows.length;
       const cRat = [], sRat = [];
+      const crAll = [], crRoll = [], crPitch = [], urbRoll = [];
       for (let t = tStart; t <= tEnd; t += 0.1) {
+        let kmh = null;
         if (hasLoc) {
           const sp = lookupSpeedMs(locRows, t, 5.0);
-          if (sp == null || sp * 3.6 < 15) continue;
+          if (sp == null) continue;
+          kmh = sp * 3.6;
+          if (kmh < 2) continue;
         }
         while (iw + 1 < nw && Math.abs(gyroRows[iw + 1].t - t) <= Math.abs(gyroRows[iw].t - t)) iw++;
         while (ig + 1 < ng && Math.abs(gravityRows[ig + 1].t - t) <= Math.abs(gravityRows[ig].t - t)) ig++;
@@ -1324,20 +1428,39 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
         const a = accelRows[ia];
         const av = a.x * ux + a.y * uy + a.z * uz;
         const ah = Math.sqrt(Math.max(0, (a.x - av * ux) ** 2 + (a.y - av * uy) ** 2 + (a.z - av * uz) ** 2));
-        if (ah < 1.2) continue;
+        if (ah < 0.8) continue;
 
         const w = gyroRows[iw];
         const wyaw = w.x * ux + w.y * uy + w.z * uz;
         const wtilt = Math.sqrt(Math.max(0, (w.x - wyaw * ux) ** 2 + (w.y - wyaw * uy) ** 2 + (w.z - wyaw * uz) ** 2));
         const yawDps = Math.abs((wyaw * 180) / Math.PI);
         const tiltDps = (wtilt * 180) / Math.PI;
-        if (yawDps >= 6) cRat.push(tiltDps / ah);
-        else if (yawDps <= 2) sRat.push(tiltDps / ah);
+        const ratio = tiltDps / ah;
+
+        if (kmh != null && kmh >= 2 && kmh < 20) {
+          crAll.push(ratio);
+          if (yawDps >= 6) crRoll.push(ratio);
+          else if (yawDps <= 2) crPitch.push(ratio);
+        }
+        if ((kmh == null || kmh >= 15) && ah >= 1.2) {
+          if (yawDps >= 6) {
+            cRat.push(ratio);
+            if (kmh != null && kmh >= 20 && kmh < 60) urbRoll.push(ratio);
+          } else if (yawDps <= 2) {
+            sRat.push(ratio);
+          }
+        }
       }
       cornerN = cRat.length;
       straightN = sRat.length;
+      creepN = crAll.length;
+      urbanN = urbRoll.length;
       if (cRat.length >= 10) cornerRoll = Number(medianOf(cRat).toFixed(2));
       if (sRat.length >= 10) straightPitch = Number(medianOf(sRat).toFixed(2));
+      if (crAll.length >= 10) creepTilt = Number(medianOf(crAll).toFixed(2));
+      if (crRoll.length >= 6) creepRoll = Number(medianOf(crRoll).toFixed(2));
+      if (crPitch.length >= 6) creepPitch = Number(medianOf(crPitch).toFixed(2));
+      if (urbRoll.length >= 6) urbanRoll = Number(medianOf(urbRoll).toFixed(2));
     }
   }
 
@@ -1410,7 +1533,13 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       corner_roll_dps_per_ms2: cornerRoll,
       corner_n: cornerN,
       straight_pitch_dps_per_ms2: straightPitch,
-      straight_n: straightN
+      straight_n: straightN,
+      creep_tilt_dps_per_ms2: creepTilt,
+      creep_roll_dps_per_ms2: creepRoll,
+      creep_pitch_dps_per_ms2: creepPitch,
+      creep_n: creepN,
+      urban_roll_dps_per_ms2: urbanRoll,
+      urban_n: urbanN
     },
     traits,
     aliasing_note: aliasingNote,
@@ -1493,6 +1622,16 @@ export const SCORE_EXPLAINERS = Object.freeze({
       { min: 0, max: 34, range: '< 35%', label: 'Motion-Heavy', ref: 'Sustained rough', feel: 'High chance of queasiness for sensitive riders' }
     ]
   },
+  regimes: {
+    title: 'Speed-Band Motion-Sickness Profile',
+    summary: 'Evaluates your car\'s chassis across 3 real-world speed regimes so you can see whether it stays composed everywhere or trades off urban comfort for expressway float. Higher score = lower motion-sickness provocation.',
+    caveat: 'Empirical driving buckets (not ISO speed bands) paired with ISO 2631-1 Wf vertical heave (0.1–0.8 Hz) and driver-normalized tilt compliance (|ω_tilt| / |a_h|). Phone-derived proxies only.',
+    bands: [
+      { min: 70, max: 100, range: '70–100', label: 'Composed', ref: 'Wf < 0.048 m/s²', feel: 'Minimal low-frequency heave & tight roll/pitch' },
+      { min: 55, max: 69, range: '55–69', label: 'Moderate', ref: 'Wf 0.048–0.080 m/s²', feel: 'Noticeable body float or roll on swells/turns' },
+      { min: 0, max: 54, range: '< 55', label: 'Floaty / Queasy', ref: 'Wf > 0.080 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or heavy pitch/roll' }
+    ]
+  },
   p50q: {
     title: 'Median QScore (P50 Q)',
     summary: 'Your typical (50th-percentile) horizontal smoothness score across the ride. Lower is smoother. Above 38 Q, nausea buildup accelerates quadratically (~3–4× faster per +10 Q).',
@@ -1525,12 +1664,13 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   // Pool clean window/sample counts across speed & motion bands for Data Readiness %
-  let urbanWin = 0, hwyWin = 0, cornerN = 0, stoppedWin = 0;
+  let urbanWin = 0, hwyWin = 0, cornerN = 0, stoppedWin = 0, creepN = 0;
   for (const fp of valid) {
     urbanWin += fp.psd?.urban?.windows || 0;
     hwyWin += fp.psd?.highway?.windows || 0;
     stoppedWin += fp.psd?.stopped?.windows || 0;
     cornerN += fp.body_compliance?.corner_n || 0;
+    creepN += fp.body_compliance?.creep_n || 0;
   }
   const mkBand = (id, label, actual, target, unit) => ({
     id,
@@ -1541,8 +1681,8 @@ export function computeVehicleStatCard(fingerprints) {
     pct: Math.min(100, Math.round((actual / target) * 100))
   });
   const readinessBands = [
-    mkBand('urban', 'Urban 20–55', urbanWin, 30, 'win'),
-    mkBand('highway', 'Hwy 70+', hwyWin, 20, 'win'),
+    mkBand('urban', 'Urban 20–60', urbanWin, 30, 'win'),
+    mkBand('highway', 'Hwy 65+', hwyWin, 20, 'win'),
     mkBand('corners', 'Corners', cornerN, 40, 'turns'),
     mkBand('stopped', 'Idle', stoppedWin, 15, 'win')
   ];
@@ -1566,6 +1706,8 @@ export function computeVehicleStatCard(fingerprints) {
       readiness,
       overall: null,
       car_class: 'Unrated',
+      archetype: 'No Rigid Rides',
+      regimes: [],
       stats: []
     };
   }
@@ -1575,6 +1717,12 @@ export function computeVehicleStatCard(fingerprints) {
   const rollList = [];
   const floatList = [];
   const idleList = [];
+  const creepTiltList = [];
+  const urbanWfList = [];
+  const urbanIsoList = [];
+  const urbanRollList = [];
+  const hwyWfList = [];
+  const hwyIsoList = [];
 
   for (const fp of valid) {
     const iso = computeRideIsolation(fp);
@@ -1584,9 +1732,28 @@ export function computeVehicleStatCard(fingerprints) {
     }
     const r = fp.body_compliance?.corner_roll_dps_per_ms2;
     if (r != null && Number.isFinite(r)) rollList.push(r);
+    const cr = fp.body_compliance?.creep_tilt_dps_per_ms2;
+    if (cr != null && Number.isFinite(cr)) creepTiltList.push(cr);
+    const ur = fp.body_compliance?.urban_roll_dps_per_ms2;
+    if (ur != null && Number.isFinite(ur)) urbanRollList.push(ur);
     const prim = fp.psd?.urban || fp.psd?.highway || fp.psd?.all;
     if (prim?.rms_1_2 != null && Number.isFinite(prim.rms_1_2)) floatList.push(prim.rms_1_2);
     if (fp.psd?.stopped?.rms_10_20 != null && Number.isFinite(fp.psd.stopped.rms_10_20)) idleList.push(fp.psd.stopped.rms_10_20);
+
+    const ub = fp.psd?.urban;
+    if (ub) {
+      if (ub.rms_wf != null && Number.isFinite(ub.rms_wf)) urbanWfList.push(ub.rms_wf);
+      const u220 = ub.rms_2_20 ?? (ub.rms_2_4 != null && ub.rms_4_8 != null && ub.rms_10_20 != null
+        ? Math.sqrt(ub.rms_2_4 ** 2 + ub.rms_4_8 ** 2 + ub.rms_10_20 ** 2) : null);
+      if (u220 != null && Number.isFinite(u220)) urbanIsoList.push(u220);
+    }
+    const hb = fp.psd?.highway;
+    if (hb) {
+      if (hb.rms_wf != null && Number.isFinite(hb.rms_wf)) hwyWfList.push(hb.rms_wf);
+      const h220 = hb.rms_2_20 ?? (hb.rms_2_4 != null && hb.rms_4_8 != null && hb.rms_10_20 != null
+        ? Math.sqrt(hb.rms_2_4 ** 2 + hb.rms_4_8 ** 2 + hb.rms_10_20 ** 2) : null);
+      if (h220 != null && Number.isFinite(h220)) hwyIsoList.push(h220);
+    }
   }
 
   const clampScore = (v, lo = 20, hi = 98) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -1612,6 +1779,101 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   const toneFor = (v) => (v == null ? 'muted' : (v >= 70 ? 'calm' : (v >= 55 ? 'watch' : 'rough')));
+  const regimeStatus = (v, ready) => {
+    if (!ready || v == null) return 'Needs data';
+    if (v >= 70) return 'Composed';
+    if (v >= 55) return 'Moderate';
+    return 'Floaty / Queasy';
+  };
+
+  // 3-Regime Speed-Band Motion-Sickness Profile (Stop-Start 2-20, Urban 20-60, Expressway 65+)
+  const medCreepTilt = creepTiltList.length ? Number(medianOf(creepTiltList).toFixed(2)) : null;
+  const creepReady = creepN >= 15 && medCreepTilt != null;
+  const creepScore = medCreepTilt != null ? clampScore(100 - (medCreepTilt - 0.8) * 32) : null;
+
+  const medUrbanWf = urbanWfList.length ? Number(medianOf(urbanWfList).toFixed(4)) : null;
+  const medUrbanIsoRms = urbanIsoList.length ? Number(medianOf(urbanIsoList).toFixed(3)) : null;
+  const medUrbanRoll = urbanRollList.length ? Number(medianOf(urbanRollList).toFixed(2)) : medRoll;
+  const urbanReady = urbanWin >= 10 && medUrbanWf != null;
+  const urbanWfScore = medUrbanWf != null ? clampScore(100 * Math.exp(-7.5 * medUrbanWf)) : null;
+  const urbanRollScore = medUrbanRoll != null ? clampScore(100 - (medUrbanRoll - 0.8) * 38) : null;
+  const urbanScore = urbanWfScore != null && urbanRollScore != null
+    ? Math.round(0.6 * urbanWfScore + 0.4 * urbanRollScore)
+    : (urbanWfScore ?? urbanRollScore);
+  const urbanIsoScore = medUrbanIsoRms != null ? clampScore(100 * Math.exp(-1.8 * medUrbanIsoRms), 0, 100) : null;
+
+  const medHwyWf = hwyWfList.length ? Number(medianOf(hwyWfList).toFixed(4)) : null;
+  const medHwyIsoRms = hwyIsoList.length ? Number(medianOf(hwyIsoList).toFixed(3)) : null;
+  const hwyReady = hwyWin >= 10 && medHwyWf != null;
+  const hwyScore = medHwyWf != null ? clampScore(100 * Math.exp(-7.5 * medHwyWf)) : null;
+  const hwyIsoScore = medHwyIsoRms != null ? clampScore(100 * Math.exp(-1.8 * medHwyIsoRms), 0, 100) : null;
+
+  const regimes = [
+    {
+      id: 'creep',
+      label: 'Stop-Start',
+      speed_band: '2–20 km/h',
+      ready: creepReady,
+      actual: creepN,
+      target: 15,
+      unit: 'ev',
+      score: creepReady ? creepScore : null,
+      iso_score: null,
+      wf_rms: null,
+      tilt_ratio: medCreepTilt,
+      tone: creepReady ? toneFor(creepScore) : 'muted',
+      status: regimeStatus(creepScore, creepReady),
+      detail: creepReady ? `Tilt ${medCreepTilt} °/s/m/s²` : `${creepN}/15 low-speed events`
+    },
+    {
+      id: 'urban',
+      label: 'Urban',
+      speed_band: '20–60 km/h',
+      ready: urbanReady,
+      actual: urbanWin,
+      target: 10,
+      unit: 'win',
+      score: urbanReady ? urbanScore : null,
+      iso_score: urbanReady ? urbanIsoScore : null,
+      wf_rms: medUrbanWf,
+      tilt_ratio: medUrbanRoll,
+      tone: urbanReady ? toneFor(urbanScore) : 'muted',
+      status: regimeStatus(urbanScore, urbanReady),
+      detail: urbanReady ? `Wf ${medUrbanWf.toFixed(3)} · Iso ${urbanIsoScore ?? '--'}` : `${urbanWin}/10 steady win`
+    },
+    {
+      id: 'highway',
+      label: 'Expressway',
+      speed_band: '65+ km/h',
+      ready: hwyReady,
+      actual: hwyWin,
+      target: 10,
+      unit: 'win',
+      score: hwyReady ? hwyScore : null,
+      iso_score: hwyReady ? hwyIsoScore : null,
+      wf_rms: medHwyWf,
+      tilt_ratio: null,
+      tone: hwyReady ? toneFor(hwyScore) : 'muted',
+      status: regimeStatus(hwyScore, hwyReady),
+      detail: hwyReady ? `Wf ${medHwyWf.toFixed(3)} · Iso ${hwyIsoScore ?? '--'}` : `${hwyWin}/10 steady win`
+    }
+  ];
+
+  const readyRegimes = regimes.filter((rg) => rg.ready && rg.score != null);
+  let archetype = 'Building Speed Profile';
+  if (readyRegimes.length >= 2) {
+    if (readyRegimes.every((rg) => rg.score >= 68)) {
+      archetype = 'All-Round Composed';
+    } else if (urbanReady && hwyReady && urbanScore >= 65 && hwyScore < 62) {
+      archetype = 'Urban Composed · Hwy Floaty';
+    } else if (urbanReady && hwyReady && hwyScore >= 65 && urbanScore < 62) {
+      archetype = 'Hwy Planted · Urban Busy';
+    } else if (readyRegimes.every((rg) => rg.score < 60)) {
+      archetype = 'Soft & Motion-Prone';
+    } else {
+      archetype = 'Balanced Across Speeds';
+    }
+  }
 
   const stats = [
     { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–20 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
@@ -1629,6 +1891,8 @@ export function computeVehicleStatCard(fingerprints) {
     readiness,
     overall,
     car_class: carClass,
+    archetype,
+    regimes,
     stats
   };
 }
@@ -1994,7 +2258,7 @@ export function detectBuzzWindows(accelRows, gravityRows, gyroRows, locRows, opt
 
     if (isStopped && maxOmega < 0.8 && (maxDa >= 0.8 || maxAv >= 1.2 || hfRms >= 0.25)) {
       rawWins.push({ start_s: Math.max(tStart, t0 - 0.5), end_s: Math.min(tEnd, t1 + 0.5), kind: 'buzz', reason: 'buzz_stopped' });
-    } else if (!isStopped && maxOmega < 0.25 && hfRms >= 0.45 && (hfRms / Math.max(lfRms, 0.05)) >= 3.5) {
+    } else if (!isStopped && maxOmega < 0.20 && hfRms >= 0.90 && maxDa >= 1.4 && (hfRms / Math.max(lfRms, 0.05)) >= 6.0) {
       rawWins.push({ start_s: Math.max(tStart, t0 - 0.5), end_s: Math.min(tEnd, t1 + 0.5), kind: 'buzz', reason: 'buzz_moving' });
     }
   }

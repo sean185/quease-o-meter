@@ -16,6 +16,7 @@ import {
   auditSampling,
   buildJourneyVerdict,
   classifyJourneyVerdict,
+  compareJourneys,
   computeCarFingerprint,
   computeDriverStyle,
   computeVehicleStatCard,
@@ -27,6 +28,8 @@ import {
   discoverSegments,
   filterAccurateGps,
   gpsAtTime,
+  iso2631WfGain,
+  resampleUniform,
   splitVertHoriz
 } from '../pwa/analysis.js';
 import { buildSensorLoggerZip, buildSensorLoggerZipAsync, parseJourneyZip } from '../pwa/zip-export.js';
@@ -375,4 +378,73 @@ test('detectBuzzWindows masks stopped & moving haptic buzzes without flagging re
 
   const fp = computeCarFingerprint(accel, gravity, gyro, loc, { buzzWindows: wins });
   assert.ok(fp.steady_gate.buzz_excluded > 0, 'fingerprint FFT must exclude buzz-contaminated windows');
+});
+
+test('detectBuzzWindows does NOT false-trigger buzz_moving on normal rough road texture', () => {
+  const { accel, gravity, gyro, loc } = makeSyntheticRide(25, 60);
+  // Inject realistic highway road texture (hfRms ~0.55 m/s^2, low gyro) from t=8..20s
+  for (let i = 480; i < 1200; i++) {
+    const t = accel[i].t;
+    accel[i] = {
+      ...accel[i],
+      x: 0.25 * Math.sin(2 * Math.PI * 15 * t),
+      y: 0.20 * Math.cos(2 * Math.PI * 18 * t),
+      z: 0.55 * Math.sin(2 * Math.PI * 16 * t) + 0.15 * Math.sin(2 * Math.PI * 1.3 * t)
+    };
+    gyro[i] = { ...gyro[i], x: 0.04, y: 0.03, z: 0.02 };
+  }
+  const wins = detectBuzzWindows(accel, gravity, gyro, loc);
+  assert.equal(wins.filter((w) => w.reason === 'buzz_moving').length, 0, 'normal road texture must not trigger buzz_moving');
+});
+
+test('resampleUniform anti-aliases 30 Hz energy when downsampling 100 Hz -> 40 Hz', () => {
+  const fs = 100;
+  const n = 2000;
+  const ts = new Float64Array(n);
+  const vs = new Float32Array(n);
+  // Pure 30 Hz sine (amplitude 1.0) would alias to 10 Hz at 40 Hz without an anti-aliasing LPF
+  for (let i = 0; i < n; i++) {
+    ts[i] = i / fs;
+    vs[i] = Math.sin(2 * Math.PI * 30 * ts[i]);
+  }
+  const out = resampleUniform(ts, vs, 40);
+  // Measure RMS of middle 60% (avoiding edge transients)
+  const i0 = Math.floor(out.vs.length * 0.2);
+  const i1 = Math.floor(out.vs.length * 0.8);
+  let sum2 = 0;
+  for (let i = i0; i < i1; i++) sum2 += out.vs[i] * out.vs[i];
+  const rms = Math.sqrt(sum2 / (i1 - i0));
+  assert.ok(rms < 0.25, `30 Hz out-of-band sine should be attenuated by anti-aliasing LPF (got RMS=${rms.toFixed(3)})`);
+});
+
+test('iso2631WfGain matches ISO 2631-1:1997 Table 4 curve and 3-regime stat card + compare work', () => {
+  assert.ok(Math.abs(iso2631WfGain(0.16) - 1.006) < 0.02);
+  assert.ok(Math.abs(iso2631WfGain(0.25) - 0.854) < 0.02);
+  assert.ok(Math.abs(iso2631WfGain(0.50) - 0.224) < 0.02);
+  assert.ok(iso2631WfGain(1.0) < 0.03);
+
+  const fpUrbanGoodHwyFloaty = {
+    available: true,
+    mount_placement: 'console_rigid',
+    mount_stability: { likely_handheld: false },
+    psd: {
+      urban: { windows: 18, rms_wf: 0.035, rms_1_2: 0.14, rms_2_4: 0.10, rms_4_8: 0.10, rms_10_20: 0.14 },
+      highway: { windows: 18, rms_wf: 0.090, rms_1_2: 0.32, rms_2_4: 0.14, rms_4_8: 0.16, rms_10_20: 0.25 },
+      stopped: { windows: 15, rms_10_20: 0.025 }
+    },
+    body_compliance: { corner_roll_dps_per_ms2: 1.4, corner_n: 20, urban_roll_dps_per_ms2: 1.4, urban_n: 12, creep_tilt_dps_per_ms2: 1.5, creep_n: 25 }
+  };
+  const card = computeVehicleStatCard([fpUrbanGoodHwyFloaty]);
+  assert.equal(card.regimes.length, 3);
+  assert.equal(card.archetype, 'Urban Composed · Hwy Floaty');
+  assert.ok(SCORE_EXPLAINERS.regimes, 'SCORE_EXPLAINERS.regimes must exist');
+
+  const cmp = compareJourneys(
+    { duration_s: 600, mode: 'car', summary: { calm_pct: 70, p50_score: 25, p95_score: 45, max_score: 60 } },
+    { duration_s: 600, mode: 'car', summary: { calm_pct: 72, p50_score: 24, p95_score: 44, max_score: 58 } },
+    { fpA: fpUrbanGoodHwyFloaty, fpB: fpUrbanGoodHwyFloaty }
+  );
+  assert.ok(cmp.rows.some((r) => r.label === 'Urban Wf Heave (proxy)'));
+  assert.ok(cmp.rows.some((r) => r.label === 'Expressway Wf Heave'));
+  assert.ok(cmp.rows.some((r) => r.label === 'Stop-Start Tilt (2–20)'));
 });

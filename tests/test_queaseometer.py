@@ -214,6 +214,15 @@ class TestQueaseOMeterMath(unittest.TestCase):
         self.assertTrue(res["available"])
         self.assertAlmostEqual(res["corner_roll_dps_per_ms2"], 2.0, delta=0.05)
 
+    def test_resample_uniform_anti_aliases_out_of_band_texture(self) -> None:
+        # Pure 30 Hz sine sampled at 100 Hz would alias into 10 Hz at 40 Hz without an anti-aliasing LPF
+        ts = [i / 100.0 for i in range(2000)]
+        vs = [math.sin(2.0 * math.pi * 30.0 * t) for t in ts]
+        _uts, uvs = resample_uniform(ts, vs, target_fs=40.0)
+        mid = uvs[len(uvs) // 5 : (4 * len(uvs)) // 5]
+        rms = math.sqrt(sum(v * v for v in mid) / len(mid))
+        self.assertLess(rms, 0.25)
+
 
 if __name__ == "__main__":
     unittest.main()

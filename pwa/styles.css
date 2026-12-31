@@ -2801,6 +2801,90 @@ h2 {
   gap: 4px;
 }
 
+.regime-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.regime-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.regime-arch {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.regime-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.regime-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 58px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.regime-cell:hover,
+.regime-cell:focus-visible {
+  border-color: var(--accent);
+}
+
+.regime-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.regime-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.regime-score {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.regime-status {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.regime-sub {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .readiness-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2813,6 +2897,22 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  padding: 4px 2px;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 36px;
+  justify-content: center;
+}
+
+.readiness-cell:hover,
+.readiness-cell:focus-visible {
+  background: var(--surface-hover, rgba(148, 163, 184, 0.08));
 }
 
 .readiness-top {
