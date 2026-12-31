@@ -14,6 +14,7 @@ import {
   annotateEventsWithInfra,
   auditSampling,
   buildJourneyVerdict,
+  classifyJourneyVerdict,
   computeCarFingerprint,
   computeDriverStyle,
   computeVibBands,
@@ -272,4 +273,32 @@ test('styles.css never combines overflow-x: hidden and overscroll-behavior-y: co
   assert.ok(htmlBodyBlock, 'expected html, body rule');
   assert.doesNotMatch(htmlBodyBlock[0], /overflow-x\s*:\s*hidden/, 'overflow-x: hidden on body creates a nested scroll container');
   assert.doesNotMatch(htmlBodyBlock[0], /overscroll-behavior-y\s*:\s*contain/, 'overscroll-behavior-y: contain on body traps vertical touch scroll chaining');
+});
+
+test('classifyJourneyVerdict and buildJourneyVerdict highlight key contributor cleanly', () => {
+  assert.equal(classifyJourneyVerdict(52, 18).badge, 'Mixed Comfort');
+  assert.equal(classifyJourneyVerdict(82, 10).badge, 'Smooth Ride');
+  assert.equal(classifyJourneyVerdict(25, 70).badge, 'Motion-Heavy');
+
+  const vAgg = buildJourneyVerdict(
+    { summary: { calm_pct: 52, p50_score: 36 } },
+    [{ fast_score: 48, slow_score: 22 }],
+    [{ type: 'surge' }, { type: 'surge' }],
+    null,
+    { available: true, label: 'Aggressive', p50_jerk: 1.32, p95_jerk: 3.2 },
+    [0, 12, 18]
+  );
+  assert.equal(vAgg.badge, 'Mixed Comfort');
+  assert.match(vAgg.key_factor, /Aggressive driving inputs/);
+
+  const vSmooth = buildJourneyVerdict(
+    { summary: { calm_pct: 85, p50_score: 14 } },
+    [{ fast_score: 12, slow_score: 10 }],
+    [],
+    null,
+    { available: true, label: 'Gentle', p50_jerk: 0.35, p95_jerk: 1.1 },
+    [0, 2, 4]
+  );
+  assert.equal(vSmooth.badge, 'Smooth Ride');
+  assert.match(vSmooth.key_factor, /Gentle driving inputs/);
 });

@@ -1507,7 +1507,21 @@ export function computeVehicleStatCard(fingerprints) {
 }
 
 /**
- * Generate a clear, validating plain-English verdict card for the post-ride Review screen.
+/**
+ * Shared verdict tier classifier used by both post-ride Review and Journeys list pills.
+ */
+export function classifyJourneyVerdict(calmPct, peakBuild = 0) {
+  const c = Number.isFinite(calmPct) ? calmPct : 0;
+  const b = Number.isFinite(peakBuild) ? peakBuild : 0;
+  if (c >= 75 && b < 35) return { tone: 'calm', badge: 'Smooth Ride', headline: `Smooth sailing — ${c}% calm` };
+  if (c >= 55 && b < 60) return { tone: 'calm', badge: 'Steady Trip', headline: `Steady trip — ${c}% calm overall` };
+  if (c >= 35) return { tone: 'watch', badge: 'Mixed Comfort', headline: `Mixed comfort — ${c}% calm` };
+  return { tone: 'rough', badge: 'Motion-Heavy', headline: `Motion-heavy drive — ${c}% calm` };
+}
+
+/**
+ * Generate a clear, validating plain-English verdict card for the post-ride Review screen,
+ * including a deterministic key_factor highlighting what drove the verdict.
  */
 export function buildJourneyVerdict(journey, timeline, events, fingerprint, driverStyle, buildupSeries) {
   const calmPct = journey?.summary?.calm_pct ?? 0;
@@ -1521,25 +1535,55 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   const bumps = (events || []).filter((e) => e.type === 'bump').length;
   const surges = (events || []).filter((e) => e.type === 'surge').length;
 
-  let tone = 'calm';
-  let badge = 'Smooth Ride';
-  let headline = `Smooth sailing — ${calmPct}% calm`;
-  if (calmPct >= 75 && peakBuild < 35) {
-    tone = 'calm';
-    badge = 'Smooth Ride';
-    headline = `Smooth sailing — ${calmPct}% calm`;
-  } else if (calmPct >= 55 && peakBuild < 60) {
-    tone = 'calm';
-    badge = 'Steady Trip';
-    headline = `Steady trip — ${calmPct}% calm overall`;
-  } else if (calmPct >= 35) {
-    tone = 'watch';
-    badge = 'Mixed Comfort';
-    headline = `Mixed comfort — ${calmPct}% calm`;
+  const { tone, badge, headline } = classifyJourneyVerdict(calmPct, peakBuild);
+  const iso = fingerprint?.available ? computeRideIsolation(fingerprint) : { available: false };
+
+  // Average fast (jerk/driver) vs slow (sway) channels from 1 Hz timeline
+  let sumFast = 0, sumSlow = 0, tlCnt = 0;
+  if (timeline && timeline.length) {
+    for (let i = 0; i < timeline.length; i++) {
+      const p = timeline[i];
+      if (Number.isFinite(p.fast_score) && Number.isFinite(p.slow_score)) {
+        sumFast += p.fast_score;
+        sumSlow += p.slow_score;
+        tlCnt++;
+      }
+    }
+  }
+  const meanFast = tlCnt ? sumFast / tlCnt : 0;
+  const meanSlow = tlCnt ? sumSlow / tlCnt : 0;
+
+  // Identify the #1 key contributor driving this verdict
+  let keyFactor = null;
+  if (tone === 'watch' || tone === 'rough') {
+    const driverHeavy = driverStyle?.available && (driverStyle.label === 'Aggressive' || driverStyle.label === 'Brisk');
+    const swayHeavy = peakBuild >= 45 || (tlCnt > 0 && meanSlow > meanFast + 6);
+    const roadHeavy = (iso.available && iso.score < 55) || (bumps >= 3 && bumps > surges);
+    if (fingerprint?.mount_stability?.likely_handheld) {
+      keyFactor = 'Handheld or loose mount wobble — motion scores may be inflated';
+    } else if (driverStyle?.available && driverStyle.label === 'Aggressive' && meanFast >= meanSlow - 4) {
+      keyFactor = `Aggressive driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³)`;
+    } else if (swayHeavy && meanSlow > meanFast + 4) {
+      keyFactor = `Sustained low-frequency sway & braking waves (peak ${peakBuild}% buildup)`;
+    } else if (driverHeavy) {
+      keyFactor = `${driverStyle.label} driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³)`;
+    } else if (swayHeavy) {
+      keyFactor = `Sustained sway buildup (peak ${peakBuild}%)`;
+    } else if (roadHeavy) {
+      keyFactor = `Rough road surface & bumps (${bumps} bump${bumps === 1 ? '' : 's'}${iso.available ? `, Ride Isolation ${iso.score}/100` : ''})`;
+    } else if (surges >= 2) {
+      keyFactor = `Repeated braking & acceleration surges (${surges} surge${surges === 1 ? '' : 's'})`;
+    } else {
+      keyFactor = `Elevated horizontal motion (P50 Q ${journey?.summary?.p50_score ?? 0})`;
+    }
   } else {
-    tone = 'rough';
-    badge = 'Motion-Heavy';
-    headline = `Motion-heavy drive — ${calmPct}% calm`;
+    if (driverStyle?.available && (driverStyle.label === 'Gentle' || driverStyle.label === 'Balanced')) {
+      keyFactor = `${driverStyle.label} driving inputs & low sway buildup (peak ${peakBuild}%)`;
+    } else if (iso.available && iso.score >= 70) {
+      keyFactor = `Strong suspension isolation (${iso.score}/100) & low sway buildup`;
+    } else {
+      keyFactor = `Low sway & gentle horizontal motion (peak ${peakBuild}% buildup)`;
+    }
   }
 
   const bullets = [];
@@ -1560,7 +1604,6 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   if (fingerprint?.mount_stability?.likely_handheld && fingerprint.mount_stability.note) {
     bullets.push(fingerprint.mount_stability.note);
   } else if (fingerprint?.available) {
-    const iso = computeRideIsolation(fingerprint);
     const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–20 Hz ${iso.rms_2_20} m/s²)` : null;
     const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
       ? `roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
@@ -1575,7 +1618,7 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   const p50Desc = describeQScore(journey?.summary?.p50_score ?? 0);
   bullets.push(`Typical driving smoothness: P50 Q ${p50Desc.score} (${p50Desc.label} — ${p50Desc.feel.toLowerCase()}).`);
 
-  return { tone, badge, headline, bullets };
+  return { tone, badge, headline, key_factor: keyFactor, bullets };
 }
 
 /**

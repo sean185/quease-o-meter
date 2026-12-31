@@ -5,6 +5,7 @@ import {
   auditSampling,
   buildJourneyVerdict,
   buildupRatePerMin,
+  classifyJourneyVerdict,
   compareJourneys,
   computeCarFingerprint,
   computeDriverStyle,
@@ -1105,13 +1106,15 @@ async function renderSavedList() {
     const dur = formatDuration(j.duration_s);
     const rate = j.passenger_rating ? ` · ${j.passenger_rating}` : '';
     const calmPct = Math.round(j.summary?.calm_pct ?? 0);
-    const calmPillCls = calmPct >= 75 ? 'pill-ok' : (calmPct >= 45 ? 'pill-watch' : 'pill-rough');
-    const calmLabel = `${calmPct}% calm`;
+    const vInfo = j.archived_verdict?.badge
+      ? { tone: j.archived_verdict.tone || 'calm', badge: j.archived_verdict.badge }
+      : classifyJourneyVerdict(calmPct, j.summary?.peak_buildup ?? 0);
+    const verdictPillCls = vInfo.tone === 'rough' ? 'pill-rough' : (vInfo.tone === 'watch' ? 'pill-watch' : 'pill-ok');
     const inner = `
       <div class="saved-item-content">
         <div class="journey-top-row">
           <span class="journey-ts mono">${dt}</span>
-          <span class="pill ${calmPillCls}">${calmLabel}</span>
+          <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
         </div>
         <div class="journey-meta-row">
           ${j.is_sample ? '<span class="journey-mode-tag">SAMPLE</span>' : ''}
@@ -1119,6 +1122,8 @@ async function renderSavedList() {
           <span class="journey-mode-tag">${j.mode.toUpperCase()}</span>
           ${j.mode === 'car' && j.vehicle_name ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>` : ''}
           <span class="mono">${dur}</span>
+          <span>·</span>
+          <span class="mono">${calmPct}% calm</span>
           <span>·</span>
           <span>P50 Q <strong class="mono">${j.summary?.p50_score ?? 0}</strong>${rate}</span>
         </div>
@@ -2018,6 +2023,7 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
       p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
       p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
       max_score: Number(maxOf(scores, 0).toFixed(1)),
+      peak_buildup: Math.round(maxOf(s.timeline.map((p) => p.puke_load_pct || 0), 0)),
       gaps_logged: s.gaps
     },
     annotations: s.marks,
@@ -2931,6 +2937,15 @@ function renderReviewVerdict(verdict) {
   const badge = $('revVerdictBadge');
   badge.textContent = verdict.badge;
   badge.className = `pill ${verdict.tone === 'rough' ? 'pill-rough' : verdict.tone === 'watch' ? 'pill-watch' : ''}`;
+  const factorEl = $('revVerdictFactor');
+  if (factorEl) {
+    if (verdict.key_factor) {
+      factorEl.innerHTML = `<strong>Key factor:</strong> ${escapeHtml(verdict.key_factor)}`;
+      factorEl.classList.remove('hidden');
+    } else {
+      factorEl.classList.add('hidden');
+    }
+  }
   const ul = $('revVerdictBullets');
   ul.innerHTML = '';
   for (const b of verdict.bullets || []) {
@@ -4301,15 +4316,24 @@ async function renderRideShareCardBlob(data) {
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = '700 32px system-ui, -apple-system, sans-serif';
-  ctx.fillText(headline.slice(0, 52), pad + 32, y + 54);
+  ctx.fillText(headline.slice(0, 52), pad + 32, y + 52);
+  let by = y + 92;
+  if (verdict?.key_factor) {
+    ctx.fillStyle = toneCol;
+    ctx.font = '700 23px system-ui, -apple-system, sans-serif';
+    const kfLines = wrapCanvasLines(ctx, `Key factor: ${verdict.key_factor}`, innerW - 64).slice(0, 2);
+    for (const ln of kfLines) {
+      ctx.fillText(ln, pad + 32, by);
+      by += 30;
+    }
+  }
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '500 23px system-ui, -apple-system, sans-serif';
-  let by = y + 98;
-  for (const b of bullets) {
+  ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+  for (const b of bullets.slice(0, verdict?.key_factor ? 1 : 2)) {
     const lines = wrapCanvasLines(ctx, `• ${b}`, innerW - 64).slice(0, 2);
     for (const ln of lines) {
       ctx.fillText(ln, pad + 32, by);
-      by += 32;
+      by += 30;
     }
   }
 
