@@ -2,6 +2,12 @@
 
 User-facing and engineering guide explaining **what Quease-o-meter measures**, **what it cannot claim**, and **which approaches we deliberately dropped** when real data showed they weren't reliable.
 
+## Reading the v96 scores
+
+**Verified in code.** Overall Chassis Comfort excludes idle vibration and sound. Missing moving components redistribute their weight. Ride Isolation integrates contiguous vertical power including 8–10 Hz before steady-window aggregation. The shared grid uses [2,19.2) Hz. Legacy summaries lack this information. Cornering counts candidate bends separately from 0.1-second samples. Its experimental score still uses qualifying ticks and cannot establish sustained lean angle. Mixed or incomplete evidence limits classification. See the [release requirements](research/metrics.md#v96-release).
+
+**Unconfirmed for passengers.** The live meter combines fast jerk and slower horizontal motion. Its buildup depends on the sensitivity profile. Neither a class change nor a particular Q value establishes when someone will feel sick. See the [passenger validation plan](research/metrics.md#motion-sickness-requirements).
+
 ## 1. Cabin Noise (`dBFS(A)` vs. `dBA`)
 
 - **Aggregate label only:** A single phone microphone hears tyre roar, road surface boom, wind rush, A/C fan noise, rain, and speech mixed together. Headline noise is reported as **steady cabin noise** — never isolated "road noise" alone.
@@ -14,7 +20,7 @@ User-facing and engineering guide explaining **what Quease-o-meter measures**, *
 ## 2. Motion, Events & Live Nausea-o-Meter Proxy
 
 - **Gravity-aligned, yaw-agnostic:** Using `Gravity.csv`, we separate **vertical** (bumps/humps) from **horizontal** (braking/accel/cornering magnitude) *without* guessing which way the phone faces. With straight-line GPS `dv/dt` (and a small `±2 s` lag search), [heading.py](../src/queaseometer/heading.py) automatically solves the phone's yaw angle to split **longitudinal (braking/accel)** from **lateral (cornering/sway)** — verified across all 3 dumps (`auto_aligned`, `r = 0.45–0.58`, yaw `−2.4°` to `−9.3°`).
-- **App "For best results" guidance:** Recommend **flat, screen-up, top pointing forward on a rigid, unmoving surface** (avoid wobbly vent clips or soft cushions). It is *not* brittle — auto-alignment handles slight yaw/tilt offsets — but flat + forward gives instant accuracy from second 0 (including GPS-poor carparks) and the cleanest `10–45 Hz` tyre-vibration readings.
+- **App "For best results" guidance:** Recommend **flat, screen-up, top pointing forward on a rigid, unmoving surface** (avoid wobbly vent clips or soft cushions). It is *not* brittle — auto-alignment handles slight yaw/tilt offsets — but flat and forward gives a repeatable starting orientation. Verify mount stability, alignment and usable sensor bandwidth separately.
 - **GPS `dv/dt` spikes are cross-checked against the IMU:** Pure GPS speed derivatives produce impossible phantom events (e.g., `±8.02 m/s²` / `±0.82 g` at `01:08–01:11` on Dec 18 during dropout/re-acquisition). Any GPS event where horizontal IMU disagrees (`imu_peak < 0.45 × |a_lon|` or `|a_lon| > 12 m/s²`) is rejected and listed separately for audit.
 - **Streaming filters, not FFTs, for live nausea:** Resolving `0.2 Hz` (5 s cycle) in an FFT requires 10–25 s windows. The live replay uses **2nd-order Butterworth IIR filters + dual EMAs** (`τ₁ = 2 s` fast jerk/lurch; `τ₂ = 45 s` slow `0.1–0.5 Hz` sway).
 - **Nausea score is an uncalibrated proxy:** The `0–100` replay score is for relative tuning and self-comparison — **not** a medically validated nausea prediction. `Annotation.csv` is still empty; timestamped passenger ratings are needed to calibrate weights and thresholds.
@@ -33,19 +39,23 @@ User-facing and engineering guide explaining **what Quease-o-meter measures**, *
 
 ---
 
-## 4. Coordinate-Frame Kinematics & Mount-Agnostic Roll/Pitch Compliance
+## 4. Gravity projection and tilt activity
 
-To compare vehicles without requiring identical phone mounting angles:
+**Working interpretation.** A changing gravity estimate can project yaw into tilt. In the [paired U-turn replay](experiments/pwa-capture.md#driver-feedback-replay--sealion-7-and-m6-circuit), changing the reference reversed one ordering. Treat reference-sensitive differences as inconclusive. Require fixed mounting and validated alignment for axis-specific claims.
+
+Keep measured outcomes separate from inferred causes. Phone jerk describes motion at the mount. Pedal effort requires input evidence. Separate sharp post-impact vibration from slower movement. Continued road input prevents attributing either directly to damping. Confirm a hump independently before labelling a detected peak.
+
+The v96 computation uses the following quantities.
 
 1. **Vertical / Horizontal Decomposition:** At each linear-acceleration sample $\mathbf{a}(t)$ paired with nearest-neighbor gravity vector $\mathbf{g}(t)$ ($\hat{\mathbf{u}} = \mathbf{g}/\|\mathbf{g}\|$):
    $$a_v(t) = \mathbf{a}(t) \cdot \hat{\mathbf{u}}, \qquad a_h(t) = \left\|\mathbf{a}(t) - a_v(t)\hat{\mathbf{u}}\right\|$$
-2. **Gyroscope Yaw vs. Tilt-Rate Projection:** At $0.1\text{ s}$ intervals, angular velocity $\boldsymbol{\omega}(t)$ is decomposed into yaw rate about gravity and orthogonal body tilt rate (roll + pitch):
+2. **Gyroscope Yaw vs. Tilt-Rate Projection:** At $0.1\text{ s}$ intervals, angular velocity $\boldsymbol{\omega}(t)$ is decomposed into yaw rate about gravity and the remaining angular-rate magnitude:
    $$\omega_{\text{yaw}}(t) = \boldsymbol{\omega}(t) \cdot \hat{\mathbf{u}}, \qquad \omega_{\text{tilt}}(t) = \left\|\boldsymbol{\omega}(t) - \omega_{\text{yaw}}(t)\hat{\mathbf{u}}\right\|$$
-3. **Driver-Normalized Tilt Compliance:** Dividing body tilt rate (in $^\circ/\text{s}$) by horizontal acceleration $a_h$ (in $\text{m/s}^2$) removes driving-aggression confounders:
+3. **Tilt activity per horizontal acceleration:** Dividing body tilt rate (in $^\circ/\text{s}$) by horizontal acceleration $a_h$ (in $\text{m/s}^2$) scales the observation by motion intensity. Steering rate, braking and speed can still affect the result.
    $$C_{\text{tilt}} = \operatorname{median}\!\left(\frac{\omega_{\text{tilt, deg/s}}}{a_h}\right)$$
-   - **Corner Roll (`Corner Flatness`):** Evaluated at speed $\ge 15\text{ km/h}$, $a_h \ge 1.2\text{ m/s}^2$, $|\omega_{\text{yaw}}| \ge 6^\circ/\text{s}$ ($N \ge 10$ ticks).
-   - **Straight Pitch:** Evaluated at speed $\ge 15\text{ km/h}$, $a_h \ge 1.2\text{ m/s}^2$, $|\omega_{\text{yaw}}| \le 2^\circ/\text{s}$.
-   - **Stop-Start Tilt (`2–20 km/h`):** Evaluated at $2 \le v < 20\text{ km/h}$, $a_h \ge 1.0\text{ m/s}^2$ ($N \ge 15$ ticks) to capture low-speed braking dive, launch squat, and carpark-ramp roll where 10–20 s FFTs are invalid.
+   - **Cornering tilt (`Corner Flatness` in v95):** Evaluated at speed $\ge 15\text{ km/h}$, $a_h \ge 1.2\text{ m/s}^2$, $|\omega_{\text{yaw}}| \ge 6^\circ/\text{s}$ ($N \ge 10$ ticks).
+   - **Low-yaw tilt:** Evaluated at speed $\ge 15\text{ km/h}$, $a_h \ge 1.2\text{ m/s}^2$, $|\omega_{\text{yaw}}| \le 2^\circ/\text{s}$.
+   - **Stop-Start Tilt (`2–20 km/h`):** Evaluated at $2 \le v < 20\text{ km/h}$, $a_h \ge 1.0\text{ m/s}^2$ ($N \ge 15$ ticks) to summarize low-speed tilt activity. Each qualifying tick spans 0.1 s.
 
 ## 5. Sampling Integrity, Anti-Aliasing & Quantization Tiering
 
@@ -68,13 +78,13 @@ To compare vehicles without requiring identical phone mounting angles:
 - **Artifact exclusion:** Coarse GPS fixes (`horizontalAccuracy > 100 m`, e.g., KPE/MCE tunnel cell-tower teleports) are excluded from speed interpolation, maps, and spatial matching. Phone pickup/handling windows (`>12°` gravity shift or `>1.2 rad/s` gyro) and haptic LRA buzz windows (`detectBuzzWindows`) are masked from FFT windows.
 - **Layer 1 Steady-Cruise & Hump Gate:** Moving FFT windows are gated to steady cruise (`mean |a_h| ≤ 1.0 m/s²`, `|Δspeed| ≤ 10 km/h`, and `>35 m` from mapped LTA `RoadHump`/`SpeedRegulatingStrip` locations) and aggregated via **per-window median RMS** so overtaking bursts or isolated potholes do not skew chassis scores.
 - **3 Empirical Speed Regimes (not ISO speed bands):** Because road-wavelength excitation scales with speed ($f = v/\lambda$), vehicle chassis behavior is stratified into:
-  1. **Stop-Start (`2–20 km/h`):** Time-domain tilt compliance $S_{\text{creep}} = \operatorname{clamp}(100 - (C_{\text{creep}} - 1.0)\times 16)$, unlocked at $N \ge 15$ events.
+  1. **Stop-Start (`2–20 km/h`):** Time-domain tilt compliance $S_{\text{creep}} = \operatorname{clamp}(100 - (C_{\text{creep}} - 1.0)\times 16)$, unlocked at $N \ge 15$ qualifying samples.
   2. **Urban (`20–60 km/h`):** $0.6\,S_{W_f} + 0.4\,S_{\text{roll}}$ alongside Urban `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
   3. **Expressway (`≥65 km/h`):** $S_{W_f} = \operatorname{clamp}(100\,e^{-7.5\,a_{W_f}})$ alongside Expressway `2–20 Hz` Ride Isolation; displayed at $\ge 5$ steady windows (`Early` for `5–9`w, full at $\ge 10$w).
 - **Garage Stat Card (`0–100` proxy scales, pooled median across rigid-mount rides):**
-  - `Overall Chassis Comfort`: Moving-only weighted average (`40% Ride Isolation + 30% Corner Flatness + 30% Body Composure`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
-  - `Ride Isolation`: $100\,e^{-1.8\,\text{RMS}_{2\text{–}20}}$
-  - `Corner Flatness`: $\operatorname{clamp}(100 - (C_{\text{corner}} - 0.8)\times 38)$
+  - `Overall Chassis Comfort`: Moving-only weighted average (`40% Ride Isolation + 30% experimental Cornering + 30% Body Composure`, renormalized over available moving metrics). Stationary NVH (`Idle Serenity`, `Cabin Quietness`) is displayed separately so EV idle quietness never inflates moving ride scores.
+  - `Ride Isolation`: $100\,e^{-1.8\,\text{RMS}_{2\text{–}19.2}}$
+  - `Cornering`: $\operatorname{clamp}(100 - (C_{\text{corner}} - 0.8)\times 38)$
   - `Body Composure`: $0.75\,S_{W_f} + 0.25\,\operatorname{clamp}(100\,e^{-2.6\,\text{RMS}_{1\text{–}2}})$
   - `Idle Serenity`: $\operatorname{clamp}(100\,e^{-8.0\,\text{RMS}_{\text{stopped, 10–20}}})$
   - `Cabin Quietness`: Intentionally locked until calibrated against a reference SPL meter.

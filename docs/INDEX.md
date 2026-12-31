@@ -5,7 +5,7 @@ Central map of the `quease-o-meter` knowledge base. Plain Markdown, relative lin
 ## Project Status
 
 - **Stage:** Local-first PWA (`pwa/`) + offline Python replay & analysis suite (`src/queaseometer/`)
-- **Primary goal:** Live nausea-o-meter validated by replaying real sensor recordings
+- **Primary goal:** A live nausea-o-meter tested by sensor replay and independent passenger reports. Start with the [motion sickness requirements and acceptance tests](research/metrics.md#motion-sickness-requirements).
 - **Standardization:** OneMap Strava-style road segments + public LTA DataMall road context
 
 ## Core Documents

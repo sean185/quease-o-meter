@@ -3135,3 +3135,50 @@ h2 {
     scroll-behavior: auto !important;
   }
 }
+
+/* v96 • Local passenger recall and frequency analysis */
+.feedback-first :is(#revVerdictCard,.kpi-grid,.review-2col,#btnShareRideCard,#reviewSpectrum),
+.feedback-first .review-split > :first-child,
+#view-review:not(.feedback-first) #skipRecall { display:none !important; }
+.feedback-first .review-split { grid-template-columns:1fr; }
+#recallBox summary, .spectrum label, .recall-grid label, #recTimes label {
+  font: 600 .875rem/1.4 system-ui,sans-serif; color:var(--fg);
+}
+#recallBox summary { cursor:pointer; padding-block:12px; min-height:44px; }
+.recall-grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); }
+#recallBox select, .spectrum select { display:block; width:100%; min-width:0; margin-top:4px; min-height:44px; }
+#recallBox .row-tight { margin-top:12px; flex-wrap:wrap; }
+#recallBox button,#skipRecall,.spectrum input,#recTimes input { min-height:44px; }
+#recTimes { margin-top:12px; }
+.spectrum input, #recTimes input { display:block; width:100%; accent-color:var(--accent); }
+.spectrum { gap:12px; min-width:0; }
+.spectrum [hidden],#recallBox [hidden] { display:none !important; }
+.spectrum canvas { display:block; width:100%; height:202px; touch-action:pan-y; }
+.spec-header,.spec-key { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:.82rem; align-items:center; }
+.spec-header { margin:6px 0; }
+.spec-band { display:grid; grid-template-columns:auto minmax(20px,1fr) auto; gap:10px; align-items:center; font-size:.8rem; padding:6px 0; }
+.spec-band i { height:5px; display:block; background:var(--accent); border-radius:4px; }
+.spec-band i+i { margin-top:4px; background:var(--watch); }
+.spec-key i { flex:1; height:9px; background:linear-gradient(90deg,#440154,#472c7a,#3b528b,#2c718e,#21918c,#27ad81,#5ec962,#addc30,#fde725); }
+#labCalibBox .calib-row { flex-wrap:wrap; gap:6px; }
+#labCalibBox .audit-title { margin-block:10px; }
+#labCalibBox .sub { line-height:1.5; }
+#garReadiness .readiness-cell { min-height:44px; align-items:center; font-size:.8rem; }
+@media(max-width:480px) {
+  #garReadiness {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #garCardConf {white-space:normal; height:auto; min-height:44px;}
+}
+#garCardConf { min-height:44px; }
+#garStatCard .regime-sub { font: 12px/1.35 system-ui,sans-serif; white-space:normal; }
+#garStatCard .stat-card-spec { white-space:normal; overflow-wrap:anywhere; }
+#garStatCard .stat-card-name { overflow-wrap:anywhere; }
+@media (max-width: 520px) {
+  .stat-card-hero { display:grid; grid-template-columns: minmax(0,1fr) auto; }
+  .stat-card-hero .stat-avatar { width:76px; height:58px; }
+  .stat-card-id { grid-column:1/-1; grid-row:2; }
+  .stat-card-title-row { justify-content:space-between; }
+  .regime-strip { grid-template-columns:1fr; }
+  .regime-cell {display:grid; grid-template-columns: minmax(110px,1fr) auto; align-items:center; gap:4px 12px;}
+  .regime-sub {grid-column:1/-1}
+  .regime-status {white-space:normal}
+}

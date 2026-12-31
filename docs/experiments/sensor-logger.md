@@ -87,3 +87,11 @@ Saved highlights in `19 Nov 02:50`: `01:08–01:18` sustained higher jerk vs. `0
 - **Measurement limits:** Phone-derived gravity-aligned vertical acceleration is a proxy (not seat/floor ISO 2631-1); `dBFS` slope was uncalibrated and inconclusive (`1.35 → 1.27 dBFS/10 km/h`, `p ≈ 0.84`).
 
 > For browser/PWA live-capture audits (`queaseometer_*.zip`, Generic Sensor quantization, cross-car fingerprints, and multi-drive field findings), see [pwa-capture.md](pwa-capture.md).
+
+## Native subset of v95 offline preview
+
+**Verified replay, working interpretation.** Of 18 native M6 recordings, 12 passed the v95 mount screen. Applying the proposed contiguous per-window vibration calculation changed pooled Ride Isolation from 72 to 70. Grouping 371 qualifying ticks gave 37 candidate bends over nine journeys. See the [methods and PWA comparison](pwa-capture.md#v95-offline-preview). Keep capture types separate. No passenger outcome validation was possible.
+
+**[Working]** See the [paired PWA driver-feedback replay](pwa-capture.md#driver-feedback-replay--sealion-7-and-m6-circuit) for the acceleration, stop, disturbance and U-turn checks. No native recordings entered this paired test.
+
+**[Verified] v96 release check.** Native replay reproduced the offline preview for the 12 eligible M6 rides at 40 Hz (70 isolation, 52 experimental cornering, 76 composure, 66 overall and 37 candidate bends).

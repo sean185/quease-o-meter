@@ -188,7 +188,7 @@ function getFftPlan(n) {
 /**
  * In-place iterative radix-2 Cooley-Tukey FFT with cached bit-reversal & twiddles.
  */
-function fftRadix2(re, im) {
+export function fftRadix2(re, im) {
   const n = re.length;
   const { rev, cos, sin } = getFftPlan(n);
   for (let i = 1; i < n; i++) {
@@ -452,11 +452,11 @@ export function computeVibBands(accelRows, gravityRows, opts = {}) {
  * Maps 0–100 QScore to plain-English passenger feel and quadratic buildup speed.
  */
 export const QSCORE_ANCHOR_BANDS = Object.freeze([
-  { min: 0, max: 20, id: 'glassy', label: 'Glassy', tone: 'calm', feel: 'Read freely; motion buildup recovers', anchor: 'Steady expressway cruise' },
-  { min: 20, max: 30, id: 'smooth', label: 'Smooth', tone: 'calm', feel: 'Gentle urban driving; no buildup', anchor: 'Calm family city drive' },
-  { min: 30, max: 45, id: 'active', label: 'Active', tone: 'watch', feel: 'Noticeable stops/turns; reading gets tiring', anchor: 'Normal city traffic' },
-  { min: 45, max: 60, id: 'choppy', label: 'Choppy', tone: 'watch', feel: 'Sway-heavy or brisk; sensitive passengers feel it', anchor: 'Brisk stop-go / spirited pull' },
-  { min: 60, max: 100, id: 'rough', label: 'Rough', tone: 'rough', feel: 'Rapid queasiness onset', anchor: 'Spiral ramp / harsh surges' }
+  { min: 0, max: 20, id: 'glassy', label: 'Glassy', tone: 'calm', feel: 'Low horizontal motion', anchor: 'Steady expressway cruise' },
+  { min: 20, max: 30, id: 'smooth', label: 'Smooth', tone: 'calm', feel: 'Gentle urban driving', anchor: 'Calm family city drive' },
+  { min: 30, max: 45, id: 'active', label: 'Active', tone: 'watch', feel: 'Noticeable stops and turns', anchor: 'Normal city traffic' },
+  { min: 45, max: 60, id: 'choppy', label: 'Choppy', tone: 'watch', feel: 'Sway-heavy or brisk', anchor: 'Brisk stop-go / spirited pull' },
+  { min: 60, max: 100, id: 'rough', label: 'Rough', tone: 'rough', feel: 'Large or sustained motion', anchor: 'Spiral ramp / harsh surges' }
 ]);
 
 /**
@@ -546,13 +546,11 @@ export function computeRideIsolation(fingerprint) {
     return { available: false, score: null, label: 'Need more data', rms_2_20: null, rms_4_8: null, bucket: null };
   }
   const bucket = fingerprint.psd.urban ? 'urban' : (fingerprint.psd.highway ? 'highway' : (fingerprint.psd.all ? 'all' : null));
-  const b = bucket ? fingerprint.psd[bucket] : null;
-  if (!b || b.rms_2_4 == null || b.rms_4_8 == null || b.rms_10_20 == null) {
-    return { available: false, score: null, label: 'Need moving windows', rms_2_20: null, rms_4_8: null, bucket: null };
+  const b = bucket && bucket !== 'all' ? fingerprint.psd[bucket] : null;
+  if (!b || fingerprint.metric_version !== 2 || !Number.isFinite(b.rms_2_20)) {
+    return { available: false, score: null, label: 'Need current full-band data', bucket };
   }
-  const rms220 = Math.sqrt(
-    b.rms_2_4 * b.rms_2_4 + b.rms_4_8 * b.rms_4_8 + b.rms_10_20 * b.rms_10_20
-  );
+  const rms220 = b.rms_2_20;
   // Smooth monotonic 0–100 scale (higher = calmer suspension; well-behaved across native & PWA tiers)
   const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-1.8 * rms220))));
   let label = 'Busy / Harsh';
@@ -565,6 +563,7 @@ export function computeRideIsolation(fingerprint) {
     score,
     label,
     tone,
+    upper_hz: b.upper_hz, steady: !!b.steady_gated,
     rms_2_20: Number(rms220.toFixed(4)),
     rms_4_8: b.rms_4_8,
     rms_10_20: b.rms_10_20,
@@ -593,7 +592,7 @@ export function computePersonalComfortCurve(items) {
     let sum = 0, cnt = 0;
     for (let i = 0; i < timeline.length; i++) {
       const p = timeline[i];
-      if (p.t >= tStart && p.t <= tEnd + 0.5 && Number.isFinite(p.nausea_proxy)) {
+      if (p.t >= tStart && p.t < tEnd && Number.isFinite(p.nausea_proxy)) {
         sum += p.nausea_proxy;
         cnt++;
       }
@@ -649,13 +648,6 @@ export function computePersonalComfortCurve(items) {
   }));
 
   const ratedTotal = ratingStats.reduce((s, r) => s + r.count, 0);
-  const discomfortQ = [
-    ...allTaps.map((r) => r.q120 ?? r.q30),
-    ...byRating.queasy.map((r) => r.p50),
-    ...byRating.puked.map((r) => r.p50)
-  ].filter((v) => Number.isFinite(v));
-  const empiricalCeiling = discomfortQ.length >= 2 ? med(discomfortQ) : (discomfortQ.length === 1 ? discomfortQ[0] : null);
-
   const insights = [];
   if (allTaps.length > 0) {
     const m30 = med(allTaps.map((r) => r.q30));
@@ -668,20 +660,14 @@ export function computePersonalComfortCurve(items) {
     insights.push(`Rides rated Fine (n=${fineStat.count}) had median P50 Q ${fineStat.med_p50} (P95 ${fineStat.med_p95 ?? '--'}).`);
   }
   if (queasyStat.count > 0 && queasyStat.med_p50 != null) {
-    insights.push(`Rides rated Queasy (n=${queasyStat.count}) averaged P50 Q ${queasyStat.med_p50} (P95 ${queasyStat.med_p95 ?? '--'}).`);
+    insights.push(`Rides rated Queasy (n=${queasyStat.count}) had median P50 Q ${queasyStat.med_p50} (P95 ${queasyStat.med_p95 ?? '--'}).`);
   }
-  if (empiricalCeiling != null) {
-    const sug = empiricalCeiling < 28 ? 'Toddler / Extra Gentle' : (empiricalCeiling < 38 ? 'Sensitive' : 'Standard (Adult)');
-    insights.push(`Personal discomfort cluster sits near Q ${empiricalCeiling} — closest sensitivity preset: ${sug}.`);
-  }
-
   return {
     tap_total: allTaps.length,
     rated_total: ratedTotal,
     has_data: allTaps.length > 0 || ratedTotal > 0,
     tap_stats: tapStats,
     rating_stats: ratingStats,
-    empirical_ceiling_q: empiricalCeiling,
     insights
   };
 }
@@ -721,7 +707,14 @@ export function compareJourneys(jA, jB, opts = {}) {
   if (opts.fpA && opts.fpB) {
     const isoA = computeRideIsolation(opts.fpA);
     const isoB = computeRideIsolation(opts.fpB);
-    if (isoA.available && isoB.available) {
+    const comparable = isoA.available && isoB.available && isoA.bucket === isoB.bucket &&
+      isoA.steady === isoB.steady && isoA.upper_hz === isoB.upper_hz &&
+      ![opts.fpA, opts.fpB].some(fp => fp.mount_stability?.likely_handheld || fp.mount_placement === 'handheld');
+    if (!comparable || opts.fpA.mount_placement !== opts.fpB.mount_placement) rideNote = 'Isolation comparison unavailable. Check bandwidth, speed group, steady cruising and mount.';
+    const qStepA = opts.fpA.quality?.quantization_step_ms2;
+    const qStepB = opts.fpB.quality?.quantization_step_ms2;
+    const tierMismatch = qStepA != null && qStepB != null && Math.abs(qStepA - qStepB) > 0.04;
+    if (comparable && !tierMismatch && opts.fpA.mount_placement === opts.fpB.mount_placement) {
       const dIso = isoB.score - isoA.score;
       const pctRms = isoA.rms_2_20 > 0 ? ((isoB.rms_2_20 - isoA.rms_2_20) / isoA.rms_2_20) * 100 : 0;
       rows.push({
@@ -732,16 +725,16 @@ export function compareJourneys(jA, jB, opts = {}) {
         better: isoB.score > isoA.score ? 'b' : (isoB.score < isoA.score ? 'a' : null)
       });
       rows.push({
-        label: '2–20 Hz Vert RMS',
+        label: '2–19.2 Hz Vert RMS',
         a: `${isoA.rms_2_20}`,
         b: `${isoB.rms_2_20}`,
         delta: `${pctRms >= 0 ? '+' : ''}${pctRms.toFixed(1)}%`,
         better: isoB.rms_2_20 < isoA.rms_2_20 ? 'b' : (isoB.rms_2_20 > isoA.rms_2_20 ? 'a' : null)
       });
       if (Math.abs(pctRms) >= 5) {
-        rideNote = `Suspension isolation (2–20 Hz vertical, 40 Hz grid): Ride B is ${Math.abs(pctRms).toFixed(0)}% ${pctRms < 0 ? 'calmer' : 'firmer/busier'} (${isoB.score} vs ${isoA.score}).`;
+        rideNote = `Recorded vibration (2–19.2 Hz vertical, 40 Hz grid): Ride B is ${Math.abs(pctRms).toFixed(0)}% ${pctRms < 0 ? 'calmer' : 'firmer/busier'} (${isoB.score} vs ${isoA.score}).`;
       } else {
-        rideNote = `Suspension isolation (2–20 Hz vertical) is similar (${isoB.score} vs ${isoA.score}).`;
+        rideNote = `Recorded vibration (2–19.2 Hz vertical) is similar (${isoB.score} vs ${isoA.score}).`;
       }
     }
     const rA = opts.fpA.body_compliance?.corner_roll_dps_per_ms2;
@@ -749,15 +742,17 @@ export function compareJourneys(jA, jB, opts = {}) {
     if (rA != null && rB != null) {
       const pctRoll = rA > 0 ? ((rB - rA) / rA) * 100 : 0;
       rows.push({
-        label: 'Corner Roll (°/s/m/s²)',
+        label: 'Cornering · experimental (°/s per m/s²)',
         a: `${rA}`,
         b: `${rB}`,
         delta: `${pctRoll >= 0 ? '+' : ''}${pctRoll.toFixed(0)}%`,
-        better: rB < rA ? 'b' : (rB > rA ? 'a' : null)
+        better: null
       });
     }
     const pushWfRow = (label, wfA, wfB) => {
       if (wfA == null || wfB == null) return;
+      const key = label.startsWith('Urban') ? 'urban' : 'highway';
+      if (opts.fpA.psd[key].steady_gated !== opts.fpB.psd[key].steady_gated) return;
       const pct = wfA > 1e-6 ? ((wfB - wfA) / wfA) * 100 : 0;
       rows.push({
         label,
@@ -781,9 +776,7 @@ export function compareJourneys(jA, jB, opts = {}) {
         better: crB < crA ? 'b' : (crB > crA ? 'a' : null)
       });
     }
-    const qStepA = opts.fpA.quality?.quantization_step_ms2;
-    const qStepB = opts.fpB.quality?.quantization_step_ms2;
-    if (qStepA != null && qStepB != null && Math.abs(qStepA - qStepB) > 0.04) {
+    if (tierMismatch) {
       notes.push(`Sensor quantization differs (±${qStepA} vs ±${qStepB} m/s²) — compare high-band RMS only within the same capture tier.`);
     }
   }
@@ -1114,7 +1107,18 @@ function lookupSpeedMs(locRows, t, maxGapS = 5.0) {
  * - Cross-car comparison: pass opts.targetFs to align two rides to a shared rate.
  * All metrics are uncalibrated phone proxies (NOT ISO 2631-1 seat/floor compliance).
  */
+export function countManoeuvres(ticks, allowedGap = 0.5, minSamples = 3) {
+  let count = 0, length = 0, prev;
+  for (const tick of ticks) {
+    if (!prev || tick.sign !== prev.sign || tick.t - prev.t > allowedGap + 0.10001) length = 0;
+    if (++length === minSamples) count++;
+    prev = tick;
+  }
+  return count;
+}
+
 export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows, opts = {}) {
+  locRows = filterAccurateGps(locRows);
   const forcedFs = opts.targetFs ?? null;
   const placement = opts.mountPlacement || 'console_rigid';
   if (!accelRows || accelRows.length < 256) {
@@ -1202,8 +1206,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const steadyBuckets = { urban: new Float64Array(nBins), highway: new Float64Array(nBins) };
   const steadyCounts = { urban: 0, highway: 0 };
   const steadyWinRms = {
-    urban: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [] },
-    highway: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [] }
+    urban: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [], broad: [] },
+    highway: { rwf: [], r0108: [], r12: [], r24: [], r48: [], r1020: [], broad: [] }
   };
   let steadyTotalMoving = 0;
   let steadyKeptMoving = 0;
@@ -1224,7 +1228,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const [k12_0, k12_1] = bandBins(1.0, 2.0);
   const [k24_0, k24_1] = bandBins(2.0, 4.0);
   const [k48_0, k48_1] = bandBins(4.0, 8.0);
-  const [k1020_0, k1020_1] = bandBins(10.0, Math.min(19.5, effectiveFs * 0.48));
+  const upper = Math.min(20, effectiveFs * 0.48, samp.mean_hz * 0.48);
+  const [k1020_0, k1020_1] = bandBins(10, upper);
 
   let ahCursor = 0;
   const nAccel = accelRows.length;
@@ -1284,13 +1289,14 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     if (b) counts[b]++;
     if (isSteady) steadyCounts[b]++;
 
-    let swf = 0, s0108 = 0, s12 = 0, s24 = 0, s48 = 0, s1020 = 0;
+    let broadband = 0, swf = 0, s0108 = 0, s12 = 0, s24 = 0, s48 = 0, s1020 = 0;
     for (let k = 0; k < nBins; k++) {
       const p = (re[k] * re[k] + im[k] * im[k]) * norm;
       allArr[k] += p;
       if (bArr) bArr[k] += p;
       if (sbArr) {
         sbArr[k] += p;
+        if (k >= k24_0 && k <= k1020_1) broadband += p;
         if (wfW2[k] > 0) swf += p * wfW2[k];
         if (k >= k0108_0 && k <= k0108_1) s0108 += p;
         if (k >= k12_0 && k <= k12_1) s12 += p;
@@ -1300,6 +1306,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       }
     }
     if (isSteady) {
+      steadyWinRms[b].broad.push(Math.sqrt(broadband));
       steadyWinRms[b].rwf.push(Math.sqrt(Math.max(0, swf)));
       steadyWinRms[b].r0108.push(Math.sqrt(Math.max(0, s0108)));
       steadyWinRms[b].r12.push(Math.sqrt(Math.max(0, s12)));
@@ -1346,7 +1353,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     const b12 = bandStats(1.0, 2.0);
     const b24 = bandStats(2.0, 4.0);
     const b48 = bandStats(4.0, 8.0);
-    const b1020 = bandStats(10.0, Math.min(19.5, effectiveFs * 0.48));
+    const b1020 = bandStats(10, upper);
     let wfSum = 0;
     for (let k = 1; k < nBins; k++) {
       if (wfW2[k] > 0) wfSum += ms[k] * wfW2[k];
@@ -1359,9 +1366,9 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     const r24 = useSteady && steadyWinRms[name].r24.length >= 2 ? Number(medianOf(steadyWinRms[name].r24).toFixed(4)) : b24.rms;
     const r48 = useSteady && steadyWinRms[name].r48.length >= 2 ? Number(medianOf(steadyWinRms[name].r48).toFixed(4)) : b48.rms;
     const r1020 = useSteady && steadyWinRms[name].r1020.length >= 2 ? Number(medianOf(steadyWinRms[name].r1020).toFixed(4)) : b1020.rms;
-    const r220 = (r24 != null && r48 != null && r1020 != null)
-      ? Number(Math.sqrt(r24 * r24 + r48 * r48 + r1020 * r1020).toFixed(4))
-      : null;
+    const r220 = upper < 19.2 ? null : useSteady
+      ? Number(medianOf(steadyWinRms[name].broad).toFixed(4))
+      : bandStats(2, upper).rms;
     return {
       windows: cnt,
       steady_gated: useSteady,
@@ -1374,6 +1381,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
       rms_4_8: r48,
       rms_10_20: r1020,
       rms_2_20: r220,
+      upper_hz: upper,
       ratio_wf_to_2_20: rwf != null && r220 > 1e-6 ? Number((rwf / r220).toFixed(3)) : null,
       ratio_1_2_to_2_4: r12 != null && r24 > 1e-6 ? Number((r12 / r24).toFixed(2)) : null,
       ratio_4_8_to_10_20: r48 != null && r1020 > 1e-6 ? Number((r48 / r1020).toFixed(2)) : null
@@ -1389,6 +1397,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
   // Mount-orientation-agnostic roll & pitch compliance: |omega_tilt| / |a_h|
   // Split across Stop-Start (2-20 km/h), Urban (20-60 km/h), and Expressway (65+ km/h) plus overall (>=15 km/h)
+  const bendTicks = [];
   let cornerRoll = null;
   let straightPitch = null;
   let cornerN = 0;
@@ -1441,8 +1450,9 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
           if (yawDps >= 6) crRoll.push(ratio);
           else if (yawDps <= 2) crPitch.push(ratio);
         }
-        if ((kmh == null || kmh >= 15) && ah >= 1.2) {
+        if (kmh != null && kmh >= 15 && ah >= 1.2 && Math.max(Math.abs(t-w.t), Math.abs(t-g.t), Math.abs(t-a.t)) <= 0.15) {
           if (yawDps >= 6) {
+            bendTicks.push({ t, sign: Math.sign(wyaw) });
             cRat.push(ratio);
             if (kmh != null && kmh >= 20 && kmh < 60) urbRoll.push(ratio);
           } else if (yawDps <= 2) {
@@ -1475,7 +1485,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   const placementNotes = [];
   if (mountStability.likely_handheld && mountStability.note) placementNotes.push(mountStability.note);
   if (isSeatCushion) {
-    placementNotes.push('Seat cushion absorbs 10–20 Hz tyre harshness (~30–60%); corner roll & 1–2 Hz ride remain comparable.');
+    placementNotes.push('Seat cushioning changes the response. Compare similar mounts.');
   }
   const placementNote = placementNotes.length ? placementNotes.join(' ') : null;
 
@@ -1484,16 +1494,10 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   if (mountStability.likely_handheld) {
     traits.push('Likely handheld');
   } else {
-    if (cornerRoll != null) {
-      if (cornerRoll <= 1.55) traits.push('Flat cornering');
-      else if (cornerRoll >= 1.85) traits.push('Tall-body roll');
-      else traits.push('Balanced roll');
-    }
+    if (cornerRoll != null) traits.push('Cornering · experimental');
     const primary = psd.urban || psd.all;
-    if (primary?.ratio_1_2_to_2_4 != null) {
-      if (primary.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
-      else if (primary.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
-    }
+    if (primary?.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
+    else if (primary?.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
     if (psd.stopped?.rms_10_20 != null) {
       if (psd.stopped.rms_10_20 <= 0.036) traits.push('Quiet EV-like idle');
       else if (psd.stopped.rms_10_20 >= 0.048) traits.push('Active ICE-like idle');
@@ -1505,6 +1509,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
   return {
     available: true,
+    metric_version: 2,
     target_fs_hz: Number(effectiveFs.toFixed(1)),
     effective_fs_hz: Number(effectiveFs.toFixed(1)),
     resampled,
@@ -1531,6 +1536,7 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
     body_compliance: {
       corner_roll_dps_per_ms2: cornerRoll,
       corner_n: cornerN,
+      manoeuvres: countManoeuvres(bendTicks),
       straight_pitch_dps_per_ms2: straightPitch,
       straight_n: straightN,
       creep_tilt_dps_per_ms2: creepTilt,
@@ -1548,8 +1554,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
 
 export const SCORE_EXPLAINERS = Object.freeze({
   isolation: {
-    title: 'Ride Isolation (2–20 Hz)',
-    summary: 'Measures how well suspension & tyres mute vertical road chatter, expansion joints, and harshness (2–4 Hz chassis, 4–8 Hz torso, 10–20 Hz wheel-hop). Higher is calmer. Every +10 pts ≈ 20–30% less vertical RMS (~40–50% less vibration energy).',
+    title: 'Ride Isolation',
+    summary: 'Vertical vibration from 2 Hz to the usable upper limit (19.2 Hz on the shared 40 Hz grid). Steady windows use the median of complete broadband RMS values. Fallback windows use pooled power. Lower vibration scores higher.',
     caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Compare only within the same capture tier (Chrome PWA vs native) and rigid console mount.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Flagship Plush', ref: '< 0.12 m/s²', feel: 'Air-suspension / glassy expressway feel' },
@@ -1560,25 +1566,20 @@ export const SCORE_EXPLAINERS = Object.freeze({
     ]
   },
   corner: {
-    title: 'Corner Flatness (Roll Compliance)',
-    summary: 'Measures how much the body rolls per unit of lateral cornering force (|ω_tilt| / |a_h| in °/s per m/s²). Lower roll rate = higher score and less cabin head-toss in turns.',
-    caveat: 'Mount-angle agnostic via gravity-projected gyro. Needs ≥15 km/h turning segments on a rigid mount.',
-    bands: [
-      { min: 80, max: 100, range: '80–100', label: 'Flat / Sports-Taut', ref: '≤ 1.3 °/s per m/s²', feel: 'Minimal body lean in corners & roundabouts' },
-      { min: 70, max: 79, range: '70–79', label: 'Controlled', ref: '1.3–1.6 °/s per m/s²', feel: 'Composed tourer roll control' },
-      { min: 55, max: 69, range: '55–69', label: 'Balanced', ref: '1.6–2.0 °/s per m/s²', feel: 'Typical family SUV / MPV lean' },
-      { min: 0, max: 54, range: '< 55', label: 'Tall-Body Roll', ref: '> 2.0 °/s per m/s²', feel: 'Noticeable side-to-side sway in turns' }
-    ]
+    title: 'Cornering · experimental',
+    summary: 'Tilt rate per unit of horizontal acceleration during bends. Higher scores indicate less measured tilt activity. The score still weights longer turns more heavily.',
+    caveat: 'Braking, steering speed and gravity estimation can change this reading. It cannot measure lean angle. Candidate manoeuvres require three qualifying samples and split on reversal or a gap above half a second.',
+    bands: []
   },
   composure: {
     title: 'Body Composure (Wf 0.1–0.8 Hz + Float)',
-    summary: 'Measures vertical motion-sickness stability by weighting ISO 2631-1 Wf heave (0.1–0.8 Hz, 75%) alongside primary-ride float (1–2 Hz, 25%). Penalizes true low-frequency queasy heave without unfairly docking plush suspensions that isolate 2–20 Hz harshness.',
-    caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Wf is largely immune to Chrome 0.1 m/s² quantization, making it comparable across devices.',
+    summary: 'Combines vertical Wf heave (75%) and 1–2 Hz motion (25%). These weights are experimental. Higher slow movement can coexist with lower impact vibration.',
+    caveat: 'Phone-derived proxy (not ISO 2631-1 seat/floor). Compare matched roads, speeds, capture types and mounts.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Planted', ref: 'Wf < 0.030 m/s²', feel: 'Minimal low-frequency heave; settles cleanly' },
       { min: 70, max: 79, range: '70–79', label: 'Composed', ref: 'Wf 0.030–0.048 m/s²', feel: 'Calm primary ride with low motion-sickness leakage' },
       { min: 55, max: 69, range: '55–69', label: 'Soft Float', ref: 'Wf 0.048–0.078 m/s²', feel: 'Cushy MPV / comfort-tuned float over swells' },
-      { min: 0, max: 54, range: '< 55', label: 'Floaty / Queasy', ref: 'Wf > 0.078 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or wallowing' }
+      { min: 0, max: 54, range: '< 55', label: 'Higher heave', ref: 'Wf > 0.078 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or wallowing' }
     ]
   },
   idle: {
@@ -1594,8 +1595,8 @@ export const SCORE_EXPLAINERS = Object.freeze({
   },
   overall: {
     title: 'Overall Chassis Comfort (0–100)',
-    summary: 'Weighted average of moving chassis dynamics pooled across rigid-mount steady-cruise rides: 40% Ride Isolation (2–20 Hz), 30% Corner Flatness (roll), and 30% Body Composure (Wf + float). Stationary NVH (Idle Serenity & Cabin Quietness) is shown separately so EV silence never masks moving ride behavior.',
-    caveat: 'Excludes loose/handheld rides and overtaking/hump spikes. Reaches high confidence once all 4 speed/condition bands hit 100%.',
+    summary: 'Weighted average of moving chassis dynamics pooled across rigid-mount steady-cruise rides: 40% Ride Isolation (2–19.2 Hz), 30% experimental Cornering, and 30% Body Composure (Wf + float). Stationary NVH (Idle Serenity & Cabin Quietness) is shown separately so EV silence never masks moving ride behavior.',
+    caveat: 'Missing components redistribute weight. A single ride, mixed sources or sparse turning data limit comparison.',
     bands: [
       { min: 80, max: 100, range: '80–100', label: 'Class S · Flagship Plush', ref: '', feel: 'Luxury-grade isolation & composure' },
       { min: 70, max: 79, range: '70–79', label: 'Class A · Composed Tourer', ref: '', feel: 'Refined highway & urban ride' },
@@ -1612,7 +1613,7 @@ export const SCORE_EXPLAINERS = Object.freeze({
   },
   calm: {
     title: 'Calm Time % (Horizontal Smoothness)',
-    summary: 'Percentage of the journey spent in the Calm zone (QScore < 30), where horizontal jerk and 0.1–0.5 Hz sway stay below the nausea buildup threshold.',
+    summary: 'Percentage of the journey spent in the Calm zone (QScore < 30), using a fixed display band independent of the selected profile.',
     caveat: 'Primarily reflects driving smoothness & traffic flow; see Ride Isolation for vertical suspension comfort.',
     bands: [
       { min: 75, max: 100, range: '75–100%', label: 'Smooth Ride', ref: 'Peak buildup < 35%', feel: 'Easy on motion-sensitive passengers' },
@@ -1623,23 +1624,23 @@ export const SCORE_EXPLAINERS = Object.freeze({
   },
   regimes: {
     title: 'Speed-Band Motion-Sickness Profile',
-    summary: 'Evaluates your car\'s chassis across 3 real-world speed regimes so you can see whether it stays composed everywhere or trades off urban comfort for expressway float. Higher score = lower motion-sickness provocation.',
-    caveat: 'Empirical driving buckets (not ISO speed bands) paired with ISO 2631-1 Wf vertical heave (0.1–0.8 Hz) and driver-normalized tilt compliance (|ω_tilt| / |a_h|). Phone-derived proxies only.',
+    summary: 'Evaluates your car\'s chassis across 3 real-world speed regimes so you can see whether it stays composed everywhere or trades off urban comfort for expressway float. These proxies do not predict passenger symptoms.',
+    caveat: 'Empirical driving buckets (not ISO speed bands) paired with ISO 2631-1 Wf vertical heave (0.1–0.8 Hz) and experimental tilt activity (|ω_tilt| / |a_h|). Phone-derived proxies only.',
     bands: [
       { min: 70, max: 100, range: '70–100', label: 'Composed', ref: 'Wf < 0.048 m/s²', feel: 'Minimal low-frequency heave & tight roll/pitch' },
       { min: 55, max: 69, range: '55–69', label: 'Moderate', ref: 'Wf 0.048–0.080 m/s²', feel: 'Noticeable body float or roll on swells/turns' },
-      { min: 0, max: 54, range: '< 55', label: 'Floaty / Queasy', ref: 'Wf > 0.080 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or heavy pitch/roll' }
+      { min: 0, max: 54, range: '< 55', label: 'Higher heave', ref: 'Wf > 0.080 m/s²', feel: 'Pronounced 0.1–0.8 Hz heave or heavy pitch/roll' }
     ]
   },
   p50q: {
     title: 'Median QScore (P50 Q)',
-    summary: 'Your typical (50th-percentile) horizontal smoothness score across the ride. Lower is smoother. Above 38 Q, nausea buildup accelerates quadratically (~3–4× faster per +10 Q).',
+    summary: 'Your typical (50th-percentile) horizontal smoothness score across the ride. Lower is smoother. Buildup is a model output. Individual nausea thresholds are unknown.',
     caveat: 'Uncalibrated horizontal motion proxy combining fast 2 s jerk and slow 20 s 0.1–0.5 Hz sway.',
     bands: [
       { min: 0, max: 19, range: '0–19 Q', label: 'Glass-Smooth', ref: 'Chauffeur pace', feel: 'Effortless glide, zero buildup' },
       { min: 20, max: 29, range: '20–29 Q', label: 'Calm', ref: 'Gentle commute', feel: 'Comfortable for most passengers' },
       { min: 30, max: 37, range: '30–37 Q', label: 'Noticeable', ref: 'Watch zone', feel: 'Feelable lane changes & braking; below buildup' },
-      { min: 38, max: 49, range: '38–49 Q', label: 'Buildup Zone', ref: 'Quadratic ramp', feel: 'Sustained stretches trigger queasiness' },
+      { min: 38, max: 49, range: '38–49 Q', label: 'Buildup Zone', ref: 'Quadratic ramp', feel: 'Model buildup depends on selected profile' },
       { min: 50, max: 59, range: '50–59 Q', label: 'Brisk / Wavy', ref: 'Fast buildup', feel: 'Repeated surges or sway waves' },
       { min: 60, max: 100, range: '60+ Q', label: 'Rough', ref: 'Steep buildup', feel: 'Hard braking, sharp turns, or carpark spirals' }
     ]
@@ -1654,7 +1655,7 @@ export function computeVehicleStatCard(fingerprints) {
   const valid = [];
   let excludedLoose = 0;
   for (const fp of (fingerprints || [])) {
-    if (!fp || !fp.available) continue;
+    if (!fp || !fp.available || fp.metric_version !== 2) continue;
     if (fp.mount_stability?.likely_handheld || fp.mount_placement === 'handheld') {
       excludedLoose++;
       continue;
@@ -1662,39 +1663,24 @@ export function computeVehicleStatCard(fingerprints) {
     valid.push(fp);
   }
 
-  // Pool clean window/sample counts across speed & motion bands for Data Readiness %
+  // Count qualifying samples separately from distinct manoeuvres.
   let urbanWin = 0, hwyWin = 0, cornerN = 0, stoppedWin = 0, creepN = 0;
   for (const fp of valid) {
-    urbanWin += fp.psd?.urban?.windows || 0;
-    hwyWin += fp.psd?.highway?.windows || 0;
+    if (fp.psd?.urban?.steady_gated) urbanWin += fp.psd.urban.windows;
+    if (fp.psd?.highway?.steady_gated) hwyWin += fp.psd.highway.windows;
     stoppedWin += fp.psd?.stopped?.windows || 0;
-    cornerN += fp.body_compliance?.corner_n || 0;
+    cornerN += fp.body_compliance?.manoeuvres || 0;
     creepN += fp.body_compliance?.creep_n || 0;
   }
-  const mkBand = (id, label, actual, target, unit) => ({
-    id,
-    label,
-    actual,
-    target,
-    unit,
-    pct: Math.min(100, Math.round((actual / target) * 100))
-  });
-  const readinessBands = [
-    mkBand('urban', 'Urban', urbanWin, 30, 'clips'),
-    mkBand('highway', 'Hwy', hwyWin, 20, 'clips'),
-    mkBand('corners', 'Turns', cornerN, 40, 'turns'),
-    mkBand('stopped', 'Idle', stoppedWin, 15, 'clips')
-  ];
-  const overallReadyPct = Math.round(readinessBands.reduce((a, b) => a + b.pct, 0) / readinessBands.length);
-  const readiness = { overall_pct: overallReadyPct, bands: readinessBands };
-
   const n = valid.length;
-  const conf = overallReadyPct >= 90 && n >= 3
-    ? { tier: 'verified', label: `Verified · ${overallReadyPct}%` }
-    : (overallReadyPct >= 50
-      ? { tier: 'early', label: `Building · ${overallReadyPct}%` }
-      : (n >= 1 ? { tier: 'provisional', label: `Early · ${overallReadyPct}%` }
-        : { tier: 'none', label: 'No Rigid Rides' }));
+  const cornerRides = valid.filter(fp => fp.body_compliance?.manoeuvres > 0).length;
+  const readiness = { cornerRides, bands: [
+    { id: 'urban', label: 'Urban', actual: urbanWin, unit: 'windows' },
+    { id: 'highway', label: 'Highway', actual: hwyWin, unit: 'windows' },
+    { id: 'corners', label: 'Bends', actual: cornerN, unit: 'candidates' },
+    { id: 'stopped', label: 'Idle', actual: stoppedWin, unit: 'windows' }
+  ] };
+  const conf = { tier: 'none', label: 'No eligible rides' };
 
   if (n === 0) {
     return {
@@ -1736,23 +1722,21 @@ export function computeVehicleStatCard(fingerprints) {
     if (cr != null && Number.isFinite(cr)) creepTiltList.push(cr);
     const ur = fp.body_compliance?.urban_roll_dps_per_ms2;
     if (ur != null && Number.isFinite(ur)) urbanRollList.push(ur);
-    const prim = fp.psd?.urban || fp.psd?.highway || fp.psd?.all;
+    const prim = fp.psd?.urban || fp.psd?.highway;
     if (prim?.rms_1_2 != null && Number.isFinite(prim.rms_1_2)) floatList.push(prim.rms_1_2);
     if (prim?.rms_wf != null && Number.isFinite(prim.rms_wf)) wfList.push(prim.rms_wf);
     if (fp.psd?.stopped?.rms_10_20 != null && Number.isFinite(fp.psd.stopped.rms_10_20)) idleList.push(fp.psd.stopped.rms_10_20);
 
     const ub = fp.psd?.urban;
-    if (ub) {
+    if (ub?.steady_gated) {
       if (ub.rms_wf != null && Number.isFinite(ub.rms_wf)) urbanWfList.push(ub.rms_wf);
-      const u220 = ub.rms_2_20 ?? (ub.rms_2_4 != null && ub.rms_4_8 != null && ub.rms_10_20 != null
-        ? Math.sqrt(ub.rms_2_4 ** 2 + ub.rms_4_8 ** 2 + ub.rms_10_20 ** 2) : null);
+      const u220 = ub.rms_2_20;
       if (u220 != null && Number.isFinite(u220)) urbanIsoList.push(u220);
     }
     const hb = fp.psd?.highway;
-    if (hb) {
+    if (hb?.steady_gated) {
       if (hb.rms_wf != null && Number.isFinite(hb.rms_wf)) hwyWfList.push(hb.rms_wf);
-      const h220 = hb.rms_2_20 ?? (hb.rms_2_4 != null && hb.rms_4_8 != null && hb.rms_10_20 != null
-        ? Math.sqrt(hb.rms_2_4 ** 2 + hb.rms_4_8 ** 2 + hb.rms_10_20 ** 2) : null);
+      const h220 = hb.rms_2_20;
       if (h220 != null && Number.isFinite(h220)) hwyIsoList.push(h220);
     }
   }
@@ -1800,6 +1784,23 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   const toneFor = (v) => (v == null ? 'muted' : (v >= 70 ? 'calm' : (v >= 55 ? 'watch' : 'rough')));
+  const components = movingWeighted.length;
+  const buckets = new Set(valid.map(fp => {
+    const iso = computeRideIsolation(fp);
+    return iso.available ? iso.bucket + (iso.steady ? ' steady' : ' fallback') : 'incomplete';
+  }));
+  const mounts = new Set(valid.map(fp => fp.mount_placement));
+  const limited = mounts.size > 1 || n < 2 || components < 3 || cornerRides < 2 || rollList.length < 2 || buckets.size > 1 ||
+    [...buckets].some(key => !key.endsWith(' steady'));
+  if (limited) carClass = components < 3 ? 'Provisional' : 'Limited evidence';
+  conf.tier = limited ? 'provisional' : 'pooled';
+  conf.label = components + '/3 metrics · ' + n + (n === 1 ? ' ride' : ' rides');
+  readiness.sources = [...buckets];
+  if (rollList.length >= 2) {
+    const omitted = rollList.map((_, i) =>
+      clampScore(100 - (Number(medianOf(rollList.filter((_, j) => i !== j)).toFixed(2)) - 0.8) * 38));
+    readiness.cornerRange = [Math.min(...omitted), Math.max(...omitted)];
+  }
   const regimeStatus = (v, ready, early = false) => {
     if (!ready || v == null) return 'Needs data';
     const base = v >= 70 ? 'Composed' : (v >= 55 ? 'Moderate' : 'Floaty');
@@ -1840,14 +1841,14 @@ export function computeVehicleStatCard(fingerprints) {
       early: false,
       actual: creepN,
       target: 15,
-      unit: 'ev',
+      unit: 'samples',
       score: creepReady ? creepScore : null,
       iso_score: null,
       wf_rms: null,
       tilt_ratio: medCreepTilt,
       tone: creepReady ? toneFor(creepScore) : 'muted',
       status: regimeStatus(creepScore, creepReady, false),
-      detail: creepReady ? `Tilt ${medCreepTilt} °/s/m/s²` : `${creepN}/15 low-speed events`
+      detail: creepReady ? `Tilt ${medCreepTilt} °/s/m/s²` : `${creepN}/15 low-speed samples`
     },
     {
       id: 'urban',
@@ -1902,8 +1903,8 @@ export function computeVehicleStatCard(fingerprints) {
   }
 
   const stats = [
-    { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–20 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
-    { id: 'corner', label: 'Corner Flatness', score: cornerScore, detail: medRoll != null ? `${medRoll} °/s per m/s²` : 'Need corners ≥15 km/h', tone: toneFor(cornerScore) },
+    { id: 'isolation', label: 'Ride Isolation', score: medIso, detail: medIsoRms != null ? `2–19.2 Hz ${medIsoRms} m/s²` : 'Need moving data', tone: toneFor(medIso) },
+    { id: 'corner', label: 'Cornering', score: cornerScore, detail: `Experimental · ${cornerN} bends · ${cornerRides} rides`, tone: toneFor(cornerScore) },
     { id: 'composure', label: 'Body Composure', score: composureScore, detail: composureDetail, tone: toneFor(composureScore) },
     { id: 'idle', label: 'Idle Serenity', score: idleScore, detail: medIdle != null ? `Stopped ${medIdle} m/s²` : 'Need stopped windows', tone: toneFor(idleScore) },
     { id: 'quietness', label: 'Cabin Quietness', score: null, locked: true, detail: 'Locked · uncalibrated dBFS ≠ dBA', tone: 'muted' }
@@ -2012,7 +2013,7 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
       keyFactor = `${driverStyle.label} driving inputs (median jerk ${driverStyle.p50_jerk.toFixed(2)} m/s³) & low sway buildup (peak ${peakBuild}%)`;
     } else if (iso.available && iso.score >= 70) {
       keyCat = 'calm_iso';
-      keyFactor = `Strong suspension isolation (${iso.score}/100) & low sway buildup (peak ${peakBuild}%)`;
+      keyFactor = `Low recorded vibration (${iso.score}/100) & low sway buildup (peak ${peakBuild}%)`;
     } else {
       keyCat = 'sway';
       keyFactor = `Low sway & gentle horizontal motion (peak ${peakBuild}% buildup)`;
@@ -2022,7 +2023,7 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   const bullets = [];
   if (keyCat !== 'sway' && keyCat !== 'calm_driver' && keyCat !== 'calm_iso') {
     if (peakBuild < 25) {
-      bullets.push(`Motion buildup stayed low (peak ${peakBuild}%) — well below the queasy zone.`);
+      bullets.push(`Motion buildup stayed low (peak ${peakBuild}%).`);
     } else if (peakBuild < 60) {
       bullets.push(`Moderate motion buildup (peak ${peakBuild}%) — noticeable sway/braking stretches.`);
     } else {
@@ -2041,9 +2042,9 @@ export function buildJourneyVerdict(journey, timeline, events, fingerprint, driv
   if (fingerprint?.mount_stability?.likely_handheld && fingerprint.mount_stability.note) {
     if (keyCat !== 'handheld') bullets.push(fingerprint.mount_stability.note);
   } else if (fingerprint?.available && keyCat !== 'road' && keyCat !== 'calm_iso') {
-    const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–20 Hz ${iso.rms_2_20} m/s²)` : null;
+    const isoStr = iso.available ? `Ride Isolation ${iso.score}/100 (${iso.label}, 2–${iso.upper_hz.toFixed(1)} Hz ${iso.rms_2_20} m/s²)` : null;
     const rollStr = fingerprint.body_compliance?.corner_roll_dps_per_ms2 != null
-      ? `roll ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
+      ? `experimental tilt ${fingerprint.body_compliance.corner_roll_dps_per_ms2} °/s per m/s²`
       : null;
     const traitsStr = fingerprint.traits?.length ? fingerprint.traits.slice(0, 2).join(' · ') : null;
     const parts = [isoStr, traitsStr, rollStr].filter(Boolean);

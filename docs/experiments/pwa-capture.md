@@ -61,3 +61,57 @@ Tested across all `30` unique local ZIPs (`18` native BYD M6, `9` PWA BYD M6, `1
 - **Expressway BYD M6 vs. Mercedes W177 A200 (`working`, PWA vs. PWA, `W = 142` vs. `W = 30`, unmatched route):** BYD M6's lower sprung resonance (`1.27 Hz` vs. A200 `1.75 Hz`) produced **`+30%` higher `0.1–0.5 Hz`** (`0.0956` vs. `0.0733 m/s²`) and **`+34%` higher $W_f$ proxy** (`0.0684` vs. `0.0512 m/s²`) at `≥70 km/h`, while A200 kept more energy in `1.6–2.0 Hz` (`0.212` vs. `0.133–0.147 m/s²`).
 - **BYD M6 Solo vs. Family load (`inconclusive`, `n = 1` confirmed urban-only Family drive):** Unmatched and `N = 31` road-matched checks showed no significant downward shift (`p = 0.15`); a ~10% mass increase shifts $f_n = \frac{1}{2\pi}\sqrt{k/m}$ by only ~4–5% (`~0.06 Hz`), requiring paired same-loop expressway runs.
 - **DSP bugs caught & fixed (`v77`):** Unfiltered `100 Hz → 40 Hz` linear resampling folded `20–45 Hz` road texture into `8–20 Hz` (`0.2369 → 0.3550 m/s²`), and `buzz_moving` (`hfRms >= 0.45`) false-triggered 50–90 times/drive on normal road texture. Added zero-phase Butterworth anti-aliasing LPF before downsampling (`pwa/analysis.js`, `src/queaseometer/vibration.py`) and tightened `buzz_moving` (`hfRms >= 0.90`, `maxDa >= 1.4`, `hf/lf >= 6.0`, `maxOmega < 0.20`).
+
+## v95 offline preview
+
+**Verified replay, working alternatives.** See [requirements](../research/metrics.md#motion-sickness-requirements). No runtime changes. Of 34 archives, four repeated the same four sensor streams and one was the known speed-only capture. Of 29 unique remaining rides, v95 stopped-tilt screening excluded six native M6, one PWA M6 and the sole A200. A flag does not prove handling. Use the audited car assignments including the Sealion 7 run labelled M6 by the export. No exported passenger ratings or structured feel taps were found. Unlabelled journeys cannot validate nausea thresholds.
+
+Used v95 Garage fingerprinting at 40 Hz with buzz masking, GPS accuracy filtering and no external mapped-hump layer. Recomputed scores may differ from cached cards. All retained primary buckets were steady urban. Instrumentation preserved baseline stat cards on all 29 runs. Native and browser cohorts stay separate.
+
+| Eligible cohort | C isolation v95 → add gap only → per-window broadband | D samples → candidate bends (rides with bends) | Corner score unchanged | E overall v95 → with C |
+|---|---|---|---|---|
+| M6 PWA, 8 rides | 63 → 62 → 60 | 137 → 14 (5) | 65 | 65 → 64 |
+| Sealion 7 PWA, 1 ride | 64 → 63 → 59 | 13 → 2 (1) | 76 | 69 → 67 |
+| M6 native, 12 rides | 72 → 70 → 70 | 371 → 37 (9) | 52 | 67 → 66 |
+
+**C.** Gap-only adds median 8–10 Hz RMS in quadrature to v95. The preferred preview integrates [2,19.2) Hz per 512-sample window before taking medians, retaining the upper limit at 40 Hz. PWA M6 median RMS rose from 0.257 to 0.284 m/s². Sealion 7 rose from 0.247 to 0.296 across only seven steady windows. The near tie in the two circuit runs (M6 63 → 59, Sealion 64 → 59) is sensitive to which sections each drive includes.
+
+**Separate road check, exploratory.** For the two circuit drives, pair non-overlapping 3.2 s Hann windows greedily by nearest GPS centre without reuse, within 20 m, heading difference ≤30°, speed ≥15 km/h and difference ≤10 km/h. Exclude buzzes. Across 53 pairs the M6 isolation equivalent changed 67 → 64 and Sealion 73 → 70. Corrected median RMS was 0.248 vs 0.194 m/s², lower in the Sealion on 42 pairs. At 35 m the difference persisted (58 pairs). At 6.4 s and 20 m only seven pairs remained (0.268 vs 0.198, four favoured Sealion). These are correlated sections of one pair of drives, with no independent car-level inference.
+
+**D.** Keep v95 tilt score unchanged. Group qualifying 10 Hz samples with measured speed and sensor timestamps within 150 ms, splitting on yaw reversal or more than 0.5 s missing between ticks. Require three qualifying ticks. Changing allowed gaps to 0.25 or 1 s gave 11 or 15 M6 PWA candidates. Requiring five ticks at 0.5 s gave 10. Sealion varied from one to two. Omitting one M6 PWA journey at a time gave corner scores 59–67, a sensitivity check only. No validated turn target or accuracy percentage.
+
+**E.** Status alone changes no numbers. All three pooled rows have 3/3 components but Sealion has only one journey. Seven of 21 individual retained rides lacked a corner score (three PWA M6 and four native M6). Suppress their class in the proposed display. The circuit M6 alone changes from 64 to 62 with C, provisional at 2/3. Do not rank it against the single Sealion ride.
+
+**Sickness spectra, research.** Full-trip 102.4 s Hann windows at 40 Hz, half overlap, reject acceleration or gravity gaps over 0.25 s. Project using gravity, sum horizontal residual axis powers before square root. Median window RMS in m/s² for [0.1,0.2), [0.2,0.3), [0.3,0.5) Hz respectively. Circuit M6 (8 windows) vertical 0.018 / 0.023 / 0.037 and horizontal 0.104 / 0.049 / 0.052. Sealion (12 windows) vertical 0.016 / 0.013 / 0.033 and horizontal 0.103 / 0.076 / 0.083. Different speeds, stops and manoeuvres confound these whole-trip proxies. No symptoms or individual risk inferred.
+
+## Driver feedback replay — Sealion 7 and M6 circuit
+
+**Reported experience, unconfirmed mechanisms.** The driver recalled at least two intentional accelerations, easier pedal modulation and smoother perceived cornering and hump response in the Sealion. These observations motivated the tests. They are not passenger symptom labels. All paired values below list **Sealion first, M6 second**. One drive each, different traffic and driving inputs. Phone proxies only.
+
+### Acceleration and motion exposure
+
+**Verified replay.** Used synchronized elapsed times, the PWA 40 Hz resampler with anti-aliasing, gravity projection and GPS accuracy ≤100 m. A two-second GPS speed derivative ≥1.5 m/s² with a cluster peak ≥2.5 flagged two Sealion bursts (roughly 58→83 and 27→91 km/h) and one M6 burst (0→57). This identifies acceleration, not intent. For ordinary driving omit flagged intervals plus six seconds each side after filtering. Keep all events for actual exposure.
+
+- Reproduced the previous 102.4 s FFT medians. Dropping overlapping windows left 8 and 7. Horizontal 0.2–0.3 / 0.3–0.5 Hz medians were 0.076 / 0.083 vs 0.036 / 0.038 m/s². Long-window rejection also removes unrelated driving and retains stops.
+- Shorter comparison using forward/backward Butterworth filtering of each horizontal residual axis at 0.2–0.5 Hz, then vector RMS around each 1 Hz GPS fix ≥15 km/h. Across moving windows the pooled RMS changed from 0.146 vs 0.120 to 0.114 vs 0.099 m/s². Additionally excluding the Sealion's first departure (165–192 s) gave 0.112 vs 0.099. The bursts explain part of the difference.
+- Match nearest same-direction fixes without reuse (≤15 m, ≤30°, speed difference ≤10 km/h), exclude suspected buzz windows and omit pairs near either burst. Across 160 pairs, median one-second RMS was 0.061 vs 0.053 m/s². The direction persisted at 3 and 10 s padding. These are correlated samples. No inference about susceptibility, pedal maps or inherent car effects.
+
+### Stops and control
+
+**Working, inconclusive.** First of at least two consecutive fixes below 0.5 m/s after ≥15 km/h five seconds earlier, excluding suspected buzzes from −6 to +2 s. Five usable stops per drive. Median approach speeds 27.0 vs 26.5 km/h. Horizontal vector jerk from 2 Hz zero-phase low-pass acceleration and a centred 0.1 s difference, measured −1.5 to +1 s about the first near-stop fix. Median RMS 0.495 vs 0.540 m/s³ and median peak 1.028 vs 1.267. At 1 Hz RMS reversed (0.343 vs 0.294), at 3 Hz nearly tied (0.700 vs 0.709). Approach RMS from −5 to −1.5 s was 0.676 vs 0.550. No reliable overall advantage.
+
+Of five possible stop pairs, one had suspected vibration contamination and one differed by 13.8 km/h on approach. For the three remaining within 35 m and 10 km/h, final RMS favoured Sealion once. Median total absolute change in successive GPS decelerations over six seconds was 1.26 vs 1.56 m/s² across the five usable stops per car. Neither had a local dip ≥0.25 m/s² below both neighbours, both had one at 0.10. GPS cannot resolve fine pedal adjustments. No pedal position was recorded.
+
+### Disturbances and turning
+
+**Working, inconclusive.** No LTA hump or strip within 35 m of sampled fixes in the bundled layers. Screened absolute 2–17 Hz vertical peaks ≥0.55 m/s² largest within ±1.5 s at ≥8 km/h. Excluded suspected buzzes. Paired 24 disturbances using interpolated positions within 10 m, ≤30° and ≤10 km/h. A match cannot establish the same wheel input or a hump.
+
+- Median peak 0.760 vs 0.850 m/s². From 0.4–1.4 s later, median 2–17 Hz RMS 0.180 vs 0.220 (lower in Sealion for 21/24) but 0.7–2.3 Hz RMS 0.180 vs 0.131 (lower for 8/24). Direction persisted at 20 m. Initial slow-band RMS within ±0.4 s was already higher (0.231 vs 0.146).
+- For ten pairs starting above 0.15 m/s² slow-band RMS in both cars, median time to first 0.4 s below threshold was 0.80 vs 0.65 s (0.1 s steps through 1.6 s, three vs one never crossed). At 0.20 the subset changed to seven and ordering reversed (0.60 vs 0.70 s). No reliable faster settling. Continued road inputs prevent isolating damping.
+- Two same-direction U-turn pairs within 4 m. Group |yaw| >4°/s after 1.5 Hz smoothing with up to 0.8 s spacing. Integrated yaw magnitudes 166 vs 163° and 172 vs 171°. Median speeds 15.5 vs 13.9 and 20.5 vs 18.6 km/h. Gravity-projected tilt-rate RMS 8.98 vs 6.46 and 6.16 vs 5.57 °/s. Changing to a fixed pre-turn reference reversed the second comparison. Dynamic gravity errors can project yaw into tilt. Do not infer roll angle. Two nearby ordinary bends differed in speed (10.8 vs 4.8 km/h) or swept angle (77 vs 48°). Neither provides a clean handling comparison.
+
+## v96 release validation
+
+**Verified offline.** Replaying 29 recordings at 40 Hz without mapped-hump data reproduced the preview. The eight eligible M6 PWA rides gave 60 isolation, 65 cornering, 68 composure, 64 overall and 14 candidate bends. The single Sealion 7 gave 59, 76, 70, 67 and two bends with limited evidence. The new GPS-fix matcher found eight candidate sections (64–611 m) on this pair. It uses consecutive same-direction fixes instead of the earlier interpolated preview. All five spectrogram modes returned usable windows for both rides.
+
+**Verified in desktop Chromium using synthetic data.** Tested v95 → v96 service-worker activation, offline reload, passenger interval storage, Lab, Review, matched Compare and score reveal on simulated stop. Mobile viewport emulation does not establish real device performance or passenger prediction accuracy.

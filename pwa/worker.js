@@ -1,3 +1,4 @@
+import { analyzeSpectra } from './spectra.js';
 /**
  * Background Web Worker for Quease-o-meter PWA.
  * Offloads heavy post-ride DSP/FFT analysis, cross-ride comparison,
@@ -205,7 +206,8 @@ self.onmessage = async (ev) => {
   const { id, type, payload } = ev.data || {};
   try {
     let result;
-    if (type === 'analyzeReview') result = handleAnalyzeReview(payload);
+    if (type === 'spectra') result = await analyzeSpectra(payload);
+    else if (type === 'analyzeReview') result = handleAnalyzeReview(payload);
     else if (type === 'analyzeCompare') result = handleAnalyzeCompare(payload);
     else if (type === 'exportZip') result = await handleExportZip(payload);
     else if (type === 'importZip') result = await handleImportZip(payload);

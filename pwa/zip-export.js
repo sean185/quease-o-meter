@@ -274,7 +274,8 @@ function buildSensorLoggerZipFiles(journey, streams, annotations = [], options =
     sensors_enabled: journey.sensors_enabled,
     export_options: { includeImu, gpsMode, includeMic, includeAnnotations },
     meter_config: journey.meter_config,
-    passenger_rating: journey.passenger_rating || null,
+    passenger_rating: includeAnnotations ? journey.passenger_rating || null : null,
+    passenger_recall: includeAnnotations ? journey.passenger_recall || null : null,
     notes: journey.notes || '',
     stream_stats: journey.stream_stats,
     car_fingerprint: options.fingerprint?.available ? options.fingerprint : null,
@@ -366,7 +367,7 @@ export async function buildBulkJourneysZip(entries, options = {}) {
       duration_s: e.journey.duration_s,
       calm_pct: e.journey.summary?.calm_pct ?? null,
       p50_score: e.journey.summary?.p50_score ?? null,
-      passenger_rating: e.journey.passenger_rating || null
+      passenger_rating: options.includeAnnotations !== false ? e.journey.passenger_rating || null : null
     }))
   };
   files.push({ name: 'manifest.json', content: JSON.stringify(manifest, null, 2) });

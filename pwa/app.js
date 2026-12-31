@@ -1,3 +1,5 @@
+import { explorer } from './spectrum-view.js';
+import { normalizeRecall, passengerReplay } from './passenger.js';
 import {
   MAX_GPS_PLOT_ACCURACY_M,
   QSCORE_ANCHOR_BANDS,
@@ -42,7 +44,7 @@ import {
   stripRawImuForJourney,
   updateJourneyFields
 } from './storage.js';
-import { buildBulkJourneysZip, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
+import { buildPrivacySafeSummary, buildBulkJourneysZip, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
 
 const CHUNK_INTERVAL_MS = 10000;
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -66,8 +68,8 @@ const PLACEMENT_LABELS = {
 
 const PLACEMENT_HINTS = {
   console_rigid: 'Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.',
-  dash_vent: 'Good for roll &amp; 1–4 Hz ride; vent clips can buzz at 10–20 Hz.',
-  front_seat_cushion: 'Foam softens 10–20 Hz tyre harshness (~30–60%), while roll &amp; 1–2 Hz body float stay comparable.',
+  dash_vent: 'Vent clips can introduce vibration. Verify mount stability.',
+  front_seat_cushion: 'Foam changes vibration transfer. Compare similar mounts.',
   rear_seat_cushion: 'Foam softens 10–20 Hz; rear-axle position amplifies vertical heave &amp; motion sickness.',
   handheld: 'Gravity sensor keeps vertical vs. horizontal aligned at any angle; hand movement adds noise.'
 };
@@ -149,7 +151,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js', { type: 'module' });
+    appWorker = new Worker('./worker.js?v96', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -185,6 +187,12 @@ function runWorkerTask(type, payload, transfer = []) {
     }
   });
 }
+const reviewSpectrum = explorer($('reviewSpectrum'),runWorkerTask,formatDuration,t=>{
+  stopPlayback();
+  seekPlaybackToTime(t);
+});
+const labSpectrum = explorer($('labSpectrum'),runWorkerTask,formatDuration);
+const compareSpectrum = explorer($('compareSpectrum'),runWorkerTask,formatDuration);
 let deleteArmed = false;
 let deleteArmTimer = null;
 let selectMode = false;
@@ -1132,7 +1140,8 @@ async function renderSavedList() {
     const noteText = (j.notes || '').trim();
     const calmPct = Math.round(j.summary?.calm_pct ?? 0);
     const p50Score = j.summary?.p50_score ?? 0;
-    const isoScore = j.summary?.ride_iso_score ?? j.archived_ride_iso?.score ?? null;
+    const isoScore = j.summary?.isolation_version === 2 ? j.summary.ride_iso_score :
+      (j.archived_fingerprint?.metric_version === 2 ? j.archived_ride_iso?.score : null);
     const vInfo = j.archived_verdict?.badge
       ? { tone: j.archived_verdict.tone || 'calm', badge: j.archived_verdict.badge }
       : classifyJourneyVerdict(calmPct, j.summary?.peak_buildup ?? 0);
@@ -2182,7 +2191,7 @@ async function finishRecording() {
   if (window.history?.replaceState) {
     window.history.replaceState({ view: 'journeys' }, '', '#journeys');
   }
-  await openReview(journey.journey_id);
+  await openReview(journey.journey_id, { feedbackFirst: true });
   await refreshStorageInfo();
   await renderSavedList();
 }
@@ -2560,6 +2569,7 @@ function renderPlaybackFrame() {
   const tNow = pt ? pt.t : 0;
   const totalT = journey?.duration_s || (timeline.length ? timeline[timeline.length - 1].t : 0);
 
+  reviewSpectrum.follow(tNow);
   const timeTxt = `${formatMmss(tNow)} / ${formatMmss(totalT)}`;
   $('pbTimeRead').textContent = timeTxt;
   if ($('fsTimeRead')) $('fsTimeRead').textContent = timeTxt;
@@ -2586,7 +2596,8 @@ function renderPlaybackFrame() {
 
   const fix = findLocNearTime(cleanLoc, tNow);
   renderReviewTimeline(timeline, journey?.annotations, events, totalT, tNow, handlingWindows || []);
-  renderReviewMap(loc, timeline, events, infra, $('revMapProvider').value, fix, { cleanLoc, fit: mapFit });
+  const blind = $('view-review').classList.contains('feedback-first');
+  renderReviewMap(loc, blind ? [] : timeline, blind ? [] : events, infra, $('revMapProvider').value, fix, { cleanLoc, fit: mapFit });
 }
 
 function togglePlayback() {
@@ -2754,7 +2765,7 @@ async function stepReviewJourney(delta) {
   }
 }
 
-async function openReview(journeyId, { push = true } = {}) {
+async function openReview(journeyId, { push = true, feedbackFirst = false } = {}) {
   const reqId = ++reviewReqId;
   const { journey, timeline } = await getJourney(journeyId);
   if (!journey || reqId !== reviewReqId) return;
@@ -2762,6 +2773,14 @@ async function openReview(journeyId, { push = true } = {}) {
   if (reqId !== reviewReqId) return;
   reviewJourneyOrder = allList.map((j) => j.journey_id);
   activeReviewId = journeyId;
+  const legacy = journey.raw_imu_archived && journey.archived_fingerprint?.metric_version !== 2;
+  if (legacy) {
+    journey.archived_fingerprint = {available:false, reason:'Legacy archive · raw data needed to recalculate scores.'};
+    journey.archived_ride_iso = journey.archived_verdict = null;
+  }
+  reviewSpectrum.set([journeyId],['Journey']);
+  setRecall(journey);
+  $('view-review').classList.toggle('feedback-first',feedbackFirst);
   syncReviewPager();
   $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · ${journey.source}`;
   $('revModePill').textContent = journey.mode.toUpperCase();
@@ -2946,8 +2965,8 @@ async function openReview(journeyId, { push = true } = {}) {
   } = analysisRes;
 
   // Cache Ride Isolation score on journey.summary so Journeys list shows it without re-running FFTs
-  if (rideIso?.available && rideIso.score != null && journey.summary?.ride_iso_score !== rideIso.score) {
-    journey.summary = { ...(journey.summary || {}), ride_iso_score: rideIso.score };
+  if (journey.summary?.isolation_version !== 2 || journey.summary?.ride_iso_score !== rideIso?.score) {
+    journey.summary = { ...(journey.summary || {}), isolation_version: 2, ride_iso_score: rideIso?.score ?? null };
     updateJourneyFields(journey.journey_id, { summary: journey.summary }).catch(() => {});
   }
 
@@ -3022,7 +3041,7 @@ function renderReviewFingerprint(fp) {
   if (!box) return;
   if (!fp || !fp.available) {
     if ($('revFpTitle')) $('revFpTitle').textContent = 'Car Fingerprint (proxy)';
-    $('revFpQuality').textContent = 'Short ride';
+    $('revFpQuality').textContent = 'Unavailable';
     $('revFpTraits').innerHTML = '';
     $('revFpRoll').textContent = '--';
     $('revFpRide').textContent = '--';
@@ -3044,7 +3063,7 @@ function renderReviewFingerprint(fp) {
     traitsEl.appendChild(span);
   }
   const roll = fp.body_compliance?.corner_roll_dps_per_ms2;
-  $('revFpRoll').textContent = roll != null ? `${roll} °/s per m/s² (n=${fp.body_compliance.corner_n})` : 'Need corners ≥15 km/h';
+  $('revFpRoll').textContent = roll != null ? `${roll} °/s per m/s² · ${fp.body_compliance.manoeuvres} candidate bends` : 'Need corners ≥15 km/h';
   const urb = fp.psd?.urban || fp.psd?.all;
   const hwy = fp.psd?.highway;
   const r1224 = urb?.ratio_1_2_to_2_4 != null ? `${urb.ratio_1_2_to_2_4}` : '--';
@@ -3398,6 +3417,7 @@ async function renderCompare() {
   const reqId = ++compareReqId;
   const idA = $('cmpSelA').value;
   const idB = $('cmpSelB').value;
+  compareSpectrum.set([idA,idB],['Ride A','Ride B']);
   const [resA, resB, accA, grvA, gyrA, locA, accB, grvB, gyrB, locB] = await Promise.all([
     getJourney(idA),
     getJourney(idB),
@@ -3886,15 +3906,13 @@ async function renderPersonalComfortCurve(list) {
   const badge = $('labCalibBadge');
   const body = $('labCalibBody');
   if (!body) return;
-  const items = await Promise.all((list || []).slice(0, 40).map((j) => getJourney(j.journey_id)));
+  const items = await Promise.all((list || []).filter(j=>!j.is_sample).slice(0, 40).map((j) => getJourney(j.journey_id)));
   const curve = computePersonalComfortCurve(items);
   if (badge) {
-    badge.textContent = curve.has_data
-      ? `${curve.tap_total} tap${curve.tap_total === 1 ? '' : 's'} · ${curve.rated_total} rated`
-      : 'No feedback yet';
+    badge.textContent = `${curve.rated_total} rated · ${items.length-curve.rated_total} unrated`;
   }
-  if (!curve.has_data) {
-    body.innerHTML = '<div class="sub" style="margin:0;">Tap <strong>Queasy / Dizzy / Uncomfy</strong> during a drive or rate <strong>How did the ride feel?</strong> in Review to calibrate your personal QScore ceiling.</div>';
+  if (!curve.has_data && !items.some(x=>x.journey?.passenger_recall)) {
+    body.textContent = 'No feedback yet. After a ride, rate the passenger experience in Review. You can recall an approximate onset later.';
     return;
   }
   const tapRows = curve.tap_stats.filter((t) => t.count > 0).map((t) => `
@@ -3910,11 +3928,17 @@ async function renderPersonalComfortCurve(list) {
   const insightList = curve.insights.length
     ? `<ul class="verdict-list" style="margin-top:8px;">${curve.insights.map((s) => `<li>${s}</li>`).join('')}</ul>`
     : '';
-  body.innerHTML = `<div class="calib-list">${tapRows}${rateRows}</div>${insightList}`;
+  const recalled = items.filter(x=>Number.isFinite(x.journey?.passenger_recall?.from));
+  const pre = recalled.map(x=>passengerReplay(x.journey,x.timeline).q120).filter(Number.isFinite);
+  body.innerHTML = `<div class="calib-list">${tapRows}${rateRows}</div>${insightList}
+    <p class="sub">${recalled.length} recalled times or intervals · ${pre.length} with two minutes of prior motion${pre.length ? ' · Median ' + percentile(pre,50).toFixed(1) + ' Q' : ''}. Descriptive only. No personal threshold established.</p>`;
 }
 
 async function renderLabSelectedJourney(id) {
   const reqId = ++labReqId;
+  labSpectrum.set([id],['Journey']);
+  $('passengerReplay').textContent = id ? 'Loading…' : 'No recorded journeys yet.';
+  $('labReview').disabled = !id;
   if (!id) {
     drawLabHistogram([], null);
     drawLabVibChart(null);
@@ -3927,6 +3951,7 @@ async function renderLabSelectedJourney(id) {
     getRawStreamRows(id, 'gravity')
   ]);
   if (reqId !== labReqId) return;
+  if (journey) showPassengerReplay(journey,timeline);
   drawLabHistogram(timeline, journey?.summary);
   drawLabVibChart(computeVibBands(accel, gravity));
   drawLabNoiseChart(timeline);
@@ -4076,6 +4101,7 @@ function paintGarageStatCard(card) {
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
 
+  if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
   if (card.stats.length) {
     $('garCardBars').innerHTML = card.stats.map((st) => {
       if (st.locked) {
@@ -4134,12 +4160,9 @@ function paintGarageStatCard(card) {
   if (readyBox) {
     if (card.readiness?.bands?.length) {
       readyBox.innerHTML = card.readiness.bands.map((b) => `
-        <button type="button" class="readiness-cell" data-gar-info="confidence" aria-label="${escapeHtml(b.label)} data confidence ${b.pct}%">
-          <div class="readiness-top">
-            <span>${escapeHtml(b.label)}</span>
-            <strong class="mono${b.pct >= 100 ? ' text-calm' : ''}">${b.pct}%</strong>
-          </div>
-          <div class="readiness-track"><div class="readiness-fill${b.pct >= 100 ? ' done' : ''}" style="width:${b.pct}%"></div></div>
+        <button type="button" class="readiness-cell" data-gar-info="confidence">
+          <span>${escapeHtml(b.label)}</span>
+          <strong class="mono">${b.actual}</strong>
         </button>`).join('');
       readyBox.classList.remove('hidden');
     } else {
@@ -4149,7 +4172,7 @@ function paintGarageStatCard(card) {
   }
 
   const exclNote = card.n_excluded_loose > 0 ? ` · ${card.n_excluded_loose} loose-mount excluded` : '';
-  $('garCardFooter').textContent = `Quease-o-meter · Steady-cruise 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
+  $('garCardFooter').textContent = `Quease-o-meter · 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
 }
 
 function closeScoreExplainer() {
@@ -4167,36 +4190,14 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
 
   if (metricId === 'confidence') {
     const r = card?.readiness;
-    const pct = r?.overall_pct ?? 0;
-    const nRigid = card?.n_rigid ?? 0;
-    titleEl.textContent = 'Data Confidence & Speed Coverage';
-    curEl.innerHTML = `
-      <div>
-        <div class="kpi-lbl">Overall Readiness</div>
-        <div class="mono" style="font-size:22px; font-weight:700;">${pct}%</div>
-      </div>
-      <div class="sub" style="margin:0; text-align:right;">${nRigid} rigid ride${nRigid === 1 ? '' : 's'} pooled<br/>Target: ≥90% across bands &amp; ≥3 rides</div>`;
+    titleEl.textContent='Evidence coverage';
+    curEl.textContent=card?.confidence.label||'No data';
     curEl.classList.remove('hidden');
-    sumEl.textContent = 'Chassis comfort scores become reliable once your car has enough clean steady driving clips (~10 s each) across city roads, expressways, corners, and traffic-light stops. Loose/handheld rides and road-hump spikes are automatically excluded.';
-    const bandHints = {
-      urban: '20–60 km/h steady city driving (~2.5 min clean)',
-      highway: '65+ km/h steady expressway cruise (~1.5 min clean)',
-      corners: 'Turning segments ≥15 km/h with lateral load',
-      stopped: 'Stopped <1.5 km/h at traffic lights (~1 min clean)'
-    };
-    bandsEl.innerHTML = (r?.bands || []).map((b) => {
-      const done = b.pct >= 100;
-      return `
-        <div class="score-band-row${done ? ' active' : ''}">
-          <div class="row-between">
-            <strong>${escapeHtml(b.label)}</strong>
-            <span class="mono${done ? ' text-calm' : ''}">${b.pct}% (${b.actual}/${b.target} ${escapeHtml(b.unit)})</span>
-          </div>
-          <div class="readiness-track" style="margin-top:4px;"><div class="readiness-fill${done ? ' done' : ''}" style="width:${b.pct}%"></div></div>
-          <div class="sub" style="margin:4px 0 0; font-size:11px;">${escapeHtml(bandHints[b.id] || '')}</div>
-        </div>`;
-    }).join('');
-    cavEl.textContent = 'Tip: One normal 20-minute commute covering city + expressway + turns typically pushes confidence past 60–80%.';
+    sumEl.textContent='Counts describe coverage. Overlapping windows and repeated bends are not independent trials.';
+    bandsEl.innerHTML=(r?.bands||[]).map(b=>`<div class="calib-row"><strong>${b.label}</strong><span>${b.actual} ${b.unit}</span></div>`).join('');
+    cavEl.textContent='Cornering · '+(r?.cornerRides||0)+' journeys with candidate bends. '+
+      (r?.cornerRange?'Leaving one scored ride out gives '+r.cornerRange.join('–')+' points. ':'')+
+      'Isolation sources · '+(r?.sources?.join(', ')||'none');
     modal.classList.remove('hidden');
     return;
   }
@@ -4207,7 +4208,7 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
   sumEl.textContent = info.summary;
   cavEl.textContent = info.caveat;
 
-  const numScore = Number.isFinite(Number(score)) ? Number(score) : null;
+  const numScore = score != null && Number.isFinite(Number(score)) ? Number(score) : null;
   if (numScore != null) {
     const activeBand = info.bands.find((b) => numScore >= b.min && numScore <= b.max);
     const bandLbl = activeBand ? activeBand.label : '';
@@ -4264,7 +4265,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const sig = matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
 
   if (!garageCardCacheMem) {
-    garageCardCacheMem = (await getPref('garageStatCardCache_v9', {})) || {};
+    garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
   }
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
@@ -4281,10 +4282,13 @@ async function renderGarageStatCard(car, allJourneys = null) {
 
   const infra = await loadSgInfra();
   const fps = [];
+  let legacyCount=0;
   for (const j of matching) {
     if (reqId !== garageCardReqId) return;
-    if (j.raw_imu_archived && j.archived_fingerprint?.available) {
-      fps.push(j.archived_fingerprint);
+    if (j.raw_imu_archived) {
+      const stored = j.archived_garage || j.archived_fingerprint;
+      if (stored?.metric_version === 2 && stored.target_fs_hz === 40) fps.push(stored);
+      else legacyCount++;
       continue;
     }
     const [acc, grv, gyr, loc] = await Promise.all([
@@ -4299,8 +4303,9 @@ async function renderGarageStatCard(car, allJourneys = null) {
   if (reqId !== garageCardReqId) return;
 
   const card = computeVehicleStatCard(fps);
+  card.legacyCount=legacyCount;
   garageCardCacheMem[targetName] = { sig, card };
-  savePref('garageStatCardCache_v9', garageCardCacheMem).catch(() => {});
+  savePref('garageStatCardCache_v10', garageCardCacheMem).catch(() => {});
   paintGarageStatCard(card);
 }
 
@@ -4574,7 +4579,7 @@ async function renderRideShareCardBlob(data) {
   const p50Val = journey.summary?.p50_score ?? 0;
   const p50Desc = describeQScore(p50Val);
   const isoText = rideIso?.available ? `${rideIso.score}/100` : '--';
-  const isoSub = rideIso?.available ? `${rideIso.label} · 2–20 Hz` : 'Vertical proxy';
+  const isoSub = rideIso?.available ? `${rideIso.label} · 2–${rideIso.upper_hz.toFixed(1)} Hz` : 'Vertical proxy';
   const kpis = [
     { lbl: 'CALM TIME', val: `${journey.summary?.calm_pct ?? 0}%`, sub: 'Horizontal QScore < 30', col: '#34d399' },
     { lbl: 'MEDIAN QSCORE (P50)', val: String(p50Val), sub: p50Desc.label, col: qScoreColor(p50Val) },
@@ -4671,7 +4676,7 @@ async function renderRideShareCardBlob(data) {
     ctx.font = '700 26px system-ui, -apple-system, sans-serif';
     ctx.fillText(traits.slice(0, 62), pad + 28, y + 84);
     const metaParts = [];
-    if (roll != null) metaParts.push(`Corner roll ${roll} °/s per m/s²`);
+    if (roll != null) metaParts.push(`Experimental tilt ${roll} °/s per m/s²`);
     if (hwy1020 != null) metaParts.push(`10–20 Hz RMS ${hwy1020} m/s²`);
     if (journey.tyre_pressure_kpa) metaParts.push(`Tyres ${journey.tyre_pressure_kpa} kPa`);
     ctx.fillStyle = '#94a3b8';
@@ -4845,14 +4850,92 @@ $('btnStop').addEventListener('click', () => {
   finishRecording();
 });
 
-document.querySelectorAll('.rate-btn').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    if (!activeReviewId) return;
-    const rate = btn.dataset.rate;
-    document.querySelectorAll('.rate-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    await updateJourneyFields(activeReviewId, { passenger_rating: rate });
-    await renderSavedList();
-  });
+let feedbackJourney;
+function showPassengerReplay(journey, timeline) {
+  const result=passengerReplay(journey,timeline);
+  const recall=journey.passenger_recall;
+  const description=result.end==null ? 'Full journey' :
+    'Before '+result.source+' · '+formatDuration(result.end)+(recall?.timing==='interval'?'–'+formatDuration(recall.to)+' (earliest bound)':'');
+  $('passengerReplay').innerHTML=`<p class="sub">${description}${result.end==null?'':' · 30s Q '+(result.q30??'—')+' · 2m Q '+(result.q120??'—')}</p>`+
+    (result.profiles.length ? result.profiles.map(p=>`<div class="calib-row"><strong>${p.label}</strong><span>Peak ${Math.round(p.peak)}% · ${p.first==null?'below 50%':'50% at '+formatDuration(p.first)}</span></div>`).join('')+
+    '<p class="sub">Replays recorded Q with different buildup settings. 50% is a comparison marker, not a probability or medical warning.</p>' :
+    '<p class="sub">Replay unavailable for incomplete or interrupted timelines.</p>');
+}
+function revealScores(){
+  $('view-review').classList.remove('feedback-first');
+  if(lastReviewData?.journey.journey_id===activeReviewId) renderPlaybackFrame();
+}
+function updateRecallTimes(){
+  const when=$('recTiming').value;
+  $('recTimingLabel').hidden=!['queasy','puked'].includes(feedbackJourney?.passenger_rating);
+  $('recTimes').hidden=$('recTimingLabel').hidden || !['around','interval'].includes(when);
+  $('recEnd').hidden=when!=='interval';
+  for(const key of ['From','To']) $('rec'+key+'Text').textContent=formatDuration(+$('rec'+key).value);
+}
+function setRecall(journey){
+  feedbackJourney=journey;
+  const r=journey.passenger_recall;
+  $('recallBox').open=false;
+  $('recStatus').textContent='';
+  for(const key of ['Timing','Reporter','Seat','Activity']) $('rec'+key).value=r?.[key.toLowerCase()]||'unknown';
+  for(const key of ['From','To']){
+    const slider=$('rec'+key);
+    slider.max=Math.floor(journey.duration_s);
+    slider.value=r?.[key.toLowerCase()]??Math.floor(journey.duration_s/2);
+  }
+  updateRecallTimes();
+}
+$('skipRecall').onclick=revealScores;
+$('labReview').onclick=()=>openReview($('labJourneySel').value);
+$('recTiming').onchange=updateRecallTimes;
+for(const key of ['From','To']) $('rec'+key).oninput=()=>{
+  const value=+$('rec'+key).value;
+  if(+$('recFrom').value>+$('recTo').value) $('rec'+(key==='From'?'To':'From')).value=value;
+  updateRecallTimes();
+  if(lastReviewData?.journey.journey_id===activeReviewId){stopPlayback();seekPlaybackToTime(value)}
+};
+async function storeFeedback(patch){
+  const j=feedbackJourney;
+  if(!j)return;
+  await updateJourneyFields(j.journey_id,patch);
+  Object.assign(j,patch);
+  if(j!==feedbackJourney)return;
+  const saved=j.passenger_recall;
+  $('recStatus').textContent=Number.isFinite(saved?.from) ? 'Saved · '+formatDuration(saved.from)+(saved.timing==='interval'?' to '+formatDuration(saved.to):'') : 'Saved on this device.';
+  reviewSpectrum.set([j.journey_id],['Journey']);
+  updateRecallTimes();
+  await renderSavedList();
+}
+$('saveRecall').onclick=async()=>{
+  if (!feedbackJourney?.passenger_rating) {
+    $('recStatus').textContent = 'Choose a rating first, or skip feedback.';
+    return;
+  }
+  const timing=$('recTimingLabel').hidden?'unknown':$('recTiming').value;
+  const from=+$('recFrom').value;
+  await storeFeedback({passenger_recall:normalizeRecall({timing,from,to:timing==='interval'?+$('recTo').value:from,
+    reporter:$('recReporter').value,seat:$('recSeat').value,activity:$('recActivity').value},feedbackJourney.duration_s)});
+  revealScores();
+};
+$('clearRecall').onclick=async()=>{
+  await storeFeedback({passenger_rating:null,passenger_recall:null});
+  setRecall(feedbackJourney);
+  document.querySelectorAll('.rate-btn').forEach(b=>b.classList.remove('active'));
+  revealScores();
+};
+document.querySelectorAll('.rate-btn').forEach(btn=>{
+  btn.onclick=async()=>{
+    if(!feedbackJourney)return;
+    const rate=btn.dataset.rate;
+    document.querySelectorAll('.rate-btn').forEach(b=>b.classList.toggle('active',b===btn));
+    const patch={passenger_rating:rate};
+    if(rate==='fine'){
+      $('recTiming').value='unknown';
+      patch.passenger_recall=normalizeRecall({...feedbackJourney.passenger_recall,timing:'unknown'},feedbackJourney.duration_s);
+      revealScores();
+    }else $('recallBox').open=true;
+    await storeFeedback(patch);
+  };
 });
 
 $('revVehicleSel')?.addEventListener('change', async () => {
@@ -5277,7 +5360,7 @@ $('view-review')?.addEventListener('click', (ev) => {
   } else if (id === 'isolation') {
     const iso = lastReviewData?.rideIso;
     const bucketTag = iso?.bucket ? ` (${iso.bucket})` : '';
-    const detail = iso?.available ? `${iso.rms_2_20} m/s² vertical RMS${bucketTag}` : 'Need rigid-mount steady clips';
+    const detail = iso?.available ? `${iso.rms_2_20} m/s² · 2–${iso.upper_hz.toFixed(1)} Hz vertical RMS${bucketTag}` : 'Need rigid-mount steady clips';
     openScoreExplainer('isolation', { score: iso?.available ? iso.score : null, detail });
   }
 });
@@ -5293,7 +5376,7 @@ $('garStatCard')?.addEventListener('click', (ev) => {
   if (id === 'overall') {
     const nR = lastGarageCard?.n_rigid ?? 0;
     const arch = lastGarageCard?.archetype ? ` · ${lastGarageCard.archetype}` : '';
-    openScoreExplainer('overall', { score: lastGarageCard?.overall, detail: `${nR} rigid ride${nR === 1 ? '' : 's'}${arch}` });
+    openScoreExplainer('overall', { score: lastGarageCard?.confidence.tier==='pooled' ? lastGarageCard.overall : null, detail: `${nR} rigid ride${nR === 1 ? '' : 's'}${arch}` });
     return;
   }
   if (id === 'regimes') {
@@ -5912,7 +5995,8 @@ async function importSingleZip(file) {
     stream_stats: streamStats,
     summary,
     annotations,
-    passenger_rating: meta.passenger_rating || null,
+    passenger_rating: ['fine','queasy','puked'].includes(meta.passenger_rating) ? meta.passenger_rating : null,
+    passenger_recall: normalizeRecall(meta.passenger_recall,durationS),
     notes: meta.notes || ''
   };
 
@@ -6023,7 +6107,7 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
         if (statusEl) statusEl.textContent = `Summarizing ${i + 1} / ${ids.length} journeys…`;
         const { journey } = await getJourney(ids[i]);
         if (!journey) continue;
-        summaries.push(buildPrivacySafeSummary(journey, null, null));
+        summaries.push(buildPrivacySafeSummary(includeAnnotations ? journey : { ...journey, passenger_rating: null }, null, null));
       }
       if (!summaries.length) throw new Error('No journeys found to export.');
       const payload = {
@@ -6092,7 +6176,7 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
         statusEl.classList.add('text-calm');
       }
     } else {
-      const bulkBlob = await buildBulkJourneysZip(entries, { gpsMode });
+      const bulkBlob = await buildBulkJourneysZip(entries, { gpsMode, includeAnnotations });
       const stamp = localFilenameStamp(new Date().toISOString());
       const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
       const bulkName = `queaseometer_bulk_${stamp}_${entries.length}j${suffix}.zip`;
@@ -6194,13 +6278,27 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
   if (!activeReviewId || !lastReviewData) return;
   const ok = window.confirm('Strip raw 60 Hz IMU chunks to free ~95% of this ride\'s storage? Keeps 1 Hz timeline, GPS map, verdict, and Ride Isolation summary.');
   if (!ok) return;
+  const id = activeReviewId;
+  if (lastReviewData.journey.journey_id !== id || !lastReviewData.verdict) {
+    $('exportMsg').textContent = 'Wait for ride analysis to finish before archiving.';
+    $('exportMsg').classList.remove('hidden');
+    return;
+  }
+  const [a,g,w,loc] = await Promise.all(['accel','gravity','gyro','loc'].map(stream=>getRawStreamRows(id,stream)));
+  if (id !== activeReviewId) return;
+  const archivedGarage = computeCarFingerprint(a,g,w,loc,{
+    targetFs:40, mountPlacement:lastReviewData.journey.mount_placement, infra:lastReviewData.infra
+  });
   const patch = {
+    archived_garage: archivedGarage,
     archived_verdict: lastReviewData.verdict || null,
     archived_fingerprint: lastReviewData.fingerprint || null,
     archived_ride_iso: lastReviewData.rideIso || null,
     archived_events: lastReviewData.events || []
   };
-  const freed = await stripRawImuForJourney(activeReviewId, patch);
+  const freed = await stripRawImuForJourney(id, patch);
+  if (id !== activeReviewId) return;
+  reviewSpectrum.set([id],['Journey']);
   $('btnArchiveImu')?.classList.add('hidden');
   const msg = $('exportMsg');
   if (msg) {

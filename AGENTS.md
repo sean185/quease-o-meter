@@ -18,8 +18,11 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - Never treat missing microphone readings (gaps) as silence, and flag persistent mid-drive `≥18 dB` mic floor shifts (e.g., Android Auto voice assistant / call audio-focus handoffs) as non-comparable rather than trusting negative noise-vs-speed slopes.
    - Filter coarse GPS fixes (`horizontalAccuracy > 100 m`, e.g. tunnel cell-tower fallbacks) from live/review map trails, bump attribution, and segment discovery while keeping raw `Location.csv` intact.
    - Discover IMU resampling need per recording: keep clean streams (`<=5%` dropped frames, `rate_ratio <= 1.05`) at their native rate to avoid unnecessary downsampling roll-off/aliasing, resample irregular-`dt`/frame-dropping streams onto a uniform grid at their effective mean Hz before FFT (dropped browser frames stretch raw-index frequencies by `median_hz / mean_hz`), and apply a zero-phase Butterworth anti-aliasing LPF (`0.45 * target_fs`) whenever downsampling (`src_fs > 1.1 * target_fs`) for cross-car comparisons so `20–45 Hz` road texture never folds into `8–20 Hz`.
-   - Never use `Gravity.csv` tilt angle as static car body roll (sensor fusion leans ~45°/g toward apparent gravity); use gravity-projected gyro tilt-rate compliance (`|ω_tilt| / |a_h|`) instead.
+   - Never use `Gravity.csv` tilt as body roll. Treat gravity-projected gyro tilt rate divided by horizontal acceleration as exploratory. Yaw can leak into tilt during turns. Check reference sensitivity before comparing cars and never infer roll angle or driver independence from this ratio.
+   - Preserve genuine motion, including strong acceleration, in passenger exposure. Apply manoeuvre exclusions only in separately labelled comparisons, symmetrically across vehicles, and report how exclusions affect the result.
+   - Keep passenger insights functional offline without requiring uploads or interaction during motion. Missing reports are unknown. Driver impressions and chassis scores cannot validate passenger nausea predictions.
    - Rank detected events per type (`bump`/`surge`/`qpeak` quotas) rather than sorting incompatible units (`Q` vs `m/s²`), use half-open `[fLo, fHi)` FFT band bins to prevent boundary double-counting, and update `Biquad` coefficients in-place on sustained rate shifts rather than zeroing delay lines on jitter.
+   - For broadband Ride Isolation include 8–10 Hz within each window before aggregation. Keep qualifying samples, distinct manoeuvres and contributing journeys separate. Never label ticks as turns or stops, or coverage as accuracy.
    - Auto-mask brief phone haptic vibration notifications (`detectBuzzWindows`: stopped high-freq spikes or moving high-freq chatter with `hfRms >= 0.90`, `maxDa >= 1.4`, `hf/lf >= 6.0`, and `maxOmega < 0.20` so normal rough road texture never false-triggers) so aliased 150–250 Hz LRA buzzes are excluded from `Ride Isolation`, `Idle Serenity`, and `Bump` events.
 3. **Separate verified evidence from exploratory research.** Label claims accurately (`verified`, `working`, `research`, `unconfirmed`). Do not silently invent outside specs or vendor quotes.
 4. **PWA UX & visual invariants (`pwa/`).**
@@ -29,6 +32,8 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - **Single navigation surface & SW versioning:** Keep one unified 5-tab nav (`Record`, `Journeys`, `Segments`, `Lab`, `Settings`; Garage inside Settings + Record shortcut; Disclosure inside Lab). Bump `APP_VERSION` in `pwa/sw.js` on every PWA edit so clients refresh cached assets cleanly.
 
 ## Source-of-Truth Hierarchy
+
+For measurement changes, first check the [motion sickness requirements](docs/research/metrics.md#motion-sickness-requirements) and [methodology limits](docs/methodology-and-caveats.md). Distinguish proposals from shipped behaviour.
 
 1. [docs/INDEX.md](docs/INDEX.md) — Entry point & document status table.
 2. [docs/decisions.md](docs/decisions.md) — Architectural and methodology decisions with rationale.

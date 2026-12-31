@@ -325,28 +325,29 @@ test('storage.js reqPromise never mutates results and readwrite txs never await 
   }
 });
 
-test('computeVehicleStatCard reports per-band readiness % and SCORE_EXPLAINERS covers all metrics', () => {
+test('computeVehicleStatCard reports evidence coverage and SCORE_EXPLAINERS covers all metrics', () => {
   const fp = {
     available: true,
-    mount_placement: 'console_rigid',
+    metric_version: 2, mount_placement: 'console_rigid',
     mount_stability: { likely_handheld: false },
     psd: {
-      urban: { windows: 15, rms_1_2: 0.12, rms_2_4: 0.10, rms_4_8: 0.12, rms_10_20: 0.11 },
-      highway: { windows: 20, rms_1_2: 0.11, rms_2_4: 0.09, rms_4_8: 0.10, rms_10_20: 0.10 },
+      urban: { steady_gated: true, windows: 15, rms_1_2: 0.12, rms_2_4: 0.10, rms_4_8: 0.12, rms_10_20: 0.11 },
+      highway: { steady_gated: true, windows: 20, rms_1_2: 0.11, rms_2_4: 0.09, rms_4_8: 0.10, rms_10_20: 0.10 },
       stopped: { windows: 15, rms_10_20: 0.025 }
     },
-    body_compliance: { corner_roll_dps_per_ms2: 1.5, corner_n: 20 }
+    body_compliance: { corner_roll_dps_per_ms2: 1.5, corner_n: 20, manoeuvres: 2 }
   };
   const card = computeVehicleStatCard([fp]);
   assert.ok(card.available);
   assert.equal(card.readiness.bands.length, 4);
   const byId = Object.fromEntries(card.readiness.bands.map((b) => [b.id, b]));
-  assert.equal(byId.urban.pct, 50);
-  assert.equal(byId.highway.pct, 100);
-  assert.equal(byId.corners.pct, 50);
-  assert.equal(byId.stopped.pct, 100);
-  assert.equal(card.readiness.overall_pct, 75);
-  assert.match(card.confidence.label, /75%/);
+  assert.equal(byId.urban.actual, 15);
+  assert.equal(byId.highway.actual, 20);
+  assert.equal(byId.corners.actual, 2);
+  assert.equal(byId.stopped.actual, 15);
+  assert.equal(card.readiness.overall_pct, undefined);
+  assert.equal(card.car_class, 'Provisional');
+  assert.equal(computeVehicleStatCard([{...fp,metric_version:1}]).available,false);
 
   for (const st of card.stats) {
     assert.ok(SCORE_EXPLAINERS[st.id], `Missing SCORE_EXPLAINERS entry for ${st.id}`);
@@ -425,14 +426,14 @@ test('iso2631WfGain matches ISO 2631-1:1997 Table 4 curve and 3-regime stat card
 
   const fpUrbanGoodHwyFloaty = {
     available: true,
-    mount_placement: 'console_rigid',
+    metric_version: 2, mount_placement: 'console_rigid',
     mount_stability: { likely_handheld: false },
     psd: {
-      urban: { windows: 18, rms_wf: 0.035, rms_1_2: 0.14, rms_2_4: 0.10, rms_4_8: 0.10, rms_10_20: 0.14 },
-      highway: { windows: 18, rms_wf: 0.090, rms_1_2: 0.32, rms_2_4: 0.14, rms_4_8: 0.16, rms_10_20: 0.25 },
+      urban: { steady_gated: true, windows: 18, rms_wf: 0.035, rms_1_2: 0.14, rms_2_4: 0.10, rms_4_8: 0.10, rms_10_20: 0.14 },
+      highway: { steady_gated: true, windows: 18, rms_wf: 0.090, rms_1_2: 0.32, rms_2_4: 0.14, rms_4_8: 0.16, rms_10_20: 0.25 },
       stopped: { windows: 15, rms_10_20: 0.025 }
     },
-    body_compliance: { corner_roll_dps_per_ms2: 1.4, corner_n: 20, urban_roll_dps_per_ms2: 1.4, urban_n: 12, creep_tilt_dps_per_ms2: 1.5, creep_n: 25 }
+    body_compliance: { corner_roll_dps_per_ms2: 1.4, corner_n: 20, manoeuvres: 2, urban_roll_dps_per_ms2: 1.4, urban_n: 12, creep_tilt_dps_per_ms2: 1.5, creep_n: 25 }
   };
   const card = computeVehicleStatCard([fpUrbanGoodHwyFloaty]);
   assert.equal(card.regimes.length, 3);
@@ -452,4 +453,100 @@ test('iso2631WfGain matches ISO 2631-1:1997 Table 4 curve and 3-regime stat card
 test('app.js only invokes real storage.js exports for journey updates', () => {
   const appSrc = fs.readFileSync(new URL('../pwa/app.js', import.meta.url), 'utf8');
   assert.doesNotMatch(appSrc, /\bupdateJourneyMeta\s*\(/, 'use updateJourneyFields from storage.js');
+});
+
+test('Ride Isolation includes a 9 Hz vertical sine in its broadband RMS', () => {
+  const a = Array.from({length: 1600}, (_, i) => ({
+    t: i / 40, x: 0, y: 0, z: Math.SQRT2 * 0.2 * Math.sin(2 * Math.PI * 9 * i / 40)
+  }));
+  const g = a.map(({t}) => ({t, x: 0, y: 0, z: 9.81}));
+  const loc = a.map(({t}) => ({t, speed: 10}));
+  const fp = computeCarFingerprint(a, g, [], loc, {targetFs: 40, buzzWindows: []});
+  assert.ok(Math.abs(fp.psd.urban.rms_2_20 - 0.2) < 0.005, String(fp.psd.urban.rms_2_20));
+  assert.equal(computeVehicleStatCard([fp]).stats[0].score, 70);
+});
+
+test('One sustained four-second bend counts as one manoeuvre', () => {
+  const a = Array.from({length: 1600}, (_, i) => ({
+    t: i / 40, x: i >= 400 && i < 560 ? 1.5 : 0, y: 0, z: 0
+  }));
+  const g = a.map(({t}) => ({t, x: 0, y: 0, z: 9.81}));
+  const w = a.map(({t, x}) => ({t, x: 0, y: 0, z: x / 10}));
+  const loc = a.map(({t}) => ({t, speed: 10}));
+  const fp = computeCarFingerprint(a, g, w, loc, {targetFs: 40});
+  const card = computeVehicleStatCard([fp]);
+  assert.equal(card.readiness.bands.find(b => b.id === 'corners').actual, 1);
+});
+
+import { countManoeuvres, computeRideIsolation } from '../pwa/analysis.js';
+import { normalizeRecall, passengerReplay } from '../pwa/passenger.js';
+import { matchRoad, spectra } from '../pwa/spectra.js';
+
+test('Manoeuvres split at a reversal or a gap, rejecting isolated samples', () => {
+  const ticks = [0,.1,.2,.3,.4,.5,1.5,1.6,1.7,3].map(t=>({t,sign:t<.3?1:-1}));
+  assert.equal(countManoeuvres(ticks),3);
+  const {accel,gravity,gyro}=makeSyntheticRide(40,60);
+  const fp=computeCarFingerprint(accel,gravity,gyro,[],{targetFs:40});
+  assert.equal(fp.body_compliance.manoeuvres,0);
+  assert.equal(computeRideIsolation(fp).available,false);
+});
+
+function sineRide(hz, duration=64, fs=40) {
+  const a=Array.from({length:duration*fs},(_,i)=>{
+    const t=i/fs,f=typeof hz==='function'?hz(t):hz;
+    return {t,x:0,y:0,z:.2*Math.SQRT2*Math.sin(2*Math.PI*f*t)};
+  });
+  return [a,a.map(({t})=>({t,x:0,y:0,z:9.81})),[],a.filter((_,i)=>i%fs===0).map(({t})=>({t,speed:10}))];
+}
+
+test('Continuous broadband power covers boundaries and alternating bands before taking medians',()=>{
+  for (const f of [4,8,9,10, t=>t<32?3:12]){
+    const fp=computeCarFingerprint(...sineRide(f),{targetFs:40,buzzWindows:[]});
+    assert.ok(Math.abs(fp.psd.urban.rms_2_20-.2)<.003);
+    assert.equal(computeRideIsolation(fp).score,70);
+  }
+});
+
+test('Spectral power integrates to RMS, horizontal vectors retain sign and gaps stay empty',()=>{
+  const args=sineRide(9,100,60);
+  const result=spectra(...args,'ride');
+  assert.ok(Math.abs(result.frames[0].bands[3]-.2)<.001);
+  const slow=sineRide(.25,100,60);
+  const moved=slow[0].map(({t,z})=>({t,x:z,y:0,z:0}));
+  assert.ok(Math.abs(spectra(moved,...slow.slice(1),'slowH').frames[0].bands[2]-.2)<.001);
+  const frames=spectra(args[0].filter(p=>p.t<30||p.t>31),...args.slice(1),'ride').frames;
+  assert.ok(frames.some(f=>f.t>30&&f.t<31&&!f.pixels));
+  assert.throws(()=>spectra([],[],[],[],'ride'),/Raw/);
+});
+
+test('Matched sections require accurate fixes, similar speed and same direction',()=>{
+  const track=Array.from({length:18},(_,t)=>({t,lat:t/10000,lon:0,speed:11,accuracy:4}));
+  assert.equal(matchRoad(track,track).length,1);
+  assert.equal(matchRoad(track,track.map(p=>({...p,accuracy:101}))).length,0);
+  assert.equal(matchRoad(track,track.map(p=>({...p,speed:22}))).length,0);
+  assert.equal(matchRoad(track,[...track].reverse()).length,0);
+});
+
+test('Recall respects interval bounds, prior symptoms, missing reports, gaps and future spikes',()=>{
+  const j={duration_s:180,passenger_recall:{timing:'interval',from:130,to:150}};
+  const tl=Array.from({length:180},(_,i)=>({t:i+1,nausea_proxy:i>=129?100:20}));
+  const r=passengerReplay(j,tl);
+  assert.equal(r.q120,20);
+  assert.ok(r.profiles.every(p=>p.peak===0));
+  assert.equal(passengerReplay({...j,passenger_recall:null},tl).end,null);
+  assert.equal(passengerReplay({...j,passenger_recall:{timing:'before'},annotations:[{text:'feel_queasy',t:120}]},tl).end,null);
+  assert.equal(normalizeRecall({timing:'interval',from:60,to:30},100).timing,'unknown');
+  assert.equal(passengerReplay(j,tl.filter(p=>p.t<110||p.t>120)).profiles.length,0);
+  assert.equal(passengerReplay(j,tl.filter(p=>p.t<110||p.t>120)).q30,null);
+});
+
+test('Recall metadata follows annotation export choice',async()=>{
+  const passenger_recall={timing:'around',from:5,to:5,seat:'rear'};
+  const j={mode:'car',started_at_iso:'2026-01-01T00:00:00Z',passenger_recall};
+  const rows=makeSyntheticRide(10,60);
+  for(const includeAnnotations of [true,false]){
+    const blob=buildSensorLoggerZip(j,rows,[],{includeAnnotations});
+    const {meta}=await parseJourneyZip(await blob.arrayBuffer(),'test.zip');
+    assert.deepEqual(meta.passenger_recall,includeAnnotations?passenger_recall:null);
+  }
 });

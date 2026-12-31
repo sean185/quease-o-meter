@@ -523,12 +523,32 @@
         <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
 
         <div class="feedback-box">
-          <div class="audit-title">How did the ride feel?</div>
+          <div class="row-between">
+            <div class="audit-title">How did the passenger feel?</div>
+            <button type="button" class="btn-mini" id="skipRecall">Show scores</button>
+          </div>
           <div class="mode-grid" id="ratingGroup">
             <button type="button" class="rate-btn" data-rate="fine">Fine</button>
             <button type="button" class="rate-btn" data-rate="queasy">Queasy</button>
             <button type="button" class="rate-btn" data-rate="puked">Puked</button>
           </div>
+          <details id="recallBox">
+            <summary>Optional passenger notes</summary>
+            <div class="recall-grid">
+              <label>Reported by<select id="recReporter" class="text-input"><option value="unknown">Unspecified</option><option value="passenger">Passenger</option><option value="observer">Observer</option></select></label>
+              <label>Seat<select id="recSeat" class="text-input"><option value="unknown">Unspecified</option><option value="front">Front</option><option value="middle">Middle</option><option value="rear">Rear</option></select></label>
+              <label>Activity<select id="recActivity" class="text-input"><option value="unknown">Unspecified</option><option value="forward">Looking ahead</option><option value="screen">Screen</option><option value="other">Other</option></select></label>
+              <label id="recTimingLabel">First discomfort<select id="recTiming" class="text-input"><option value="unknown">Unsure</option><option value="before">Already present</option><option value="around">Around a time</option><option value="interval">Within a stretch</option></select></label>
+            </div>
+            <div id="recTimes" hidden>
+              <label>From <output id="recFromText" class="mono"></output><input id="recFrom" type="range" min="0"></label>
+              <label id="recEnd">To <output id="recToText" class="mono"></output><input id="recTo" type="range" min="0"></label>
+              <div class="sub">The map below follows the slider. An approximate time is fine.</div>
+            </div>
+            <div class="row-tight"><button type="button" class="btn-secondary" id="saveRecall">Save notes</button>
+            <button type="button" class="btn-mini" id="clearRecall">Clear feedback</button></div>
+            <div id="recStatus" class="sub" role="status"></div>
+          </details>
           <div class="row-2" style="margin-top:8px;">
             <label class="cmp-lbl">Vehicle
               <select id="revVehicleSel" class="text-input" aria-label="Vehicle for this ride"></select>
@@ -601,6 +621,7 @@
         </div>
       </div>
 
+      <details class="acc-box" id="reviewSpectrum"></details>
       <!-- Expandable Deep Analytics Accordions (scales cleanly for future metrics) -->
       <div class="review-2col">
         <details class="acc-box" open>
@@ -644,7 +665,7 @@
           <div class="acc-body">
             <div><span id="revFpQuality" class="pill pill-muted">--</span></div>
             <div id="revFpTraits" class="trait-chips"></div>
-            <div class="row-between audit-row"><span>Corner roll compliance</span><span id="revFpRoll">--</span></div>
+            <div class="row-between audit-row"><span>Cornering · experimental</span><span id="revFpRoll">--</span></div>
             <div class="row-between audit-row"><span>Primary ride (1–2 / 2–4 · Hwy)</span><span id="revFpRide">--</span></div>
             <div class="row-between audit-row"><span>Expressway 10–20 Hz RMS</span><span id="revFpHwy">--</span></div>
             <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle">--</span></div>
@@ -679,7 +700,7 @@
             <div class="export-checks-row">
               <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
               <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
+              <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks &amp; feedback</span></label>
             </div>
             <div class="export-checks-row">
               <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
@@ -720,6 +741,7 @@
           <svg id="cmpSvg" viewBox="0 0 320 84" class="tl-svg" aria-label="Overlaid QScore comparison"></svg>
         </div>
 
+      <details class="acc-box" id="compareSpectrum"></details>
         <div id="cmpSummary" class="verdict-card verdict-calm hidden"></div>
         <div id="cmpTable" class="audit-box"></div>
         <div id="cmpNotes" class="sub"></div>
@@ -771,6 +793,7 @@
         <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
       </div>
 
+      <details class="acc-box" id="labSpectrum"></details>
       <div class="lab-charts-grid">
         <div class="audit-box">
           <div class="chart-hdr">
@@ -782,7 +805,7 @@
 
         <div class="audit-box">
           <div class="chart-hdr">
-            <div class="audit-title">H · Motion-Sickness Curve (Wf Ref)</div>
+            <div class="audit-title">V · Motion-Sickness Curve (Wf Ref)</div>
             <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
           </div>
           <canvas id="labWfCanvas" width="600" height="190" class="chart-canvas" style="aspect-ratio: 600 / 190;"></canvas>
@@ -807,11 +830,14 @@
 
       <div class="audit-box" id="labCalibBox">
         <div class="chart-hdr">
-          <div class="audit-title">Personal Comfort Curve (Human Calibration)</div>
+          <div class="audit-title">Passenger history</div>
           <span id="labCalibBadge" class="chart-meta">Collecting feedback</span>
         </div>
-        <p id="labCalibIntro" class="sub" style="margin:0 0 8px;">Pairs your live feel taps (Queasy / Dizzy / Uncomfy) and post-ride ratings with preceding QScore windows to find your personal comfort ceiling.</p>
+        <p id="labCalibIntro" class="sub" style="margin:0 0 8px;">On this device · Last 40 non-sample journeys. Unrated rides are unknown. Reports can include different passengers.</p>
         <div id="labCalibBody"></div>
+        <div class="audit-title">Selected journey · sensitivity replay</div>
+        <div id="passengerReplay" class="calib-list"></div>
+        <button id="labReview" class="btn-secondary" type="button">Review journey &amp; feedback</button>
       </div>
 
       <details class="acc-box">
@@ -820,7 +846,7 @@
           <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
         </summary>
         <div class="acc-body">
-          <p class="sub" style="margin:0 0 8px;">Below <span class="mono">38 Q</span>, every <span class="mono">±10 Q</span> is roughly one driving-smoothness tier. Above <span class="mono">38 Q</span>, nausea buildup scales quadratically (~3–4× faster per <span class="mono">+10 Q</span>).</p>
+          <p class="sub" style="margin:0 0 8px;">The selected profile sets the Q threshold for model buildup. The result does not predict an individual probability of nausea.</p>
           <div id="labQScaleList"></div>
         </div>
       </details>
@@ -896,7 +922,7 @@
           <div class="stat-card-id">
             <div class="stat-card-title-row">
               <h2 id="garCardName" class="stat-card-name">BYD M6</h2>
-              <button type="button" id="garCardConf" class="pill pill-tap" data-gar-info="confidence" aria-label="Data confidence details">Provisional</button>
+              <button type="button" id="garCardConf" class="pill pill-tap" data-gar-info="confidence" aria-label="Data coverage details">Provisional</button>
             </div>
             <div id="garCardSpec" class="stat-card-spec">EV · 225/55 R17 · 260 kPa</div>
             <div id="garCardLoadout" class="stat-card-loadout">Loadout: Baseline Loadout</div>
@@ -908,8 +934,8 @@
         </div>
         <div id="garCardClass" class="stat-card-class">Calculating steady-cruise stats…</div>
         <div id="garCardBars" class="stat-bars"></div>
-        <div id="garRegimes" class="regime-section hidden" aria-label="Motion-sickness composure by speed band"></div>
-        <div id="garReadiness" class="readiness-strip hidden" aria-label="Data confidence by driving band"></div>
+        <div id="garRegimes" class="regime-section hidden" aria-label="Composure by speed band"></div>
+        <div id="garReadiness" class="readiness-strip hidden" aria-label="Data coverage by driving band"></div>
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
       </div>
 
@@ -1283,7 +1309,7 @@
           <div class="export-checks-row">
             <label class="check-inline"><input type="checkbox" id="bulkChkImu" checked /><span>IMU</span></label>
             <label class="check-inline"><input type="checkbox" id="bulkChkMic" checked /><span>Mic dBFS</span></label>
-            <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks</span></label>
+            <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks &amp; feedback</span></label>
           </div>
           <div class="export-checks-row">
             <label class="check-inline"><input type="checkbox" id="bulkChkGpsSpeed" checked /><span>GPS Speed</span></label>

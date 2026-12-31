@@ -1,4 +1,4 @@
-const APP_VERSION = 'v95';
+const APP_VERSION = 'v96';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const STATIC_DATA_CACHE = 'queaseometer-static-v1';
 const MAP_TILE_CACHE = 'queaseometer-tiles-v1';
@@ -16,6 +16,9 @@ const CORE_ASSETS = [
   './storage.js',
   './zip-export.js',
   './worker.js',
+  './spectra.js',
+  './spectrum-view.js',
+  './passenger.js',
   './manifest.webmanifest'
 ];
 
@@ -42,8 +45,10 @@ self.addEventListener('install', (event) => {
       .then((cache) => Promise.all([
         ...CORE_ASSETS.map((url) =>
           fetch(new Request(url, { cache: 'no-cache' }))
-            .then((resp) => (resp && resp.ok ? cache.put(url, resp) : null))
-            .catch(() => null)
+            .then((resp) => {
+              if (!resp.ok) throw new Error('Missing app asset: ' + url);
+              return cache.put(url, resp);
+            })
         ),
         cache.put(
           META_URL,
@@ -66,7 +71,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== STATIC_DATA_CACHE && k !== MAP_TILE_CACHE)
+          .filter((k) => k.startsWith('queaseometer-pwa-') && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
@@ -128,19 +133,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Core app shell & ES modules: network-first with HTTP revalidation (`no-cache`)
-  // so JS modules never split-version, falling back cleanly to SW cache when offline.
-  event.respondWith(
-    fetch(new Request(event.request, { cache: 'no-cache' }))
-      .then((resp) => {
-        if (resp && resp.status === 200) {
-          const copy = resp.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return resp;
-      })
-      .catch(() => caches.open(CACHE_NAME)
-        .then((cache) => cache.match(event.request, { ignoreSearch: true }))
-        .then((c) => c || (event.request.mode === 'navigate' ? caches.match('./index.html') : undefined)))
-  );
+  // Keep the active release together while the next service worker installs.
+  if (event.request.mode === 'navigate' || CORE_ASSETS.some(path =>
+    new URL(path, self.registration.scope).pathname === url.pathname)) {
+    event.respondWith(caches.open(CACHE_NAME).then(async cache => {
+      const hit = await cache.match(event.request, { ignoreSearch: true });
+      if (hit) return hit;
+      if (event.request.mode === 'navigate') return cache.match('./index.html');
+      return fetch(event.request);
+    }));
+  }
 });
