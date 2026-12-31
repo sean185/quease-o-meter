@@ -271,6 +271,32 @@ body.is-hud .app {
   text-overflow: ellipsis;
 }
 
+#btnVersion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+#btnVersion.update-ready .pill { color: var(--fg); border-color: var(--accent); }
+#btnVersion.update-ready .pill::after { content: '↓'; font-weight: 700; }
+#versionDialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 0;
+  margin: auto;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  color: var(--fg);
+}
+#versionDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#versionStatus { margin: 0; }
+#versionDialog .audit-row { flex-wrap: wrap; }
+
 .topbar-right {
   grid-column: 3;
   justify-self: end;

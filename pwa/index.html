@@ -62,17 +62,11 @@
         <div class="brand-title">Quease-o-meter</div>
       </div>
       <div class="topbar-right">
-        <span id="connPill" class="pill pill-muted mono" title="PWA offline cache status">PWA</span>
+        <button type="button" id="btnVersion" aria-haspopup="dialog" aria-controls="versionDialog">
+          <span id="connPill" class="pill pill-muted">PWA</span>
+        </button>
       </div>
     </header>
-
-    <div id="swUpdateBanner" class="app-banner hidden" role="status" aria-live="polite">
-      <span id="swUpdateText">New version ready</span>
-      <div class="row-tight">
-        <button type="button" id="btnSwReload" class="btn-mini pb-play">Reload</button>
-        <button type="button" id="btnSwDismiss" class="btn-mini">Later</button>
-      </div>
-    </div>
 
     <div id="recoveryBanner" class="app-banner app-banner-warn hidden" role="status" aria-live="polite">
       <span id="recoveryText">Interrupted ride found</span>
@@ -1214,12 +1208,7 @@
           </span>
         </summary>
         <div class="acc-body">
-          <div class="row-between audit-row"><span>PWA Version</span><span id="setPwaVersion" class="mono">--</span></div>
-          <div class="row-between audit-row"><span>Last Cached</span><span id="setPwaCached" class="mono">--</span></div>
-          <div class="row-2">
-            <button type="button" id="btnCheckUpdate" class="btn-secondary">Check Update</button>
-            <button type="button" id="btnPersist" class="btn-secondary">Persist Storage</button>
-          </div>
+          <button type="button" id="btnPersist" class="btn-secondary">Persist Storage</button>
           <div class="danger-zone">
             <button type="button" id="btnClearAll" class="btn-secondary btn-danger">Clear All Data</button>
           </div>
@@ -1253,6 +1242,21 @@
   </nav>
 
   <!-- Fullscreen Wide Timeline Scrubber Modal -->
+  <dialog id="versionDialog" aria-labelledby="versionTitle">
+    <div class="dialog-card">
+      <div class="row-between">
+        <h2 id="versionTitle">App version</h2>
+        <button type="button" id="btnCloseVersion" class="icon-btn" aria-label="Close version details">
+          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="row-between audit-row"><span>Installed version</span><span id="setPwaVersion" class="mono">—</span></div>
+      <div class="row-between audit-row"><span>Last cached</span><span id="setPwaCached" class="mono">—</span></div>
+      <p id="versionStatus" class="sub" role="status"></p>
+      <button type="button" id="btnCheckUpdate" class="btn-primary">Check for updates</button>
+    </div>
+  </dialog>
+
   <div id="tlFsModal" class="fs-modal hidden" role="dialog" aria-label="Fullscreen timeline scrubber">
     <div class="fs-bar">
       <div class="row-tight">

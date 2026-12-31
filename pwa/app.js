@@ -157,7 +157,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v98', { type: 'module' });
+    appWorker = new Worker('./worker.js?v99', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -796,14 +796,22 @@ let pwaMeta = { version: null, cached_at_iso: null };
 let pendingSwWorker = null;
 let swReloadRequested = false;
 
-function maybeShowSwUpdateBanner() {
-  const banner = $('swUpdateBanner');
-  if (!banner) return;
-  if (!pendingSwWorker || activeSession) {
-    banner.classList.add('hidden');
-    return;
-  }
-  banner.classList.remove('hidden');
+let checkUpdateInFlight = false;
+
+function renderUpdateAction() {
+  const ready = !!pendingSwWorker;
+  const btn = $('btnCheckUpdate');
+  const blocked = activeSession ? 'Finish recording before updating.'
+    : !swRegistration ? 'Updates are unavailable in this browser session.'
+    : !ready && !navigator.onLine ? 'Connect to the internet to check for updates.' : '';
+  $('btnVersion').classList.toggle('update-ready', ready);
+  $('btnVersion').setAttribute('aria-label', $('connPill').textContent +
+    (ready ? ', update ready' : ', version details and updates'));
+  if (checkUpdateInFlight) return;
+  btn.disabled = !!blocked;
+  btn.textContent = ready ? 'Update and reload' : 'Check for updates';
+  $('versionStatus').textContent = blocked || (ready ? 'An update is ready to install.'
+    : 'If an update is available, the app will install it and reload.');
 }
 
 async function readPwaMeta() {
@@ -835,14 +843,15 @@ function renderPwaStatus() {
       pill.title = 'Service Worker unavailable';
     } else if (!navigator.onLine) {
       pill.textContent = ver ? `Offline · ${ver}` : 'Offline';
-      pill.className = 'pill pill-warn mono';
+      pill.className = 'pill pill-warn';
       pill.title = cachedStr ? `Offline · PWA ${ver || ''} cached ${cachedStr}` : 'Offline mode';
     } else {
       pill.textContent = ver ? `PWA ${ver}` : 'PWA';
-      pill.className = 'pill pill-muted mono';
+      pill.className = 'pill pill-muted';
       pill.title = cachedStr ? `PWA ${ver || ''} · Last cached ${cachedStr}` : 'PWA cached locally';
     }
   }
+  renderUpdateAction();
   if ($('setPwaVersion')) $('setPwaVersion').textContent = ver || 'Uncached';
   if ($('setPwaCached')) $('setPwaCached').textContent = cachedStr || '--';
 }
@@ -858,7 +867,7 @@ async function registerServiceWorker() {
     const onWaiting = (w) => {
       if (!w) return;
       pendingSwWorker = w;
-      maybeShowSwUpdateBanner();
+      renderUpdateAction();
     };
     const watchWorker = (w) => {
       if (!w) return;
@@ -875,7 +884,8 @@ async function registerServiceWorker() {
     watchWorker(swRegistration.installing);
     swRegistration.addEventListener('updatefound', () => watchWorker(swRegistration.installing));
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (swReloadRequested) {
+      pendingSwWorker = null;
+      if (swReloadRequested && !activeSession) {
         window.location.reload();
         return;
       }
@@ -2171,7 +2181,7 @@ async function cancelRecording() {
     await deleteJourney(s.journeyId);
   } catch { /* ignore */ }
   showView('setup');
-  maybeShowSwUpdateBanner();
+  renderUpdateAction();
   await refreshStorageInfo();
   await renderSavedList();
 }
@@ -2193,7 +2203,7 @@ async function finishRecording() {
   const journey = buildJourneyRecord(s, { inProgress: false });
   await saveJourney(journey, s.timeline);
   activeSession = null;
-  maybeShowSwUpdateBanner();
+  renderUpdateAction();
   if (window.history?.replaceState) {
     window.history.replaceState({ view: 'journeys' }, '', '#journeys');
   }
@@ -5476,72 +5486,60 @@ $('btnResetConfig').addEventListener('click', async () => {
   m.classList.remove('hidden');
 });
 
-let checkUpdateInFlight = false;
-let checkUpdateResetTimer = null;
+$('btnVersion').addEventListener('click', () => {
+  renderPwaStatus();
+  $('versionDialog').showModal();
+});
+$('btnCloseVersion').addEventListener('click', () => $('versionDialog').close());
+$('versionDialog').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
 
-$('btnCheckUpdate')?.addEventListener('click', async () => {
+$('btnCheckUpdate').addEventListener('click', async () => {
+  if (checkUpdateInFlight || activeSession || !swRegistration) return;
   const btn = $('btnCheckUpdate');
-  if (!btn || checkUpdateInFlight) return;
-  if (checkUpdateResetTimer) {
-    clearTimeout(checkUpdateResetTimer);
-    checkUpdateResetTimer = null;
-  }
+  const status = $('versionStatus');
   checkUpdateInFlight = true;
   btn.disabled = true;
   btn.setAttribute('aria-busy', 'true');
-  btn.textContent = 'Checking…';
-  let reloading = false;
+  status.textContent = 'Checking for updates…';
+  let result = '';
   try {
-    if (!swRegistration && 'serviceWorker' in navigator) {
-      swRegistration = (await navigator.serviceWorker.getRegistration()) || null;
+    if (!pendingSwWorker && !swRegistration.waiting) await swRegistration.update();
+    const worker = swRegistration.installing;
+    if (worker && worker.state === 'installing') {
+      status.textContent = 'Downloading update…';
+      await new Promise((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          worker.removeEventListener('statechange', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, 15000);
+        worker.addEventListener('statechange', finish);
+      });
+      if (worker.state === 'redundant') throw new Error('Installation failed');
     }
-    if (swRegistration) {
-      await swRegistration.update();
-      const installing = swRegistration.installing;
-      if (installing && installing.state !== 'installed' && installing.state !== 'activated' && installing.state !== 'redundant') {
-        btn.textContent = 'Installing update…';
-        await new Promise((resolve) => {
-          const onState = () => {
-            if (installing.state === 'installed' || installing.state === 'activated' || installing.state === 'redundant') {
-              installing.removeEventListener('statechange', onState);
-              resolve();
-            }
-          };
-          installing.addEventListener('statechange', onState);
-          setTimeout(() => { installing.removeEventListener('statechange', onState); resolve(); }, 6000);
-        });
-      }
-      const waiting = swRegistration.waiting || pendingSwWorker;
-      if (waiting) {
-        pendingSwWorker = waiting;
-        if (activeSession) {
-          btn.textContent = 'Ready — reload after ride';
-        } else {
-          reloading = true;
-          btn.textContent = 'Reloading…';
-          swReloadRequested = true;
-          waiting.postMessage({ type: 'SKIP_WAITING' });
-          setTimeout(() => window.location.reload(), 1500);
-          return;
-        }
-      }
-    }
-    await readPwaMeta();
-    renderPwaStatus();
-    if (!reloading && !(swRegistration?.waiting || pendingSwWorker)) {
-      btn.textContent = pwaMeta.version ? `Up to date (${pwaMeta.version})` : 'Up to date';
+    const waiting = swRegistration.waiting || pendingSwWorker;
+    if (waiting && !activeSession) {
+      status.textContent = 'Updating and reloading…';
+      swReloadRequested = true;
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+      setTimeout(() => {
+        if (swReloadRequested && !activeSession) window.location.reload();
+      }, 4000);
+    } else if (!activeSession) {
+      result = swRegistration.installing ? 'Still downloading. Check again shortly.' : 'Your app is up to date.';
     }
   } catch {
-    btn.textContent = 'Check failed';
+    swReloadRequested = false;
+    result = 'Could not update. Check your connection and try again.';
   } finally {
-    if (!reloading) {
+    if (!swReloadRequested) {
       checkUpdateInFlight = false;
-      btn.disabled = false;
       btn.removeAttribute('aria-busy');
-      checkUpdateResetTimer = setTimeout(() => {
-        checkUpdateResetTimer = null;
-        if (!checkUpdateInFlight) btn.textContent = 'Check Update';
-      }, 2500);
+      renderUpdateAction();
+      if (result && !activeSession && !pendingSwWorker) status.textContent = result;
     }
   }
 });
@@ -6328,18 +6326,6 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
   }
   await refreshStorageInfo();
   await renderSavedList();
-});
-
-$('btnSwReload')?.addEventListener('click', () => {
-  if (pendingSwWorker) {
-    swReloadRequested = true;
-    pendingSwWorker.postMessage({ type: 'SKIP_WAITING' });
-  } else {
-    window.location.reload();
-  }
-});
-$('btnSwDismiss')?.addEventListener('click', () => {
-  $('swUpdateBanner')?.classList.add('hidden');
 });
 
 async function checkInterruptedRidesAndOrphans() {

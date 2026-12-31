@@ -132,3 +132,5 @@ Of five possible stop pairs, one had suspected vibration contamination and one d
 **[verified] v97 scoring replay.** Standard → experimental gave M6 64 → 65 (eight eligible rides) and Sealion 7 67 → 69 (one). An offline browser upgrade from v96 initially reused the prior Garage card. Including the scoring variant in the signature restored the expected standard → preview → standard sequence on a synthetic fixture (90 → 93 → 90), including reloads.
 
 **[verified] v98 upgrade.** The same synthetic Garage fixture scored 93 across off → on → off after the offline v97 upgrade. Ride Refinement stayed visible in all three cases.
+
+**[verified] v99 local browser trial.** With a synthetic release server, checked current status, manual download and reload, offline activation of a waiting worker, and disabled updates during a simulated ride. The modal fit a 320 px viewport. Escape returned focus to the version button.
