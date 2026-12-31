@@ -676,11 +676,15 @@
         </summary>
         <div class="acc-body">
           <div class="export-checks">
-            <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" /><span>GPS Coords</span></label>
+            <div class="export-checks-row">
+              <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
+              <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
+              <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks</span></label>
+            </div>
+            <div class="export-checks-row">
+              <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
+              <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" checked /><span>GPS Coords</span></label>
+            </div>
           </div>
           <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
           <p id="exportMsg" class="sub text-calm hidden"></p>
@@ -1276,11 +1280,15 @@
       <div id="bulkZipOpts" class="audit-box">
         <div class="audit-title">ZIP Stream &amp; GPS Options</div>
         <div class="export-checks">
-          <label class="check-inline"><input type="checkbox" id="bulkChkImu" checked /><span>IMU</span></label>
-          <label class="check-inline"><input type="checkbox" id="bulkChkMic" checked /><span>Mic dBFS</span></label>
-          <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks</span></label>
-          <label class="check-inline"><input type="checkbox" id="bulkChkGpsSpeed" checked /><span>GPS Speed</span></label>
-          <label class="check-inline"><input type="checkbox" id="bulkChkGpsCoords" /><span>GPS Coords</span></label>
+          <div class="export-checks-row">
+            <label class="check-inline"><input type="checkbox" id="bulkChkImu" checked /><span>IMU</span></label>
+            <label class="check-inline"><input type="checkbox" id="bulkChkMic" checked /><span>Mic dBFS</span></label>
+            <label class="check-inline"><input type="checkbox" id="bulkChkAnn" checked /><span>Marks</span></label>
+          </div>
+          <div class="export-checks-row">
+            <label class="check-inline"><input type="checkbox" id="bulkChkGpsSpeed" checked /><span>GPS Speed</span></label>
+            <label class="check-inline"><input type="checkbox" id="bulkChkGpsCoords" checked /><span>GPS Coords</span></label>
+          </div>
         </div>
       </div>
 

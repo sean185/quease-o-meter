@@ -2036,7 +2036,26 @@ h2 {
   color: var(--fg);
 }
 
-.export-checks { display: flex; flex-wrap: wrap; gap: 14px; }
+.export-checks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.export-checks-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.export-checks .check-inline {
+  min-height: 38px;
+  gap: 7px;
+  white-space: nowrap;
+}
 
 /* Compare */
 .cmp-selects { display: flex; flex-direction: column; gap: 10px; }
