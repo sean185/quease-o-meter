@@ -2622,6 +2622,18 @@ function togglePlayback() {
   pbState.timer = requestAnimationFrame(tick);
 }
 
+function seekPlaybackToTime(targetT) {
+  if (!lastReviewData || !lastReviewData.timeline.length || !Number.isFinite(targetT)) return;
+  let bestI = 0, bestD = Infinity;
+  const tl = lastReviewData.timeline;
+  for (let i = 0; i < tl.length; i++) {
+    const d = Math.abs(tl[i].t - targetT);
+    if (d < bestD) { bestD = d; bestI = i; }
+  }
+  pbState.idx = bestI;
+  renderPlaybackFrame();
+}
+
 function jumpPlaybackEvent(dir) {
   if (!lastReviewData || !lastReviewData.events.length || !lastReviewData.timeline.length) return;
   const curT = lastReviewData.timeline[pbState.idx]?.t ?? 0;
@@ -2630,13 +2642,7 @@ function jumpPlaybackEvent(dir) {
   if (dir > 0) targetEv = evs.find((e) => e.t > curT + 1.0) || evs[0];
   else targetEv = [...evs].reverse().find((e) => e.t < curT - 1.0) || evs[evs.length - 1];
   if (!targetEv) return;
-  let bestI = 0, bestD = Infinity;
-  lastReviewData.timeline.forEach((p, i) => {
-    const d = Math.abs(p.t - targetEv.t);
-    if (d < bestD) { bestD = d; bestI = i; }
-  });
-  pbState.idx = bestI;
-  renderPlaybackFrame();
+  seekPlaybackToTime(targetEv.t);
 }
 
 function renderReviewEvents(events) {
@@ -2652,14 +2658,14 @@ function renderReviewEvents(events) {
       : '';
     const tagCls = e.type === 'qpeak' ? (e.value >= 60 ? 'qrough' : 'qwatch') : e.type;
     return `
-    <div class="ev-item">
+    <button type="button" class="ev-item ev-item-tap" data-ev-t="${e.t}" aria-label="Jump to ${escapeHtml(e.label)} at ${e.mmss}">
       <div class="row-tight" style="flex-wrap:wrap;">
         <span class="mono muted">${e.mmss}</span>
         <span class="ev-tag ${tagCls}">${e.label}</span>
         ${infraTag}
       </div>
       <span class="mono"><strong>${e.value}</strong> ${e.unit}</span>
-    </div>`;
+    </button>`;
   }).join('');
 }
 
@@ -5452,6 +5458,18 @@ $('cmpSelB').addEventListener('change', renderCompare);
 // Playback cockpit controls
 $('pbPlayBtn').addEventListener('click', togglePlayback);
 $('pbBack10').addEventListener('click', () => { pbState.idx = Math.max(0, pbState.idx - 10); renderPlaybackFrame(); });
+
+$('revEventsList')?.addEventListener('click', (ev) => {
+  const row = ev.target.closest('.ev-item-tap');
+  if (!row) return;
+  const t = Number(row.dataset.evT);
+  if (!Number.isFinite(t)) return;
+  stopPlayback();
+  seekPlaybackToTime(t);
+  $('revEventsList').querySelectorAll('.ev-item-tap.ev-active').forEach((el) => el.classList.remove('ev-active'));
+  row.classList.add('ev-active');
+  $('revTlViewport')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
 $('pbFwd10').addEventListener('click', () => {
   if (!lastReviewData) return;
   pbState.idx = Math.min(lastReviewData.timeline.length - 1, pbState.idx + 10);
