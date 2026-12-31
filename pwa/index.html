@@ -484,7 +484,12 @@
             <h1>Journey Review</h1>
             <p id="revSub" class="sub">Stored in IndexedDB on this device</p>
           </div>
-          <span id="revModePill" class="pill">Car</span>
+          <div class="row-tight">
+            <span id="revModePill" class="pill">Car</span>
+            <button type="button" id="btnShareRideCard" class="icon-btn" title="Share Ride Card (PNG)" aria-label="Share Ride Card (PNG)">
+              <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+            </button>
+          </div>
         </div>
 
         <div id="revVerdictCard" class="verdict-card verdict-calm">
@@ -515,10 +520,6 @@
           </button>
         </div>
 
-        <button type="button" id="btnShareRideCard" class="btn-secondary">
-          <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
-          <span>Share Ride Card (PNG)</span>
-        </button>
         <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
 
         <details class="acc-box" id="revQScaleBox">
