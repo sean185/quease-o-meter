@@ -127,6 +127,8 @@ def check(browser, url):
     click('#closeActions')
     assert not page.is_visible('#btnDeleteRide')
     assert not page.is_visible('#rideRating')
+    assert 'Soft body-float bias · Tentative' in page.inner_text('#tripSummary')
+    assert page.locator('#tripAnalysis section > .acc-summary .section-icon').count() == 6
     assert 'detected' not in page.inner_text('#tripSummary')
     assert 'This trip · phone estimates' not in page.inner_text('#tripSummary')
     assert 'Motion alone' not in page.inner_text('#tripSummary')

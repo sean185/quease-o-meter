@@ -1,5 +1,5 @@
 import { passengerReplay } from './passenger.js';
-import { tripEvidence } from './trip-evidence.js';
+import { tripEvidence, rideCharacter } from './trip-evidence.js';
 
 export const labels = { composure: 'Body Composure', corner: 'Cornering', isolation: 'Ride Refinement' };
 
@@ -29,7 +29,7 @@ export function journeySummary(data, motion) {
   return { rows, replay, from, available, observed };
 }
 
-function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, buildup, rideIso, rows, motion, advanced }) {
+function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, rideIso, rows, advanced }) {
   if (!finiteQ.length) return 'No usable motion timeline samples were recorded for this trip.';
   if (fingerprint?.mount_stability?.likely_handheld) {
     return fingerprint.mount_stability.note || 'Phone movement or loose mount detected — motion readings may be inflated.';
@@ -38,12 +38,6 @@ function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, b
   const p50Jerk = driverStyle?.available && Number.isFinite(driverStyle.p50_jerk) ? driverStyle.p50_jerk : null;
   const jerkUnit = advanced && p50Jerk != null ? ` (median jerk ${p50Jerk.toFixed(2)} m/s³)` : '';
 
-  let maxBuild = null;
-  if (motion && Array.isArray(buildup) && buildup.length) {
-    let m = 0;
-    for (let i = 0; i < buildup.length; i++) if (buildup[i] > m) m = buildup[i];
-    maxBuild = Math.round(m);
-  }
   let sumFast = 0, sumSlow = 0, tlCnt = 0;
   for (const p of timeline || []) {
     if (Number.isFinite(p.fast_score) && Number.isFinite(p.slow_score)) {
@@ -57,14 +51,11 @@ function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, b
   const isoRow = rows.find(r => r.id === 'isolation');
 
   if (tone === 'watch' || tone === 'rough') {
-    if (motion && maxBuild != null && (maxBuild >= 45 || (tlCnt > 0 && meanSlow > meanFast + 6))) {
-      return `Sustained low-frequency sway built up over stretches${advanced ? ` (peak ${maxBuild}% model buildup)` : ''}.`;
-    }
     if ((p50Jerk != null && p50Jerk >= 0.65) || (tlCnt > 0 && meanFast > meanSlow + 4)) {
       const peak = timeline.reduce((best, point) =>
         Number.isFinite(point.t) && Number.isFinite(point.jerk_ema) && point.jerk_ema > (best?.jerk_ema ?? 0)
           ? point : best, null);
-      if (peak) return {peak:peak.t};
+      if (peak) return {peak:peak.t, jerk:peak.jerk_ema};
       return `Sharp horizontal changes stood out${jerkUnit}.`;
     }
     if (isoRow?.score != null && isoRow.score < 55) {
@@ -73,13 +64,21 @@ function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, b
         : '';
       return `Vertical vibration stood out${rmsUnit}.`;
     }
-    const rough = finiteQ.filter(q => q >= 60).length;
-    if (!rough) return 'Motion reached the Watch range but stayed below Rough.';
-    return `${rough} of ${finiteQ.length} readings reached the Rough range.`;
   }
+  return null;
+}
 
-  const buildTxt = motion && advanced && maxBuild != null ? ` · peak ${maxBuild}% model buildup` : '';
-  return `Most readings fell in the calm range${jerkUnit}${buildTxt}.`;
+export function motionContrast(scores) {
+  if (!scores.length) return '';
+  const calm = scores.filter(q => q < 30).length;
+  const rough = scores.filter(q => q >= 60).length;
+  const share = n => Math.round(100 * n / scores.length);
+  if (calm === scores.length) return 'All recorded readings were calm.';
+  if (rough === scores.length) return 'All recorded readings reached the Rough range.';
+  const lead = share(calm) + '% of readings were calm.';
+  if (!rough) return lead + ' The rest were in Watch, with none in Rough.';
+  if (rough < 3) return lead + (rough === 1 ? ' One reading reached Rough.' : ' Two readings reached Rough.');
+  return lead + ' ' + share(rough) + '% reached Rough.';
 }
 
 export function renderJourneySummary(box, data, options) {
@@ -125,19 +124,37 @@ export function renderJourneySummary(box, data, options) {
   );
   banner.append(head);
 
+  const reliable = finiteQ.length && !data.fingerprint?.mount_stability?.likely_handheld;
+  if (reliable) banner.append(el('p', 'trip-pattern', motionContrast(finiteQ)));
   const pattern = buildMainPattern({
     tone, finiteQ,
     timeline: data.timeline, fingerprint: data.fingerprint,
-    driverStyle: data.driverStyle, buildup: data.buildup, rideIso: data.rideIso,
-    rows, motion, advanced
+    driverStyle: data.driverStyle, rideIso: data.rideIso,
+    rows, advanced
   });
-  if (typeof pattern === 'object') {
-    const peak = el('button', 'trip-pattern peak-jump', 'Sharpest horizontal change · ' + format(pattern.peak) + ' →');
+  if (pattern?.peak != null) {
+    const peak = el('button', 'trip-pattern peak-jump', 'Sharpest horizontal change · ' + format(pattern.peak)
+      + (advanced ? ' · ' + pattern.jerk.toFixed(2) + ' m/s³' : '') + ' →');
     peak.type = 'button';
     peak.onclick = () => seek(pattern.peak);
     banner.append(peak);
-  } else {
+  } else if (pattern) {
     banner.append(el('p', 'trip-pattern', pattern));
+  }
+
+  if (reliable && motion && Array.isArray(data.buildup)) {
+    const peak = data.buildup.reduce((max, n) => Number.isFinite(n) ? Math.max(max, n) : max, 0);
+    if (peak >= 100) banner.append(el('p', 'trip-pattern', 'Modelled motion buildup peaked at '
+      + Math.round(peak) + '% of the reference level.'));
+  }
+  const character = reliable && rideCharacter(j, data.fingerprint, rows);
+  if (character) {
+    const block = el('div', 'trip-character');
+    block.append(el('strong', '', character.label + (character.steady ? '' : ' · Tentative')),
+      el('p', '', character.detail + (character.steady ? '' : ' Too little steady driving to confirm.')));
+    if (advanced) block.append(el('small', 'sub', '1–2 Hz / 2–4 Hz RMS · ' + character.ratio.toFixed(2)
+      + '× · ' + character.windows + (character.steady ? ' steady urban windows' : ' urban fallback windows')));
+    banner.append(block);
   }
 
   if (replay?.end != null) {

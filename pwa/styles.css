@@ -3597,3 +3597,19 @@ h2 {
   #view-review .ride-identity {grid-template-columns:minmax(0,1fr)}
   .ride-identity label {display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center}
 }
+
+#tripSummary .trip-character {border-top:1px solid var(--border);padding-top:10px;display:grid;gap:4px}
+#tripSummary .trip-character small {margin:0}
+
+.section-icon {
+  display:inline-block;
+  width:18px;
+  height:18px;
+  margin-inline-end:8px;
+  vertical-align:-4px;
+  color:var(--accent);
+  pointer-events:none;
+}
+h1 .section-icon {width:21px;height:21px}
+#tripAnalysis .acc-summary {gap:8px}
+#tripAnalysis .acc-summary-right {flex-shrink:0}

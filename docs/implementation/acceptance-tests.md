@@ -77,3 +77,5 @@ P18 · v100-dev26 local trial. Select an event and verify the same time in lands
 P19 · v100-dev27 local trial. Confirm dotted lines follow visible cards during swipes and landscape expansion. Check that changing between Route, 3D replay and Analysis leaves the timeline visible. Verify the header menu groups share, export, archive and delete and closing it clears pending delete confirmation.
 
 P20 · v100-dev28 local trial. Verify editable identity above the verdict, optional rating dialog, blind post-recording prompt and independent feedback clearing. On the sample, jump from the horizontal change to playback and from Calm to the focused distribution. Confirm Options opens fullscreen, Route and 3D replay share the same timeline, and the whole-ride charts remain accessible in either view.
+
+P21 · v100-dev31 local trial. Check the sample’s tentative body-float description, the six analysis icons and the replay jump. Test missing ratios, insufficient coverage, unconfirmed mounts, archive selection and fallback labels. Distinguishing Q readings in these tests does not validate detection of separate motion episodes.

@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
 import { normalizeGarageState, normalizeJourneyFeedback, isDemoMode } from '../pwa/storage.js';
-import { journeySummary } from '../pwa/journey-summary.js';
+import { primaryRideTrait } from '../pwa/analysis.js';
+import { rideCharacter } from '../pwa/trip-evidence.js';
+import { journeySummary, motionContrast } from '../pwa/journey-summary.js';
 import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip } from '../pwa/zip-export.js';
 
 test('T01 defaults, invalid settings and explicit false values survive two boots', () => {
@@ -117,4 +119,26 @@ test('Tips default on and stay independent of detail and motion focus', () => {
 
 test('P14 Demo mode defaults off outside browser demo session', () => {
   assert.equal(isDemoMode(), false);
+});
+
+test('Primary ride traits require a measured ratio and eligible urban evidence', () => {
+  for (const value of [null, undefined, NaN, Infinity, -1, 1]) assert.equal(primaryRideTrait(value), null);
+  assert.equal(primaryRideTrait(.98), 'Firm primary ride');
+  const journey = {mode:'car',mount_confirmed:true,mount_placement:'console_rigid'};
+  const urban = {windows:12,steady_gated:true,rms_1_2:.14,rms_wf:.05,rms_2_20:.28,upper_hz:19.2,ratio_1_2_to_2_4:1.15};
+  const fp = {available:true,metric_version:2,target_fs_hz:40,mount_placement:'console_rigid',psd:{urban},quality:{}};
+  assert.equal(rideCharacter(journey,fp)?.label,'Soft body-float bias');
+  assert.equal(rideCharacter({...journey,raw_imu_archived:true,archived_fingerprint:fp},null)?.ratio,1.15);
+  assert.equal(rideCharacter({...journey,mount_confirmed:false},fp),null);
+  assert.equal(rideCharacter({...journey,mode:'bus'},fp),null);
+  urban.steady_gated=false;
+  assert.equal(rideCharacter(journey,fp).steady,false);
+  urban.windows=1;
+  assert.equal(rideCharacter(journey,fp),null);
+});
+
+test('Equal calm shares distinguish mild readings from pronounced readings', () => {
+  const calm = Array(8).fill(20);
+  assert.match(motionContrast([...calm,30,59]),/80%.*none in Rough/);
+  assert.match(motionContrast([...calm,60,90]),/80%.*Two readings reached Rough/);
 });

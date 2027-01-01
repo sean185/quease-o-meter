@@ -246,3 +246,9 @@ Rate this ride opens comfort and optional symptom feedback, with an initial blin
 **P20 display refinement · v100-dev29 local trial.** Keep event cards to two lines. Omit unmatched map labels and show nearby infrastructure inline with its distance when available. Stack live values beneath labels and use a rotating chevron on the vibration explorer.
 
 **Journey menu · v100-dev30 local trial.** Group ZIP contents and download in one fieldset to show which action the choices affect. Card sharing, archiving and deletion stay outside it.
+
+### P21
+
+**Journey character and section icons · Local trial, v100-dev31.** Describe the balance of Calm, Watch and Rough readings. Show the peak model reference percentage only with motion focus and a peak at or above 100%. Buildup alone cannot identify sway. Use the same finding across experience levels, with numerical evidence in Advanced.
+
+For eligible fixed-mount car trips with at least two urban windows, surface the existing 1–2 Hz to 2–4 Hz vertical RMS ratio as a ride-specific trait. At or above 1.15 use Soft body-float bias, at or below 0.98 use Firm primary ride. Suppress missing ratios. Label fallback windows tentative. These are exploratory descriptions of measured movement. They cannot establish suspension design or passenger symptoms. Keep text labels alongside decorative line icons on major headings.

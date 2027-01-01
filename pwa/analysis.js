@@ -1117,6 +1117,13 @@ export function countManoeuvres(ticks, allowedGap = 0.5, minSamples = 3) {
   return count;
 }
 
+export function primaryRideTrait(ratio) {
+  if (!Number.isFinite(ratio) || ratio < 0) return null;
+  if (ratio >= 1.15) return 'Soft body-float bias';
+  if (ratio <= 0.98) return 'Firm primary ride';
+  return null;
+}
+
 export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows, opts = {}) {
   locRows = filterAccurateGps(locRows);
   const forcedFs = opts.targetFs ?? null;
@@ -1496,8 +1503,8 @@ export function computeCarFingerprint(accelRows, gravityRows, gyroRows, locRows,
   } else {
     if (cornerRoll != null) traits.push('Cornering · experimental');
     const primary = psd.urban || psd.all;
-    if (primary?.ratio_1_2_to_2_4 >= 1.15) traits.push('Soft body-float bias');
-    else if (primary?.ratio_1_2_to_2_4 <= 0.98) traits.push('Firm primary ride');
+    const rideTrait = primaryRideTrait(primary?.ratio_1_2_to_2_4);
+    if (rideTrait) traits.push(rideTrait);
     if (psd.stopped?.rms_10_20 != null) {
       if (psd.stopped.rms_10_20 <= 0.036) traits.push('Quiet EV-like idle');
       else if (psd.stopped.rms_10_20 >= 0.048) traits.push('Active ICE-like idle');

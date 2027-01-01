@@ -83,7 +83,7 @@ function draw(panel,frac,format,matched){
 
 export function explorer(host,run,format,seek){
   let ids=[],labels=[],revision=0,panels=[],result,matched=false;
-  host.innerHTML=`<summary class="acc-summary">${host.id === 'labSpectrum' ? 'Explore vibration over time' : 'Vibration analysis'}</summary>
+  host.innerHTML=`<summary class="acc-summary"><span><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-spectrum"/></svg>${host.id === 'labSpectrum' ? 'Explore vibration over time' : 'Vibration analysis'}</span></summary>
     <div class="acc-body spectrum">
       <label>Motion<select class="text-input">
         <option value="ride">Vertical · ride and harshness</option>

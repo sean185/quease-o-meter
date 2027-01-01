@@ -13,6 +13,7 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
 1. **Never commit raw data or identifiers.** Keep `dumps/`, `drop-off/`, `archive/`, `reports/`, `*.zip`, `*.mp4`, credentials, device IDs, and raw GPS coordinates out of Git and out of docs.
 2. **Be honest about measurement limits.**
    - For 3D replay, map known DeviceMotion alpha/beta/gamma to Z/X/Y, preserve Generic Sensor XYZ and label legacy rotations as illustrative. Never infer passenger head motion or seat differences from the marker.
+   - Require a finite, nonnegative 1–2 Hz / 2–4 Hz RMS ratio before assigning a primary ride trait. Missing ratios cannot imply firmness.
    - Count only finite Q readings in motion distributions. Missing scores never count as calm.
    - Phone `dBFS` is uncalibrated relative digital level — never label it `dBA`.
    - Do not claim true ISO 2631-1 seat/floor compliance from phone IMU data; label phone-derived `Wf`/`Wd`/`Wk` metrics as proxies.
