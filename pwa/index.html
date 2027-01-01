@@ -272,7 +272,7 @@
           <h1>Journeys</h1>
           <span id="savedCount" class="count-badge mono">0</span>
         </div>
-        <p class="sub">Stored locally in IndexedDB on this device</p>
+        <p class="sub optional-tip">Stored locally in IndexedDB on this device</p>
       </div>
       <button type="button" id="btnOpenCompare" class="nav-row-btn hidden">
         <span class="row-tight" style="gap:12px;">
@@ -746,7 +746,7 @@
       <div class="card">
         <div>
           <h1>Compare Journeys</h1>
-          <p class="sub">Side-by-side comparison from IndexedDB</p>
+          <p class="sub optional-tip">Side-by-side comparison from IndexedDB</p>
         </div>
 
         <div class="cmp-selects">
@@ -812,11 +812,50 @@
       <div class="row-between" style="flex-wrap:wrap; gap:10px;">
         <div>
           <h1>NVH &amp; Motion Lab</h1>
-          <p class="sub">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
+          <p class="sub optional-tip">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
         </div>
         <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
       </div>
 
+      <details class="acc-box" id="labGuide">
+        <summary class="acc-summary">Ride comfort · concepts and methodology</summary>
+        <div class="acc-body">
+          <p>A phone records motion at its mounting point. A passenger can feel something different in another seat. These estimates have no clinical or ISO compliance claim.</p>
+          <details id="guide-overall">
+            <summary>Reading a comfort score</summary>
+            <p>Higher scores suggest calmer motion. A score of 70 is neither a percentile nor a 70% chance of comfort.</p>
+            <p>Rides combines Body Composure (40%), Cornering (35%) and Ride Refinement (25%). If one is missing, the others share its weight proportionally. Check which scores are present before comparing cars.</p>
+            <p>These weights reflect a passenger comfort preference. They have not been validated against passenger symptoms.</p>
+          </details>
+          <details id="guide-composure">
+            <summary>Body Composure · bobbing and float</summary>
+            <p>A car can soften sharp bumps yet keep moving up and down afterwards. This score looks at that slower vertical movement.</p>
+            <p>When both measures are available, 75% comes from a slow vertical motion proxy using Wf weighting around 0.1–0.8 Hz, and 25% from bounce at 1–2 Hz. Higher movement lowers the score. Road shape and speed matter.</p>
+          </details>
+          <details id="guide-corner">
+            <summary>Cornering · movement in bends</summary>
+            <p>During qualifying turns the app compares how quickly the mounted phone tilts with the horizontal acceleration it experiences. It uses the gyroscope and gravity direction. It cannot measure the car’s actual lean angle.</p>
+            <p>Candidate bends are groups of samples. A long bend can contribute more samples than a short one. Braking, steering and a shifting phone can change the result. A straight trip may leave this score blank.</p>
+          </details>
+          <details id="guide-isolation">
+            <summary>Ride Refinement · road vibration</summary>
+            <p>This describes quicker vertical vibrations such as a coarse road surface coming through the cabin. A car can score well here and still feel floaty.</p>
+            <p>Rides measures vibration from 2 to 19.2 Hz using a common 40 Hz analysis rate. It prefers steady urban stretches, then uses available moving evidence. Missing full-band data leaves a gap. Tyres, road surface and mounting location all affect this reading.</p>
+          </details>
+          <details id="guide-confidence">
+            <summary>Evidence · comparing journeys fairly</summary>
+            <p>Journey Review uses a single recording. Rides pools up to 20 matched car journeys with confirmed rigid placement, using medians to reduce the influence of unusual readings. Test Car journeys need a saved car assignment first.</p>
+            <p>One ride remains provisional. Windows are overlapping stretches of data, so many windows from one trip still represent one trip. Repeat similar roads and speeds with the same device and mount. Check for GPS gaps, handling and different speed bands.</p>
+            <p>Bus and MRT histories group journeys by the details you entered. A service or line can use several vehicle generations, so these histories carry no pooled car rating.</p>
+          </details>
+          <details id="guide-motion">
+            <summary>Queasiness · comparing motion with feedback</summary>
+            <p>Enable motion sickness investigation in Settings to add optional passenger feedback. After stopping, mark roughly when discomfort began. Review can jump back up to two minutes before the earliest reported time.</p>
+            <p>Live motion bands use Q below 30 for Calm, 30 to under 60 for Watch and 60 or higher for Rough. Watch means elevated measured motion. Only a passenger or observer can report discomfort.</p>
+            <p>Q combines sudden changes in movement with slower sway. Buildup models how exposure accumulates and fades under the selected settings. Neither predicts an individual’s symptoms. A missing report means the experience is unknown.</p>
+          </details>
+        </div>
+      </details>
       <button id="labSegments" class="btn-secondary">Road segments →</button>
       <details class="acc-box" id="labSpectrum"></details>
       <div class="lab-charts-grid">
@@ -919,29 +958,79 @@
       </details>
     </section>
 
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="bodyPaint" x2="0" y2="1">
+          <stop stop-color="#e8faff"/><stop offset=".34" stop-color="#93d5e6"/>
+          <stop offset=".5" stop-color="#f3ffff"/><stop offset=".77" stop-color="#73afc9"/><stop offset="1" stop-color="#254964"/>
+        </linearGradient>
+        <linearGradient id="glass" x2="1" y2="1">
+          <stop stop-color="#527288"/><stop offset=".6" stop-color="#142d41"/><stop offset="1" stop-color="#081b2b"/>
+        </linearGradient>
+        <g id="wheel">
+          <circle r="20" fill="#0c1925" stroke="#415466" stroke-width="2"/>
+          <circle r="13" fill="#304454" stroke="#d1e3ed" stroke-width="2"/>
+          <path d="M0-12V12M-12 0H12M-8-8L8 8M-8 8L8-8" stroke="#c0d6e0" stroke-width="3"/>
+          <circle r="4" fill="#203747"/>
+        </g>
+        <symbol id="ride-car" viewBox="0 0 340 130">
+          <ellipse cx="170" cy="111" rx="147" ry="7" fill="#07121c" opacity=".42"/>
+          <path fill="#112334" d="M34 75H309V96H34z"/>
+          <path fill="url(#bodyPaint)" stroke="#3e697d" d="M22 87L26 56L39 51L71 30Q85 23 155 24Q188 24 207 30L258 55Q291 58 307 66L318 81L316 93L275 97C278 61 225 59 225 97H102C103 60 51 61 52 97L26 93Z"/>
+          <path fill="url(#glass)" d="M43 55L78 34Q89 29 153 29L197 32Q210 34 246 55Z"/>
+          <path stroke="#a3c9d7" stroke-width="4" d="M84 32L72 56M151 28L155 57M198 32L222 56"/>
+          <path fill="none" stroke="#32576c" stroke-width="1.4" d="M29 60L225 61L290 64M100 59L108 90H217L221 58M155 57V90"/>
+          <path stroke="#edfaff" stroke-width="2" d="M105 85H221M293 83H316"/>
+          <path stroke="#204359" stroke-width="3" d="M107 65h12M163 65h12"/>
+          <path fill="#f5ffff" d="M277 65L305 68L311 76H295Z"/>
+          <path fill="#fc795a" d="M25 61L57 63L43 69H24Z"/>
+          <path fill="#1e3548" d="M220 57L217 50Q215 46 228 48L232 55Z"/>
+          <use href="#wheel" x="77" y="93"/><use href="#wheel" x="250" y="93"/>
+        </symbol>
+        <symbol id="ride-bus" viewBox="0 0 340 130">
+          <rect x="24" y="14" width="290" height="87" rx="13" fill="#68b797" stroke="#325967"/>
+          <path fill="url(#glass)" d="M31 23H307V69H31Z"/>
+          <path stroke="#cee8d9" stroke-width="3" d="M31 45H307M65 23V69M100 23V69M135 23V69M170 23V69M205 23V69M240 23V69M272 23V69"/>
+          <path fill="#193648" d="M125 51H153V100H125ZM263 51H290V100H263Z"/>
+          <path stroke="white" stroke-width="4" d="M29 78H121M157 78H259M297 85H313"/>
+          <use href="#wheel" transform="translate(76 98) scale(.86)"/><use href="#wheel" transform="translate(230 98) scale(.86)"/>
+        </symbol>
+        <symbol id="ride-train" viewBox="0 0 340 130">
+          <path d="M13 108H327M24 116H317" stroke="#607d91" stroke-width="3"/>
+          <rect x="38" y="87" width="245" height="18" rx="8" fill="#293f50"/>
+          <path fill="url(#bodyPaint)" stroke="#46657a" d="M16 93V32Q16 20 28 20H262Q304 20 325 80L311 96Z"/>
+          <path fill="url(#glass)" d="M22 32H257V59H22ZM266 31Q298 31 311 61H288Z"/>
+          <path stroke="#dd604e" stroke-width="8" d="M16 70H319"/>
+          <path fill="#254354" stroke="#eefaff" stroke-width="3" d="M52 31H80V90H52ZM140 31H168V90H140ZM224 31H252V90H224Z"/>
+        </symbol>
+      </defs>
+    </svg>
     <!-- STATE 7: GARAGE -->
     <section id="view-garage" class="view hidden">
       <div class="row-between" style="flex-wrap:wrap; gap:8px;">
         <div>
           <h1>Rides</h1>
-          <p class="sub">Ride comfort from your recorded journeys.</p>
+          <p class="sub" id="collectionCount"></p>
         </div>
         <button type="button" id="btnAddCar" class="btn-mini">+ Add Car</button>
       </div>
 
-      <div id="ridesModes" class="mode-grid" role="group" aria-label="Ride type"></div>
+      <div id="ridesModes" role="group" aria-label="Your collection">
+        <div id="garCarChips"></div>
+      </div>
       <div id="transitHome" class="beta-panel hidden">
         <h2 id="transitHeading"></h2>
-        <p class="sub" id="transitHint"></p>
-        <button id="recordTransit" class="btn-primary"></button>
+        <p class="sub optional-tip" id="transitHint"></p>
         <div id="recentTransit"></div>
+        <button id="recordTransit" class="btn-secondary"></button>
       </div>
       <button id="returnToTrip" class="btn-secondary">← Return to journey</button>
-      <div id="garCarChips" class="car-chips"></div>
       <div id="garDiscoveredRow" class="car-chips hidden"></div>
 
       <div id="firstSetup" class="beta-panel hidden">
-        <h2>What do you ride in?</h2>
+        <svg class="ride-art" aria-hidden="true"><use href="#ride-car"/></svg>
+        <h2>Save your first car</h2>
+        <p class="sub optional-tip">Build a comfort profile across journeys. Compare the way your cars ride.</p>
         <div id="firstVehicleFields">
           <form id="newVehicle" class="vehicle-form">
             <label>Brand<input id="newBrand" class="text-input" maxlength="60" placeholder="e.g. BYD"></label>
@@ -951,25 +1040,12 @@
         </div>
         <button class="btn-secondary" id="skipVehicle">Record with Test Car</button>
       </div>
-      <button class="btn-primary" id="garageRecord" disabled>Record a journey</button>
-      <div id="garageLearn" class="beta-panel">
-        <h2>What will I learn?</h2>
-        <div><strong>Body Composure</strong><p class="sub">How much the ride bobs and floats.</p></div>
-        <div><strong>Cornering</strong><p class="sub">How settled the car feels through bends.</p></div>
-        <div><strong>Ride Refinement</strong><p class="sub">How much road vibration reaches the phone.</p></div>
-        <p class="sub">Secure your phone and allow GPS for all three estimates. Set up while parked.</p>
-      </div>
       <!-- Screenshot-ready Vehicle Comfort & Chassis Stat Card -->
       <div id="garStatCard" class="stat-card">
         <div class="stat-card-hero">
           <button type="button" id="garAvatarBox" class="stat-avatar" aria-label="Upload car photo">
             <img id="garAvatarImg" class="hidden" alt="Car avatar" />
-            <svg id="garAvatarPlaceholder" class="stat-avatar-svg" viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 26l4-10c1.2-3 3.5-5 7-5h22c3.5 0 6 2 7.5 5l5.5 4c2 1.2 3 3 3 5.5V28H7v-2z"/>
-              <circle cx="19" cy="29" r="4.5"/>
-              <circle cx="47" cy="29" r="4.5"/>
-              <path d="M16 19h28"/>
-            </svg>
+            <svg id="garAvatarPlaceholder" class="ride-art" aria-hidden="true"><use href="#ride-car"/></svg>
           </button>
           <div class="stat-card-id">
             <div class="stat-card-title-row">
@@ -993,7 +1069,16 @@
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
       </div>
 
+      <button class="btn-secondary" id="garageRecord" disabled>Record a journey</button>
       <div id="garageRecent" class="beta-panel hidden"></div>
+      <details id="garageLearn" class="acc-box optional-tip">
+        <summary class="acc-summary">What will I learn?</summary>
+        <div class="acc-body">
+          <p>Does the car keep bobbing after a hump? Does it feel unsettled in bends? Do small road imperfections come through the seat?</p>
+          <p>The three scores describe different kinds of motion. Tap a score to see how much evidence supports it.</p>
+          <button class="btn-secondary" data-guide="overall">How ride scores work in Lab →</button>
+        </div>
+      </details>
       <details id="garageEdit" class="acc-box">
         <summary class="acc-summary">Edit vehicle &amp; loadouts</summary>
         <div class="acc-body">
@@ -1009,7 +1094,7 @@
           <h2>Loadouts</h2>
           <span class="pill" id="garActivePill">Active</span>
         </div>
-        <p class="sub" style="margin:0 0 8px;">Track tyre pressure, tyres, suspension, or cabin setups for this car.</p>
+        <p class="sub optional-tip" style="margin:0 0 8px;">Track tyre pressure, tyres, suspension, or cabin setups for this car.</p>
         <div id="garEpochList" class="saved-list"></div>
         <div class="row-2" style="grid-template-columns: 1fr auto;">
           <input id="garNewEpoch" type="text" class="text-input" placeholder="New loadout (e.g. Comfort tyres / 240 kPa)" />
@@ -1074,16 +1159,18 @@
     <section id="view-settings" class="view view-flat hidden">
       <div>
         <h1>Settings</h1>
-        <p class="sub">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
+        <p class="sub optional-tip">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
       </div>
 
       <div class="beta-panel">
         <h2>Ride experience</h2>
+        <label class="check-inline"><input type="checkbox" id="showTips"> Show tips and explanations</label>
+        <button class="btn-secondary" data-guide="overall">Explore ride measurements in Lab →</button>
         <label class="check-inline"><input type="checkbox" id="rememberTab"> Reopen my last tab instead of Rides</label>
         <label>Detail level<select id="experienceDetail" class="text-input"><option value="casual">Casual</option><option value="advanced">Advanced</option></select></label>
-        <p class="sub">Advanced adds sensor diagnostics and frequency charts. Both use the same measurements.</p>
+        <p class="sub optional-tip">Advanced adds sensor diagnostics and frequency charts. Both use the same measurements.</p>
         <label class="check-inline"><input type="checkbox" id="motionFocus"> Investigate motion sickness</label>
-        <p class="sub">Show passenger tags, symptom timing and motion before discomfort.</p>
+        <p class="sub optional-tip">Show passenger tags, symptom timing and motion before discomfort.</p>
       </div>
       <div class="section-kicker">Vehicle &amp; Device</div>
       <div class="stack-sm">
@@ -1198,7 +1285,7 @@
       <div class="card">
         <div>
           <h2>Ride Detection &amp; Sensitivity</h2>
-          <p class="sub">Controls Motion Buildup % and horizontal-jerk scoring</p>
+          <p class="sub optional-tip">Controls Motion Buildup % and horizontal-jerk scoring</p>
         </div>
 
         <label class="field-label">Passenger Sensitivity Preset
@@ -1213,7 +1300,7 @@
         <label class="slider-field">
           <div class="row-between"><span>Buildup Threshold</span><strong id="lblThrVal" class="mono">38 Q</strong></div>
           <input id="setPukeThr" type="range" min="15" max="60" step="1" value="38" class="pb-range" />
-          <span class="field-hint">QScore level where motion sickness starts accumulating (lower = stricter).</span>
+          <span class="field-hint">Q level where the exposure model starts building up. Lower values respond sooner.</span>
         </label>
 
         <label class="slider-field">
@@ -1225,7 +1312,7 @@
         <label class="slider-field">
           <div class="row-between"><span>Recovery Time</span><strong id="lblTauVal" class="mono">15 min</strong></div>
           <input id="setPukeTau" type="range" min="5" max="60" step="5" value="15" class="pb-range" />
-          <span class="field-hint">How long lingering queasiness takes to fade when the ride becomes calm again.</span>
+          <span class="field-hint">How quickly the modeled exposure fades as the ride becomes calmer.</span>
         </label>
 
         <label class="sensor-item">
@@ -1426,6 +1513,7 @@
       <div id="scoreInfoCurrent" class="score-info-current hidden"></div>
       <p id="scoreInfoSummary" class="sub" style="margin:0;"></p>
       <div id="scoreInfoBands" class="score-band-list"></div>
+      <button id="scoreGuide" class="btn-secondary" data-guide="overall">See methodology in Lab →</button>
       <p id="scoreInfoCaveat" class="field-hint" style="margin:0;"></p>
     </div>
   </div>

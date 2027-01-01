@@ -173,3 +173,11 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Remember transit details and default to Test Car · Accepted locally.** The owner wants less typing for repeat bus and MRT journeys and a clear fallback for an unnamed car. Derive suggestions from completed local journeys, separately by mode. Prefill the latest ride, allow another previous entry or a blank start, and leave individual fleet numbers blank. Never infer the model from the service. Exclude samples, imports, simulators and interrupted rides. Do not keep a second permanent history.
 
 **Check** — Previous model choices survive reload. Empty latest details remain empty. Test Car is a one-ride placeholder with no saved car ID, loadout or pooled score even if an actual saved vehicle shares its name. Review can link the journey to a saved car. See [local checks](implementation/acceptance-tests.md#local-results).
+
+### P11
+
+**Rides collection and optional guidance · Local trial.** The owner found Rides too similar to Record and the introductory lesson out of place. Use illustrated saved vehicles and transit collections with journey counts. Put the car profile before the recording shortcut. Keep model groups in transit history distinct from measured car profiles. The local prototype uses a generic illustration unless the owner supplies a photo.
+
+**Guidance** — Collapse the first-run explanation and offer an independent Show tips and explanations preference. The prototype defaults to on. Keep safety instructions, privacy boundaries, missing evidence and measurement caveats visible. Leave deeper concepts available in Lab and link directly from the score explanations.
+
+**Check** — Browse the lineup without changing the transport recording mode until starting setup. Verify that hiding tips survives reload, still allows access to Lab, and keeps measured motion separate from reported symptoms. See [local checks](implementation/acceptance-tests.md#local-results).

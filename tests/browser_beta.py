@@ -30,6 +30,15 @@ def check(browser, url):
     click = page.click
     page.wait_for_selector('#firstSetup')
     assert page.locator('[data-nav]').all_text_contents()[0].strip() == 'Rides'
+    click('#garageLearn summary')
+    click('#garageLearn [data-guide]')
+    assert page.is_visible('#guide-overall p')
+    click('[data-nav=settings]')
+    page.uncheck('#showTips')
+    click('[data-nav=garage]')
+    page.wait_for_selector('#firstSetup')
+    assert not page.is_visible('#garageLearn')
+    assert not page.is_visible('#firstSetup .optional-tip')
     assert not page.is_visible('#garStatCard')
     click('[data-ride=bus]')
     click('#recordTransit')
@@ -63,7 +72,12 @@ def check(browser, url):
               started_at_iso:'2020-01-0'+i+'T00:00:00Z',summary:{},duration_s:20});
     }''')
     page.reload()
-    page.wait_for_selector('#firstSetup')
+    page.wait_for_selector('[data-ride=train].active')
+    assert not page.is_checked('#showTips')
+    click('[data-ride=bus]')
+    assert page.locator('#recentTransit details').count() == 2
+    click('#recentTransit details:first-child summary')
+    assert page.is_visible('#recentTransit details:first-child button')
     click('[data-ride=bus]')
     click('#recordTransit')
     inputs = page.locator('#transitFields input')
@@ -91,6 +105,11 @@ def check(browser, url):
     click('[data-nav=settings]')
     page.check('#motionFocus')
     page.select_option('#experienceDetail','advanced')
+    click('[data-nav=journeys]')
+    sample = page.locator('.saved-item-content').filter(has_text='BYD M6 (Sample)').first
+    sample.wait_for()
+    sample.locator('.motion-only.pill').wait_for()
+    assert 'Mixed Comfort' in sample.text_content() and 'Watch' not in sample.text_content(), sample.inner_text()
     click('[data-nav=lab]')
     click('#labSegments')
     page.wait_for_selector('#view-segments')
@@ -101,7 +120,7 @@ def check(browser, url):
     page.fill('#newModel','Range Rover Sport')
     click('#saveNewCar')
     page.wait_for_selector('#garageRecord')
-    assert page.inner_text('#garCarChips') == 'Land Rover Range Rover Sport'
+    assert page.inner_text('#garCarChips strong') == 'Land Rover Range Rover Sport'
     click('#garageEdit > summary')
     assert page.input_value('#garBrand') == 'Land Rover'
     assert page.input_value('#garModel') == 'Range Rover Sport'
@@ -133,7 +152,7 @@ def check(browser, url):
     page.reload()
     page.wait_for_selector('#garageRecord')
     page.wait_for_selector('#garCarChips .active')
-    assert page.inner_text('#garCarChips .active') == 'BYD M6'
+    assert page.inner_text('#garCarChips .active strong') == 'BYD M6'
     click('#garageRecord')
     click('#btnSetupGarage')
     click('#pickerList button:has-text("Land Rover")')
@@ -170,6 +189,12 @@ def check(browser, url):
         page.emulate_media(color_scheme='dark' if width == 390 else 'light')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
     page.set_viewport_size({'width':390,'height':844})
+    click('#garCardBars [data-gar-info=corner]')
+    click('#scoreGuide')
+    assert page.is_visible('#guide-corner p')
+    assert page.is_visible('#guide-corner summary')
+    page.go_back()
+    page.wait_for_selector('#previewVehicle:enabled')
     page.context.set_offline(True)
     click('#previewVehicle')
     assert 'CANARY' not in page.inner_text('#vehiclePreview')

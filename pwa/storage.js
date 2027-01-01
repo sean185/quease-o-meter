@@ -202,11 +202,19 @@ export async function updateJourneyFields(journeyId, patch) {
   });
 }
 
+// Older sample data put a motion band ("Watch") in the passenger field.
+// Normalize read copies so prior installs stay compatible without rewriting history.
+export function normalizeJourneyFeedback(journey) {
+  if (!journey || journey.passenger_rating == null ||
+      ['fine','queasy','puked'].includes(journey.passenger_rating)) return journey;
+  return { ...journey, passenger_rating: null };
+}
+
 export async function listJourneys() {
   const db = await openDb();
   const tx = db.transaction('journeys', 'readonly');
   const all = await reqPromise(tx.objectStore('journeys').getAll());
-  return (all || []).sort((a, b) => String(b.started_at_iso).localeCompare(String(a.started_at_iso)));
+  return (all || []).map(normalizeJourneyFeedback).sort((a, b) => String(b.started_at_iso).localeCompare(String(a.started_at_iso)));
 }
 
 export async function getJourney(journeyId) {
@@ -216,7 +224,7 @@ export async function getJourney(journeyId) {
     reqPromise(tx.objectStore('journeys').get(journeyId)),
     reqPromise(tx.objectStore('timeline_1hz').get(journeyId))
   ]);
-  return { journey: journey || null, timeline: tl ? tl.points : [] };
+  return { journey: normalizeJourneyFeedback(journey) || null, timeline: tl ? tl.points : [] };
 }
 
 export async function getRawStreamRows(journeyId, stream) {

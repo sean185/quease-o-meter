@@ -1,3 +1,4 @@
+import { normalizeJourneyFeedback } from './storage.js';
 import { transitFields, transitLabel, transitMemory } from './transit.js';
 import { loadExperience, visibility, comfortFeedback } from './experience.js';
 import { matchLocalCar } from './vehicle-match.js';
@@ -164,7 +165,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev10', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev13', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -1189,7 +1190,7 @@ async function renderSavedList() {
               ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>`
               : `<span class="journey-mode-tag">${escapeHtml(j.mode === 'car' ? 'CAR' : transitLabel(j))}</span>`}
             <span class="motion-only pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
-            ${j.passenger_rating ? `<span class="motion-only journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
+            ${j.passenger_rating ? `<span class="motion-only journey-mode-tag">Reported · ${escapeHtml(j.passenger_rating)}</span>` : ''}
           </div>
         </div>
         ${noteText ? `<div class="journey-note-line">${escapeHtml(noteText)}</div>` : ''}
@@ -4080,23 +4081,72 @@ function populateGarageForm(car) {
   }
 }
 
+let collectionMode = 'car';
+
+function collectionTile(mode, name, count, active, car = null) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ride-tile';
+  btn.dataset.ride = mode;
+  btn.classList.toggle('active',active);
+  btn.setAttribute('aria-pressed',String(active));
+  if (car?.avatar_data_url) {
+    const photo = document.createElement('img');
+    photo.src = car.avatar_data_url;
+    photo.alt = '';
+    btn.append(photo);
+  } else {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const use = document.createElementNS(svg.namespaceURI,'use');
+    svg.setAttribute('aria-hidden','true');
+    use.setAttribute('href','#ride-' + mode);
+    svg.append(use);
+    btn.append(svg);
+  }
+  const title = document.createElement('strong');
+  title.textContent = name;
+  const total = document.createElement('small');
+  total.textContent = count + (count === 1 ? ' journey' : ' journeys');
+  btn.append(title,total);
+  btn.title = name;
+  return btn;
+}
+
 function renderGarageCarChips(allJourneys = []) {
   const box = $('garCarChips');
-  if (!box || !garageState?.cars) return;
-  const activeId = garageState.active_car_id;
-  box.innerHTML = '';
-  for (const car of garageState.cars) {
-    if (garageState.cars.length === 1 && !car.vehicle_name) break;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `car-chip ${car.car_id === activeId ? 'active' : ''}`;
-    btn.textContent = carLabel(car);
-    btn.addEventListener('click', async () => {
-      if (garageState.active_car_id === car.car_id) return;
-      await selectRecordingCar(car);
-      await openGarageView(false);
-    });
-    box.appendChild(btn);
+  const cars = garageState.cars;
+  const rides = allJourneys.filter(j => !j.is_sample && !j.in_progress && j.source !== 'pwa_simulator');
+  const counts = new Map();
+  for (const j of rides) {
+    const id = matchLocalCar(j,cars)?.car_id;
+    if (id) counts.set(id,(counts.get(id) || 0) + 1);
+  }
+  const total = cars.filter(c => c.vehicle_name).length;
+  $('collectionCount').textContent = total + (total === 1 ? ' saved car' : ' saved cars') +
+    ' · ' + rides.length + (rides.length === 1 ? ' journey' : ' journeys');
+  box.replaceChildren();
+  $('ridesModes').replaceChildren(box);
+  for (const car of cars) {
+    const current = car.car_id === garageState.active_car_id;
+    const btn = collectionTile('car',car.vehicle_name ? carLabel(car) : 'My cars',
+      counts.get(car.car_id) || 0,current && collectionMode === 'car',car);
+    btn.onclick = async () => {
+      collectionMode = 'car';
+      if (!current) {
+        await selectRecordingCar(car);
+        await openGarageView(false);
+      } else renderTransitHome(allJourneys);
+    };
+    box.append(btn);
+  }
+  for (const mode of ['bus','train']) {
+    const btn = collectionTile(mode,mode === 'bus' ? 'Bus' : 'MRT',
+      rides.filter(j => j.mode === mode).length,collectionMode === mode);
+    btn.onclick = () => {
+      collectionMode = mode;
+      renderTransitHome(allJourneys);
+    };
+    $('ridesModes').append(btn);
   }
 
   // Offer 1-tap add for any vehicle_name tagged on rides that isn't in Garage yet
@@ -4151,6 +4201,7 @@ let lastGarageCard = null;
 function paintGarageStatCard(card) {
   lastGarageCard = card;
   $('previewVehicle').disabled = !card.available;
+  $('garStatCard').classList.toggle('no-evidence',!card.available);
   $('garCardConf').textContent = card.confidence.label;
   $('garCardConf').className = `pill pill-tap ${card.confidence.tier === 'pooled' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
   $('garCardOverall').textContent = card.overall != null ? `${card.overall}` : '--';
@@ -4158,9 +4209,9 @@ function paintGarageStatCard(card) {
     ? (card.confidence.tier === 'pooled' ? 'Pooled ride comfort' : 'Provisional · limited evidence')
     : (card.n_excluded_loose > 0
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
-      : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
+      : 'Scores need a confirmed rigid mount and enough moving data.');
 
-  if (card.available && card.confidence.tier !== 'pooled') {
+  if (experience.showTips && card.available && card.confidence.tier !== 'pooled') {
     $('garCardClass').textContent += ' · Record more rides with the same mount, steady stretches and bends.';
   }
   if (card.legacyMount && card.available) $('garCardClass').textContent += ' · Some mount settings may have been preselected';
@@ -4241,6 +4292,20 @@ function paintGarageStatCard(card) {
   $('garCardFooter').textContent = `Quease-o-meter · 40 Hz chassis proxy · ${card.n_rigid} rigid ride${card.n_rigid === 1 ? '' : 's'}${exclNote}`;
 }
 
+for (const link of document.querySelectorAll('[data-guide]')) {
+  link.onclick = () => {
+    const journeyId = currentView === 'review' ? activeReviewId : null;
+    closeScoreExplainer();
+    showView('lab');
+    $('labGuide').open = true;
+    const target = $('guide-' + link.dataset.guide);
+    for (const section of $('labGuide').querySelectorAll('details')) section.open = section === target;
+    target.querySelector('summary').focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+    renderLabView(journeyId);
+  };
+}
+
 function closeScoreExplainer() {
   $('scoreInfoModal')?.classList.add('hidden');
 }
@@ -4248,6 +4313,8 @@ function closeScoreExplainer() {
 function openScoreExplainer(metricId, { score = null, unit = '', detail = '', card = null } = {}) {
   const modal = $('scoreInfoModal');
   if (!modal) return;
+  $('scoreGuide').dataset.guide = ['composure','corner','isolation','overall','confidence'].includes(metricId)
+    ? metricId : ['calm','p50q'].includes(metricId) ? 'motion' : 'confidence';
   const titleEl = $('scoreInfoTitle');
   const curEl = $('scoreInfoCurrent');
   const sumEl = $('scoreInfoSummary');
@@ -4318,6 +4385,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   lastGarageCard = null;
   $('idleDetail').hidden = true;
   $('previewVehicle').disabled = true;
+  $('garStatCard').classList.remove('no-evidence');
   $('garCardBars').replaceChildren();
   $('garCardOverall').textContent = '—';
   $('garCardClass').textContent = 'Checking eligible rides…';
@@ -4413,41 +4481,57 @@ function prepareTransit(mode) {
   };
 }
 
-let homeJourneys = [];
 function renderTransitHome(journeys) {
-  homeJourneys = journeys;
-  const transit = selectedMode !== 'car';
+  const transit = collectionMode !== 'car';
   $('view-garage').classList.toggle('transit',transit);
   $('transitHome').classList.toggle('hidden',!transit);
-  for (const btn of $('ridesModes').children) {
-    const active = btn.dataset.ride === selectedMode;
+  for (const btn of $('ridesModes').querySelectorAll('[data-ride]')) {
+    const active = btn.dataset.ride === collectionMode && (transit ||
+      btn === $('garCarChips').children[garageState.cars.indexOf(getActiveCar())]);
     btn.classList.toggle('active',active);
     btn.setAttribute('aria-pressed',String(active));
+    if (active && currentView === 'garage') btn.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   if (!transit) return;
-  const bus = selectedMode === 'bus';
-  $('transitHeading').textContent = bus ? 'Bus rides' : 'MRT rides';
-  $('transitHint').textContent = bus
-    ? 'Different buses can run the same service. Add the brand, model or generation when you know it.'
-    : 'Add the line and train generation when you know them. Review motion and comfort for each journey.';
+  const bus = collectionMode === 'bus';
+  $('transitHeading').textContent = bus ? 'Bus collection' : 'MRT collection';
   $('recordTransit').textContent = bus ? 'Record a bus journey' : 'Record an MRT journey';
   const list = $('recentTransit');
   list.replaceChildren();
-  const recent = journeys.filter(j => j.mode === selectedMode && !j.is_sample && !j.in_progress && j.source !== 'pwa_simulator');
-  if (!recent.length) return;
-  const title = document.createElement('strong');
-  title.textContent = 'Recent journeys';
-  list.append(title);
-  for (const journey of recent.slice(0,5)) {
-    const button = document.createElement('button');
-    button.className = 'btn-secondary';
-    button.textContent = transitLabel(journey);
-    const time = document.createElement('small');
-    time.textContent = formatDateTime(journey.started_at_iso) + ' · ' + formatDuration(journey.duration_s);
-    button.append(time);
-    button.onclick = () => openReview(journey.journey_id);
-    list.append(button);
+  const groups = new Map();
+  for (const j of journeys) {
+    if (j.mode !== collectionMode || j.is_sample || j.in_progress || j.source === 'pwa_simulator') continue;
+    const label = transitLabel(j);
+    if (!groups.has(label)) groups.set(label,[]);
+    groups.get(label).push(j);
   }
+  $('transitHint').textContent = groups.size
+    ? 'Open a ride to review its journeys and passenger feedback.'
+    : bus ? 'Your bus journeys will appear here by service and vehicle details.'
+      : 'Your train journeys will appear here by line and train details.';
+  for (const [label,rides] of groups) {
+    const item = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = label + ' · ' + rides.length + (rides.length === 1 ? ' journey' : ' journeys');
+    item.append(title);
+    for (const ride of rides) item.append(recentRideButton(ride));
+    list.append(item);
+  }
+}
+
+function recentRideButton(ride) {
+  const button = document.createElement('button');
+  button.className = 'btn-secondary';
+  button.textContent = formatDateTime(ride.started_at_iso) + ' · ' + formatDuration(ride.duration_s);
+  const rating = ride.comfort_feedback?.value;
+  if (rating || (experience.motionFocus && ride.passenger_rating)) {
+    const feedback = document.createElement('small');
+    feedback.textContent = [rating ? 'Comfort ' + rating + '/5' : '',
+      experience.motionFocus && ride.passenger_rating ? 'Reported · ' + ride.passenger_rating : ''].filter(Boolean).join(' · ');
+    button.append(feedback);
+  }
+  button.onclick = () => openReview(ride.journey_id);
+  return button;
 }
 
 function showTransitReview(journey) {
@@ -4476,8 +4560,8 @@ function renderGarageHome(car, journeys) {
   $('garageRecord').disabled = empty;
   $('garageRecord').classList.toggle('hidden',empty);
   $('garageRecord').textContent = rides.length ? 'Record a journey' : 'Record your first journey';
-  $('garageLearn').classList.toggle('hidden',rides.length > 0);
-  $('garStatCard').classList.toggle('hidden',empty || !rides.length);
+  $('garageLearn').open = false;
+  $('garStatCard').classList.toggle('hidden',empty);
   $('garageEdit').open = false;
   $('garageEdit').classList.toggle('hidden',empty && garageState.cars.length === 1);
   const recent = $('garageRecent');
@@ -4487,13 +4571,7 @@ function renderGarageHome(car, journeys) {
   const title = document.createElement('h2');
   title.textContent = 'Recent journeys';
   recent.append(title);
-  for (const ride of rides.slice(0,3)) {
-    const button = document.createElement('button');
-    button.className = 'btn-secondary';
-    button.textContent = formatDateTime(ride.started_at_iso) + ' · ' + formatDuration(ride.duration_s);
-    button.onclick = () => openReview(ride.journey_id);
-    recent.append(button);
-  }
+  for (const ride of rides.slice(0,3)) recent.append(recentRideButton(ride));
 }
 
 async function selectRecordingCar(car) {
@@ -4536,6 +4614,7 @@ async function openGarageView(push = true) {
   renderTransitHome(allJourneys);
   renderGarageHome(car,allJourneys);
   showView('garage', { push });
+  $('ridesModes').querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
   window.scrollTo(0,0);
   await renderGarageStatCard(car, allJourneys);
 }
@@ -4981,19 +5060,13 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
       ? PLACEMENT_HINTS[pl]
       : (MOUNT_HINTS[selectedMode] || MOUNT_HINTS.car);
     updateGarageSummaries();
-    if (currentView === 'garage') renderTransitHome(homeJourneys);
+    collectionMode = selectedMode;
     savePref('mode', selectedMode).catch(() => {});
   });
 });
 
-for (const source of $('modeGroup').querySelectorAll('[data-mode]')) {
-  const btn = source.cloneNode(true);
-  btn.dataset.ride = source.dataset.mode;
-  delete btn.dataset.mode;
-  btn.onclick = () => source.click();
-  $('ridesModes').append(btn);
-}
 $('recordTransit').onclick = () => {
+  $('modeGroup').querySelector('[data-mode="' + collectionMode + '"]').click();
   showView('setup');
   window.scrollTo(0,0);
 };
@@ -5384,6 +5457,7 @@ async function handleAvatarUpload(file) {
       car.avatar_data_url = dataUrl;
       garageState = await saveGarageState(garageState);
       populateGarageForm(getActiveCar());
+      renderGarageCarChips(await listJourneys());
     }
   } finally {
     URL.revokeObjectURL(imgUrl);
@@ -5405,6 +5479,7 @@ $('btnRemoveAvatar')?.addEventListener('click', async () => {
     car.avatar_data_url = null;
     garageState = await saveGarageState(garageState);
     populateGarageForm(getActiveCar());
+    renderGarageCarChips(await listJourneys());
   }
 });
 
@@ -5838,7 +5913,7 @@ $('btnClearAll').addEventListener('click', async () => {
   await clearAllData();
   experience = await loadExperience();
   $('newVehicle').reset();
-  homeJourneys = [];
+  collectionMode = 'car';
   rememberedTransit = {};
   prepareTransit(selectedMode);
   skipCar = false;
@@ -6576,7 +6651,7 @@ async function seedSampleJourneyIfFirstInstall() {
       { journeyId: jid, stream: 'gyro', chunkIdx: 0, rows: unpackXyz(st.gyro) },
       { journeyId: jid, stream: 'loc', chunkIdx: 0, rows: unpackLoc(st.loc) }
     ]);
-    await saveJourney(data.journey, data.timeline);
+    await saveJourney(normalizeJourneyFeedback(data.journey), data.timeline);
     await savePref('sample_seeded_v1', true);
   } catch {
     // Non-fatal: app boots normally even if sample asset cannot be fetched
@@ -6652,6 +6727,8 @@ function applyExperience() {
   $('experienceDetail').value = experience.detail;
   $('motionFocus').checked = motion;
   $('rememberTab').checked = experience.rememberTab;
+  $('showTips').checked = experience.showTips;
+  document.body.classList.toggle('tips-off',!experience.showTips);
   $('transitSetup').classList.toggle('hidden',car);
   $('selPlacement').closest('.placement-row').classList.toggle('hidden',!car);
   $('transitTitle').textContent = selectedMode === 'bus' ? 'Which bus?' : 'Which train?';
@@ -6664,6 +6741,7 @@ async function setExperience(patch) {
   applyExperience();
   await savePref('experience',experience);
 }
+$('showTips').onchange = e => setExperience({showTips:e.target.checked});
 $('rememberTab').onchange = e => setExperience({rememberTab:e.target.checked});
 $('experienceDetail').onchange = e => setExperience({detail:e.target.value});
 $('motionFocus').onchange = e => setExperience({motionFocus:e.target.checked});
@@ -6770,6 +6848,7 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
   const savedMode = await getPref('mode', 'car');
   if (['car', 'bus', 'train'].includes(savedMode)) {
     selectedMode = savedMode;
+    collectionMode = savedMode;
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === selectedMode));
     $('mountTip').innerHTML = MOUNT_HINTS[selectedMode];
   }

@@ -2,7 +2,7 @@ import { transitDetails, transitLabel, transitMemory } from '../pwa/transit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
-import { normalizeGarageState } from '../pwa/storage.js';
+import { normalizeGarageState, normalizeJourneyFeedback } from '../pwa/storage.js';
 import { journeySummary } from '../pwa/journey-summary.js';
 import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip } from '../pwa/zip-export.js';
 
@@ -96,4 +96,21 @@ test('Transit memory respects a blank latest ride and excludes fleet numbers and
   assert.equal(transitMemory('train',journeys).latest.model,'Metro');
   assert.equal(ride.transit.fleet,'private');
   assert.equal(transitMemory('bus',[]).latest,null);
+});
+
+test('Motion bands cannot masquerade as passenger reports on cached sample journeys', () => {
+  const sample = {is_sample:true,passenger_rating:'Watch'};
+  assert.equal(normalizeJourneyFeedback(sample).passenger_rating,null);
+  assert.equal(sample.passenger_rating,'Watch');
+  for (const passenger_rating of ['fine','queasy','puked']) {
+    assert.equal(normalizeJourneyFeedback({...sample,passenger_rating}).passenger_rating,passenger_rating);
+  }
+});
+
+test('Tips default on and stay independent of detail and motion focus', () => {
+  assert.equal(resolveExperience(null,false).showTips,true);
+  const pref = resolveExperience({version:1,showTips:false},true);
+  assert.equal(pref.showTips,false);
+  assert.equal(pref.detail,'advanced');
+  assert.equal(pref.motionFocus,true);
 });

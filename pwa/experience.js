@@ -4,7 +4,7 @@ export function resolveExperience(pref, returning) {
   const saved = pref?.version === 1 ? pref : {};
   const flag = key => typeof saved[key] === 'boolean' ? saved[key] : returning;
   return {
-    version: 1, rememberTab: saved.rememberTab === true,
+    version: 1, showTips: saved.showTips !== false, rememberTab: saved.rememberTab === true,
     detail: ['casual','advanced'].includes(saved.detail) ? saved.detail : returning ? 'advanced' : 'casual',
     motionFocus: flag('motionFocus'), onboardingComplete: flag('onboardingComplete')
   };

@@ -18,14 +18,14 @@ See [local results](#local-results) for partial verification. Use synthetic fixt
 
 ## Local results
 
-**v100-dev10 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 45 tests and Python discovery passed 11.
+**v100-dev13 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 47 tests and Python discovery passed 11.
 
 | Cases | Verified locally | Still open |
 |---|---|---|
 | T01, T09 | Clean, sample-only and settings-only defaults, stored false values, archive and raw chunk retention, blocked update during a simulated ride, two offline reloads and fresh-cache v99 rollback passed. | Installed mobile PWAs and rollback with newly edited beta records. |
-| T02, T03 | Neutral empty Garage, multiword model, duplicate labels, stable links, unchecked mount and mic, eight visibility combinations in pure tests. | Actual permissions, interrupted capture and matched raw sensor replay across modes. |
+| T02, T03 | Persistent tips switch, Lab topic links and sample feedback correction. Neutral empty Garage, multiword model, duplicate labels, stable links, unchecked mount and mic, eight visibility combinations in pure tests. | Actual permissions, interrupted capture and matched raw sensor replay across modes. |
 | T04, T05 | Blind simulator feedback, independent comfort and symptom readback, clearing comfort, export omission, archived ride evidence, replay before recalled timing, missing windows and loose mount cases. | Rapid review changes, physical motion and timing validation. |
-| T06, T07 | Rides landing, bus details and post-ride editing, separate Bus and MRT defaults after reload, earlier models and blank start, quick add, picker, Test Car isolation, remembered tab and vehicle, car-specific recent journeys, Segments under Lab, linked second car, preserved recording car and playhead, provisional one-ride card. No horizontal page overflow at 320, 390 and 1280 px. | Full keyboard and contrast audit, very long names, device navigation and rapid car changes. |
+| T06, T07 | Rides lineup and expandable transit histories, bus details and post-ride editing, separate Bus and MRT defaults after reload, earlier models and blank start, quick add, picker, Test Car isolation, remembered tab and vehicle, car-specific recent journeys, Segments under Lab, linked second car, preserved recording car and playhead, provisional one-ride card. No horizontal page overflow at 320, 390 and 1280 px. | Full keyboard and contrast audit, very long names, device navigation and rapid car changes. |
 | T08 | Allowlist, malicious nested text, preview cancellation and offline PNG download with generic filename passed. | Mobile native share and independent image inspection. No external send attempted. |
 
 ### Measurement and migration audit
