@@ -219,3 +219,11 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Delivery** — The owner dropped the separate hosted beta or preview channel. Continue local work under [P06](#p06). Demo Mode remains an in-app feature. A local checkpoint does not authorise publication.
 
 **Check** — Use [journey discovery cases](implementation/acceptance-tests.md#journey-discovery). Keep scoring stable and record unsupported interpretations as gaps.
+
+### P17
+
+**3D motion replay · Accepted for local integration, v100-dev25.** Keep the user in the selected journey. The timeline, route, event jumps and wireframe use one playback clock. Load recorded motion only on demand, with a legible explanation for missing streams. Use the fading two-second trail and a translucent marker to show a simplified inertial response. Default to behind the driver with the driver on the right for Singapore. Allow seat and driver-side changes. These are illustrative positions and cannot establish real seat-specific movement.
+
+**Interpretation** — The car displays scaled acceleration and rotation rates. Its angle does not measure body roll. Project against gravity, check forward direction across journey halves and fall back to phone-relative axes when alignment is insufficient. Label older rotation data without sensor type. Use the recorded sensor API to interpret gyro ordering on new rides and retain it with IMU exports. The optional grid uses valid GPS speed and estimated rotation. Start with grid motion off when reduced motion is requested.
+
+**Scope** — Keep vertical frequency controls in a single Z channel. The matched-road settling experiment stays in the local prototype pending stronger evidence. Leave comfort scores unchanged. See [replay verification](implementation/acceptance-tests.md#motion-replay).

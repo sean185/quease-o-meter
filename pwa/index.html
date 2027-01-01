@@ -562,6 +562,13 @@
         </div>
       </div>
 
+      <details id="motionReplay" class="acc-box">
+        <summary class="acc-summary">3D motion replay
+          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="replay-content"></div>
+      </details>
+
       <div class="review-split">
         <div class="card">
           <div class="row-between" style="flex-wrap:nowrap;">
@@ -1531,6 +1538,8 @@
         <span class="tl-opt-lbl">Playback Speed &amp; Nudge</span>
         <div class="tl-opt-row">
           <select id="pbSpeedSel" class="pb-select" aria-label="Playback speed">
+            <option value="0.25">¼×</option>
+            <option value="0.5">½×</option>
             <option value="1">1×</option>
             <option value="5" selected>5×</option>
             <option value="15">15×</option>

@@ -1,3 +1,4 @@
+import { loadReplay } from './replay-data.js';
 import { analyzeSpectra } from './spectra.js';
 /**
  * Background Web Worker for Quease-o-meter PWA.
@@ -206,7 +207,8 @@ self.onmessage = async (ev) => {
   const { id, type, payload } = ev.data || {};
   try {
     let result;
-    if (type === 'spectra') result = await analyzeSpectra(payload);
+    if (type === 'motionReplay') result = await loadReplay(payload);
+    else if (type === 'spectra') result = await analyzeSpectra(payload);
     else if (type === 'analyzeReview') result = handleAnalyzeReview(payload);
     else if (type === 'analyzeCompare') result = handleAnalyzeCompare(payload);
     else if (type === 'exportZip') result = await handleExportZip(payload);

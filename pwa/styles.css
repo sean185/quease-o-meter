@@ -3430,3 +3430,6 @@ h2 {
 #labWf svg {display:block;width:100%;height:140px;color:var(--accent);border-bottom:1px solid var(--muted)}
 .lab-ticks {position:relative;height:24px;font-size:12px}
 .lab-ticks span {position:absolute;transform:translateX(-50%)}
+
+#motionReplay .replay-content {padding:0 12px 10px;min-width:0}
+.feedback-first #motionReplay {display:none!important}

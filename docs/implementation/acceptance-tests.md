@@ -46,6 +46,14 @@ Lab checks cover missing Q readings, band boundaries, keyboard inspection of the
 - **WP08** — Review uses the native or resampled trip fingerprint from the worker or main-thread fallback. A saved compatible trip fingerprint takes precedence over its 40 Hz archive alternative. Garage recomputes at 40 Hz or uses compatible archives for up to 20 matched rides. Small differences between the two surfaces are possible. Both use version 2 and the existing formulas. Candidate bends and sample counts differ. Missing moving bands never borrow pooled values.
 - **Limits** — Legacy mount flags can have been preselected. New recordings require explicit confirmation for vehicle eligibility. Handheld, unconfirmed, interrupted and simulator recordings cannot qualify for the new vehicle card. Handling trims events separately from spectral buzz exclusion. Phone movement can still affect estimates. No symptom prediction or new clinical validation.
 
+## Motion replay
+
+P17 · v100-dev25 local checks. Run the Node replay tests and the family and upgrade browser suites.
+
+- Use the bundled sample to check default rear marker, seat and driver side, camera presets, quarter and half speed, shared time, event jumps, nine-second looping, channel isolation and Z mixer. Check archived rides retain the ordinary timeline.
+- Check gyro ordering by source, gravity and gyro gaps, filtered speed fixes, independent heading estimates and reconstruction of the full vertical signal. Exercise offline playback and the worker fallback.
+- Pending physical checks include real iOS and Android phone orientations, long-ride memory and animation performance. A simulated marker never establishes a passenger's actual movement or symptoms.
+
 ## Journey discovery
 
 Proposed checks for [P16](../decisions.md#p16). These are pending and separate from dev23 results.

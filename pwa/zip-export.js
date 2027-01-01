@@ -262,6 +262,7 @@ function buildSensorLoggerZipFiles(journey, streams, annotations = [], options =
   const meta = {
     source: 'quease-o-meter-pwa',
     schema_version: '1.1',
+    motion_source: includeImu && ['GenericSensor','DeviceMotion'].includes(journey.motion_source) ? journey.motion_source : undefined,
     recordingTime: journey.started_at_iso,
     recordingTimezone: journey.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     mode: journey.mode,

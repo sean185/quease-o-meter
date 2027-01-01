@@ -134,3 +134,8 @@ Of five possible stop pairs, one had suspected vibration contamination and one d
 **[verified] v98 upgrade.** The same synthetic Garage fixture scored 93 across off → on → off after the offline v97 upgrade. Ride Refinement stayed visible in all three cases.
 
 **[verified] v99 local browser trial.** With a synthetic release server, checked current status, manual download and reload, offline activation of a waiting worker, and disabled updates during a simulated ride. The modal fit a 320 px viewport. Escape returned focus to the version button.
+
+
+### v100-dev25 motion replay
+
+**Verified offline on two local circuit exports.** The replay preparation path produced one continuous segment per recording (724.35 s and 529.8 s), finite six-channel arrays and an estimated forward axis in each. This checks data handling only. **Unconfirmed** physical orientation, seat response, suspension damping and passenger symptoms. Display gain and mixer settings do not change vehicle scores.

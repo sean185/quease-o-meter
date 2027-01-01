@@ -1,3 +1,4 @@
+import { createReplay } from './motion-replay.js';
 import { normalizeJourneyFeedback } from './storage.js';
 import { transitFields, transitLabel, transitMemory } from './transit.js';
 import { loadExperience, visibility, comfortFeedback } from './experience.js';
@@ -128,7 +129,7 @@ let activeReviewId = null;
 let lastReviewData = null;
 let sgInfraCache = null;
 const tileImgCache = new Map();
-let pbState = { playing: false, idx: 0, speed: 5, follow: true, camLat: null, camLon: null, camZ: null, tlWinS: 0, tlOverlay: 'speed', showTrimmed: true, fsOpen: false, timer: null, buildup: [] };
+let pbState = { time: 0, playing: false, idx: 0, speed: 5, follow: true, camLat: null, camLon: null, camZ: null, tlWinS: 0, tlOverlay: 'speed', showTrimmed: true, fsOpen: false, timer: null, buildup: [] };
 let segMapState = { segs: [], withLoc: [], selectedId: null, camLat: null, camLon: null, camZ: null, names: {} };
 let calState = { running: false, result: null };
 let stopArmed = false;
@@ -170,7 +171,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev14', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev25', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -206,6 +207,15 @@ function runWorkerTask(type, payload, transfer = []) {
     }
   });
 }
+function setPlaybackRate(speed) {
+  pbState.speed = speed;
+  $('pbSpeedSel').value = String(speed);
+  motionReplay.speed(speed);
+}
+const motionReplay = createReplay($('motionReplay'), runWorkerTask, {
+  rate: $('pbSpeedSel'), speed: setPlaybackRate, toggle: togglePlayback,
+  pause: stopPlayback, seek: seekPlaybackToTime, event: jumpPlaybackEvent
+});
 const reviewSpectrum = explorer($('reviewSpectrum'),runWorkerTask,formatDuration,t=>{
   stopPlayback();
   seekPlaybackToTime(t);
@@ -2093,6 +2103,7 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
   return {
     journey_id: s.journeyId,
     in_progress: inProgress,
+    motion_source: s.source,
     source: s.source === 'simulator' ? 'pwa_simulator' : 'pwa_live',
     mode: s.mode,
     transit: s.transit,
@@ -2592,6 +2603,7 @@ function closeFsTimeline() {
 }
 
 function stopPlayback() {
+  motionReplay.playing(false);
   pbState.playing = false;
   if (pbState.timer) {
     cancelAnimationFrame(pbState.timer);
@@ -2627,9 +2639,10 @@ function renderPlaybackFrame() {
   const maxIdx = Math.max(0, timeline.length - 1);
   pbState.idx = Math.max(0, Math.min(maxIdx, pbState.idx));
   const pt = timeline[pbState.idx] || null;
-  const tNow = pt ? pt.t : 0;
+  const tNow = pbState.time;
   const totalT = journey?.duration_s || (timeline.length ? timeline[timeline.length - 1].t : 0);
 
+  motionReplay.follow(tNow, totalT);
   reviewSpectrum.follow(tNow);
   const timeTxt = `${formatMmss(tNow)} / ${formatMmss(totalT)}`;
   $('pbTimeRead').textContent = timeTxt;
@@ -2667,49 +2680,52 @@ function togglePlayback() {
     stopPlayback();
     return;
   }
-  if (pbState.idx >= lastReviewData.timeline.length - 1) pbState.idx = 0;
+  const total = lastReviewData.journey.duration_s || lastReviewData.timeline.at(-1).t;
+  if (pbState.time >= total) seekPlaybackToTime(0);
+  motionReplay.playing(true);
   pbState.playing = true;
   $('pbPlayBtn').textContent = '⏸ Pause';
   if ($('fsPlayBtn')) $('fsPlayBtn').textContent = '⏸ Pause';
 
   let lastMs = performance.now();
-  let fracIdx = pbState.idx;
   const tick = (now) => {
     if (!lastReviewData || !pbState.playing) { stopPlayback(); return; }
     const dtS = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
     lastMs = now;
-    fracIdx += dtS * (pbState.speed || 5);
-    const nextIdx = Math.floor(fracIdx);
-    if (nextIdx >= lastReviewData.timeline.length - 1) {
-      pbState.idx = lastReviewData.timeline.length - 1;
-      renderPlaybackFrame();
+    const time = motionReplay.wrap(pbState.time + dtS * pbState.speed);
+    seekPlaybackToTime(time, true);
+    if (time >= total) {
       stopPlayback();
       return;
-    }
-    if (nextIdx !== pbState.idx) {
-      pbState.idx = nextIdx;
-      renderPlaybackFrame();
     }
     pbState.timer = requestAnimationFrame(tick);
   };
   pbState.timer = requestAnimationFrame(tick);
 }
 
-function seekPlaybackToTime(targetT) {
-  if (!lastReviewData || !lastReviewData.timeline.length || !Number.isFinite(targetT)) return;
-  let bestI = 0, bestD = Infinity;
+function seekPlaybackToTime(targetT, ticking = false) {
+  if (!lastReviewData?.timeline.length || !Number.isFinite(targetT)) return;
   const tl = lastReviewData.timeline;
-  for (let i = 0; i < tl.length; i++) {
-    const d = Math.abs(tl[i].t - targetT);
-    if (d < bestD) { bestD = d; bestI = i; }
+  const total = lastReviewData.journey.duration_s || tl.at(-1).t;
+  pbState.time = Math.max(0, Math.min(total, targetT));
+  let lo = 0, hi = tl.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tl[mid].t < pbState.time) lo = mid + 1;
+    else hi = mid;
   }
-  pbState.idx = bestI;
+  if (lo && pbState.time - tl[lo-1].t < tl[lo].t - pbState.time) lo--;
+  if (ticking && lo === pbState.idx && pbState.time < total) {
+    motionReplay.frame(pbState.time);
+    return;
+  }
+  pbState.idx = lo;
   renderPlaybackFrame();
 }
 
 function jumpPlaybackEvent(dir) {
   if (!lastReviewData || !lastReviewData.events.length || !lastReviewData.timeline.length) return;
-  const curT = lastReviewData.timeline[pbState.idx]?.t ?? 0;
+  const curT = pbState.time;
   const evs = lastReviewData.events;
   let targetEv = null;
   if (dir > 0) targetEv = evs.find((e) => e.t > curT + 1.0) || evs[0];
@@ -2841,6 +2857,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     journey.archived_fingerprint = {available:false, reason:'Legacy archive · raw data needed to recalculate scores.'};
     journey.archived_ride_iso = journey.archived_verdict = null;
   }
+  motionReplay.reset(journey);
   reviewSpectrum.set([journeyId],['Journey']);
   setRecall(journey);
   showComfort(journey);
@@ -2905,6 +2922,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   const ep = (garageState?.epochs || []).find((e) => e.epoch_id === journey.loadout_epoch_id);
   $('revEpoch').textContent = ep ? ep.label : (journey.loadout_epoch_id || 'Baseline');
   stopPlayback();
+  pbState.time = 0;
   pbState.idx = 0;
   pbState.camLat = null;
   pbState.camLon = null;
@@ -4111,7 +4129,7 @@ for (const link of document.querySelectorAll('[data-guide]')) {
     const fromReview = currentView === 'review' && activeReviewId;
     const journeyId = fromReview ? activeReviewId : null;
     if (fromReview) {
-      const playhead = lastReviewData?.timeline?.[pbState.idx]?.t || 0;
+      const playhead = pbState.time;
       history.replaceState({ view: 'review', journeyId: activeReviewId, playhead }, '', '#review');
     }
     closeScoreExplainer();
@@ -5478,7 +5496,7 @@ $('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
       tracking = false;
       return;
     }
-    if (ev.target.closest('.tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
+    if (ev.target.closest('#motionReplay, .tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
       tracking = false;
       return;
     }
@@ -5755,7 +5773,7 @@ $('cmpSelB').addEventListener('change', renderCompare);
 
 // Playback cockpit controls
 $('pbPlayBtn').addEventListener('click', togglePlayback);
-$('pbBack10').addEventListener('click', () => { pbState.idx = Math.max(0, pbState.idx - 10); renderPlaybackFrame(); });
+$('pbBack10').addEventListener('click', () => { seekPlaybackToTime(pbState.time - 10); });
 
 $('revEventsList')?.addEventListener('click', (ev) => {
   const row = ev.target.closest('.ev-item-tap');
@@ -5770,10 +5788,9 @@ $('revEventsList')?.addEventListener('click', (ev) => {
 });
 $('pbFwd10').addEventListener('click', () => {
   if (!lastReviewData) return;
-  pbState.idx = Math.min(lastReviewData.timeline.length - 1, pbState.idx + 10);
-  renderPlaybackFrame();
+  seekPlaybackToTime(pbState.time + 10);
 });
-$('pbSpeedSel').addEventListener('change', () => { pbState.speed = Number($('pbSpeedSel').value) || 5; });
+$('pbSpeedSel').addEventListener('change', () => { setPlaybackRate(Number($('pbSpeedSel').value) || 5); });
 $('pbPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
 $('pbNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
 
@@ -5791,16 +5808,7 @@ function attachSmartTimelineScrub(c, isFs = false) {
     const minT = tl[0].t || 0;
     const maxT = Math.max(lastReviewData.journey?.duration_s || 1, tl[tl.length - 1].t || 1, minT + 1);
     const targetT = minT + frac * (maxT - minT);
-    // Binary search nearest timeline point by timestamp (accurate across pause gaps)
-    let lo = 0, hi = tl.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (tl[mid].t < targetT) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo > 0 && Math.abs(tl[lo - 1].t - targetT) < Math.abs(tl[lo].t - targetT)) lo--;
-    pbState.idx = lo;
-    renderPlaybackFrame();
+    seekPlaybackToTime(targetT);
   };
   const scheduleSeek = (clientX) => {
     pendingClientX = clientX;
@@ -5880,11 +5888,10 @@ $('btnCloseFs').addEventListener('click', () => {
   else closeFsTimeline();
 });
 $('fsPlayBtn').addEventListener('click', togglePlayback);
-$('fsBack10').addEventListener('click', () => { pbState.idx = Math.max(0, pbState.idx - 10); renderPlaybackFrame(); });
+$('fsBack10').addEventListener('click', () => { seekPlaybackToTime(pbState.time - 10); });
 $('fsFwd10').addEventListener('click', () => {
   if (!lastReviewData) return;
-  pbState.idx = Math.min(lastReviewData.timeline.length - 1, pbState.idx + 10);
-  renderPlaybackFrame();
+  seekPlaybackToTime(pbState.time + 10);
 });
 $('fsPrevEv').addEventListener('click', () => jumpPlaybackEvent(-1));
 $('fsNextEv').addEventListener('click', () => jumpPlaybackEvent(1));
@@ -6179,6 +6186,7 @@ async function importSingleZip(file) {
   const journey = {
     journey_id: journeyId,
     source: 'pwa_import',
+    motion_source: ['GenericSensor','DeviceMotion'].includes(meta.motion_source) ? meta.motion_source : undefined,
     mode: meta.mode || 'car',
     started_at_iso: startedAtIso,
     ended_at_iso: new Date(startedMs + durationS * 1000).toISOString(),
@@ -6722,6 +6730,7 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
   };
   const freed = await stripRawImuForJourney(id, patch);
   if (id !== activeReviewId) return;
+  motionReplay.reset({...lastReviewData.journey, raw_imu_archived:true});
   reviewSpectrum.set([id],['Journey']);
   $('btnArchiveImu')?.classList.add('hidden');
   const msg = $('exportMsg');
@@ -6839,7 +6848,7 @@ function refreshTripSummary() {
       $('revTlViewport').scrollIntoView({block:'center'});
     },
     garage:car ? () => {
-      const playhead = data.timeline[pbState.idx]?.t || 0;
+      const playhead = pbState.time;
       history.replaceState({view:'review',journeyId:activeReviewId,playhead},'','#review');
       showLinkedCar(car);
     } : null
