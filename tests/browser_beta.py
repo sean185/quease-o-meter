@@ -29,6 +29,9 @@ def check(browser, url):
     page.goto(url)
     click = page.click
     page.wait_for_selector('#firstSetup')
+    assert page.locator('[data-nav]').all_text_contents()[0].strip() == 'Garage'
+    assert not page.is_visible('#garStatCard')
+    click('#skipVehicle')
     assert not page.is_checked('#chkMount') and not page.is_checked('#chkMic')
     click('#btnStartSim')
     assert not page.is_visible('#hudFeelRow')
@@ -48,16 +51,64 @@ def check(browser, url):
     assert page.locator('[data-nav=lab]').evaluate("el=>el.classList.contains('active')")
     click('[data-nav=garage]')
     page.wait_for_selector('#view-garage')
-    if not page.is_visible('#garBrand'):
-        click('summary:has-text("Vehicle Profile Details")')
-    page.fill('#garBrand','Land Rover')
-    page.fill('#garModel','Range Rover Sport')
+    page.fill('#newBrand','Land Rover')
+    page.fill('#newModel','Range Rover Sport')
+    click('#saveNewCar')
+    page.wait_for_selector('#garageRecord')
+    assert page.inner_text('#garCarChips') == 'Land Rover Range Rover Sport'
+    click('#garageEdit > summary')
+    assert page.input_value('#garBrand') == 'Land Rover'
+    assert page.input_value('#garModel') == 'Range Rover Sport'
     click('#btnSaveGarage')
     page.wait_for_selector('#garMsg')
-    assert page.text_content('#garCardName') == 'Land Rover Range Rover Sport'
+    click('#garageRecord')
+    assert page.inner_text('#recordVehicleName') == 'Land Rover Range Rover Sport'
+    click('#btnSetupGarage')
+    click('#pickerAdd')
+    page.fill('#newBrand','BYD')
+    page.fill('#newModel','M6')
+    click('#saveNewCar')
+    page.wait_for_selector('#carPicker', state='hidden')
+    assert page.inner_text('#recordVehicleName') == 'BYD M6'
+    click('#btnSetupGarage')
+    click('#pickerSkip')
+    assert page.inner_text('#recordVehicleName') == 'No vehicle selected'
+    click('#btnStartSim')
+    click('#btnStop')
+    click('#btnStop')
+    page.wait_for_selector('#skipRecall')
+    assert page.evaluate('''async () => {
+      const db=await import('./storage.js');
+      const ride=(await db.listJourneys()).find(j=>j.source==='pwa_simulator');
+      return !ride.car_id && !ride.vehicle_name && !ride.loadout_epoch_id && !ride.powertrain;
+    }''')
+    click('#skipRecall')
+    page.goto(url)
+    page.reload()
+    page.wait_for_selector('#garageRecord')
+    page.wait_for_selector('#garCarChips .active')
+    assert page.inner_text('#garCarChips .active') == 'BYD M6'
+    click('#garageRecord')
+    click('#btnSetupGarage')
+    click('#pickerList button:has-text("Land Rover")')
+    page.wait_for_selector('#carPicker',state='hidden')
+    assert page.inner_text('#recordVehicleName') == 'Land Rover Range Rover Sport'
+    click('[data-nav=settings]')
+    page.check('#rememberTab')
+    click('[data-nav=setup]')
+    page.goto(url)
+    page.reload()
+    page.wait_for_selector('#btnSetupGarage')
+    assert page.inner_text('#recordVehicleName') == 'Land Rover Range Rover Sport'
     page.evaluate(fixture)
     page.goto(url+'#journeys')
     page.reload()
+    click('[data-nav=garage]')
+    click('#garCarChips button:has-text("Second CANARY")')
+    page.wait_for_selector('#garageRecent button')
+    click('#garCarChips button:has-text("First")')
+    page.wait_for_selector('#garageRecent',state='hidden')
+    click('[data-nav=journeys]')
     page.locator('.saved-item-content').filter(has_text='Second CANARY').first.click()
     click('#tripSummary button:has-text("Replay")')
     assert '00:30' in page.inner_text('#pbTimeRead')

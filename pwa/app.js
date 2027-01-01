@@ -107,6 +107,7 @@ let defaultMapProvider = 'onemap';
 let savedCalibration = null;
 let driverStyleEnabled = true;
 let garageState = null;
+let skipCar = false;
 let wakeLockSentinel = null;
 let wakeWanted = true;
 let activeSession = null;
@@ -162,7 +163,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev4', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev7', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -609,7 +610,7 @@ function renderLiveHudMap(s) {
 
 let stopArmTimer = null;
 
-let currentView = 'setup';
+let currentView = 'garage';
 let suppressHistory = false;
 let palettePref = 'electric';
 let themePref = 'system';
@@ -743,7 +744,7 @@ window.addEventListener('popstate', async (ev) => {
     closeFsTimeline();
     return;
   }
-  const target = ev.state?.view || 'setup';
+  const target = ev.state?.view || 'garage';
   // Guard against accidentally backing out of an active recording
   if (currentView === 'hud' && activeSession) {
     window.history.pushState({ view: 'hud' }, '', '#hud');
@@ -1909,16 +1910,7 @@ async function beginRecording({ simulator = false } = {}) {
     }
   }
   $('setupWarning').classList.add('hidden');
-  if (!experience.onboardingComplete && !simulator) {
-    const name = $('firstName').value.trim();
-    if (name && selectedMode === 'car' && !getActiveCar().vehicle_name) {
-      getActiveCar().vehicle_name = name;
-      garageState = await saveGarageState(garageState);
-      updateGarageSummaries();
-    }
-    $('firstName').value = '';
-    await setExperience({onboardingComplete:true});
-  }
+  if (!experience.onboardingComplete && !simulator) await setExperience({onboardingComplete:true});
   await requestPersistence();
 
   const now = new Date();
@@ -1926,6 +1918,7 @@ async function beginRecording({ simulator = false } = {}) {
   const s = {
     journeyId,
     mode: selectedMode,
+    car: selectedMode === 'car' && !skipCar && garageState?.vehicle_name ? {...getActiveCar()} : null,
     mountConfirmed: selectedMode === 'car' && !$('chkMount').disabled && $('chkMount').checked,
     sensorsEnabled,
     startedAtIso: now.toISOString(),
@@ -1976,6 +1969,8 @@ async function beginRecording({ simulator = false } = {}) {
     source: simulator ? 'simulator' : 'live'
   };
   activeSession = s;
+  skipCar = false;
+  updateGarageSummaries();
   $('chkMount').checked = false;
   stopArmed = false;
   cancelArmed = false;
@@ -2097,14 +2092,14 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
     mount_confirmed: s.mountConfirmed,
     mount_confirmation_source: 'manual',
     mount_placement: $('selPlacement')?.value || garageState?.mount_placement || 'console_rigid',
-    powertrain: garageState?.powertrain || 'EV',
-    tyre_size: garageState?.tyre_size || '',
-    tyre_pressure_kpa: garageState?.tyre_pressure_kpa ?? null,
+    powertrain: s.car?.powertrain || '',
+    tyre_size: s.car?.tyre_size || '',
+    tyre_pressure_kpa: s.car?.tyre_pressure_kpa ?? null,
     sensors_enabled: s.sensorsEnabled,
     meter_config: { ...meterConfig },
-    loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
-    vehicle_name: s.mode === 'car' ? garageState?.vehicle_name || '' : '',
-    car_id: s.mode === 'car' && garageState?.vehicle_name ? garageState.active_car_id : null,
+    loadout_epoch_id: s.car?.active_loadout_id || '',
+    vehicle_name: s.car?.vehicle_name || '',
+    car_id: s.car?.car_id || null,
     stream_stats: {
       accel: finalizeStreamStats(s.streamStats.accel),
       gravity: finalizeStreamStats(s.streamStats.gravity),
@@ -3155,13 +3150,15 @@ function updateHomeCalibBadge() {
 
 function updateGarageSummaries() {
   if (!garageState) return;
-  const veh = garageState.vehicle_name || 'Choose a vehicle';
+  const veh = garageState.vehicle_name || 'Add a vehicle';
   applyExperience();
   const ep = (garageState.epochs || []).find((e) => e.epoch_id === garageState.active_epoch_id);
   const epLbl = ep ? ep.label : 'Baseline Setup';
   const kpa = garageState.tyre_pressure_kpa ? ` · ${garageState.tyre_pressure_kpa} kPa` : '';
   const summary = garageState.vehicle_name ? `${veh} · ${epLbl}${kpa}` : veh;
-  if ($('setupGarageLabel')) $('setupGarageLabel').textContent = summary;
+  const chosen = !skipCar && garageState.vehicle_name;
+  $('recordVehicleName').textContent = chosen ? carLabel(getActiveCar()) : 'No vehicle selected';
+  $('setupGarageLabel').textContent = chosen ? epLbl + kpa + ' · Change' : 'Add or select a vehicle';
   if ($('settingsGarageLabel')) $('settingsGarageLabel').textContent = summary;
 }
 
@@ -4080,23 +4077,15 @@ function renderGarageCarChips(allJourneys = []) {
   const activeId = garageState.active_car_id;
   box.innerHTML = '';
   for (const car of garageState.cars) {
+    if (garageState.cars.length === 1 && !car.vehicle_name) break;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `car-chip ${car.car_id === activeId ? 'active' : ''}`;
     btn.textContent = carLabel(car);
     btn.addEventListener('click', async () => {
       if (garageState.active_car_id === car.car_id) return;
-      garageState.active_car_id = car.car_id;
-      garageState = await saveGarageState(garageState);
-      if (selectedMode === 'car' && PLACEMENT_HINTS[getActiveCar().mount_placement]) $('mountTip').innerHTML = PLACEMENT_HINTS[getActiveCar().mount_placement];
-      $('selPlacement').value = getActiveCar().mount_placement;
-      $('chkMount').checked = false;
-      $('chkMount').disabled = !['console_rigid','dash_vent'].includes($('selPlacement').value);
-      populateGarageForm(getActiveCar());
-      renderGarageCarChips(allJourneys);
-      renderGarageEpochs();
-      updateGarageSummaries();
-      await renderGarageStatCard(getActiveCar(), allJourneys);
+      await selectRecordingCar(car);
+      await openGarageView(false);
     });
     box.appendChild(btn);
   }
@@ -4162,6 +4151,9 @@ function paintGarageStatCard(card) {
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
 
+  if (card.available && card.confidence.tier !== 'pooled') {
+    $('garCardClass').textContent += ' · Record more rides with the same mount, steady stretches and bends.';
+  }
   if (card.legacyMount && card.available) $('garCardClass').textContent += ' · Some mount settings may have been preselected';
   if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
   const stationary = card.stats.find(st => st.id === 'idle');
@@ -4382,10 +4374,61 @@ async function renderGarageStatCard(car, allJourneys = null) {
   paintGarageStatCard(card);
 }
 
+function renderGarageHome(car, journeys) {
+  const empty = !car.vehicle_name;
+  const rides = journeys.filter(j => j.source !== 'pwa_simulator' && !j.in_progress &&
+    matchLocalCar(j, garageState.cars)?.car_id === car.car_id);
+  $('firstSetup').classList.toggle('hidden',!empty);
+  $('btnAddCar').classList.toggle('hidden',empty);
+  $('garageRecord').disabled = empty;
+  $('garageRecord').classList.toggle('hidden',empty);
+  $('garageRecord').textContent = rides.length ? 'Record a journey' : 'Record your first journey';
+  $('garageLearn').classList.toggle('hidden',rides.length > 0);
+  $('garStatCard').classList.toggle('hidden',empty || !rides.length);
+  $('garageEdit').open = false;
+  $('garageEdit').classList.toggle('hidden',empty && garageState.cars.length === 1);
+  const recent = $('garageRecent');
+  recent.replaceChildren();
+  recent.classList.toggle('hidden', !rides.length);
+  if (!rides.length) return;
+  const title = document.createElement('h2');
+  title.textContent = 'Recent journeys';
+  recent.append(title);
+  for (const ride of rides.slice(0,3)) {
+    const button = document.createElement('button');
+    button.className = 'btn-secondary';
+    button.textContent = formatDateTime(ride.started_at_iso) + ' · ' + formatDuration(ride.duration_s);
+    button.onclick = () => openReview(ride.journey_id);
+    recent.append(button);
+  }
+}
+
+async function selectRecordingCar(car) {
+  garageState.active_car_id = car.car_id;
+  garageState = await saveGarageState(garageState);
+  skipCar = false;
+  $('selPlacement').value = car.mount_placement;
+  $('chkMount').checked = false;
+  $('chkMount').disabled = !['console_rigid','dash_vent'].includes(car.mount_placement);
+  if (selectedMode === 'car') $('mountTip').innerHTML = PLACEMENT_HINTS[car.mount_placement] || MOUNT_HINTS.car;
+  updateGarageSummaries();
+}
+
+function startFromGarage(skip) {
+  skipCar = skip;
+  document.querySelector('[data-mode="car"]').click();
+  updateGarageSummaries();
+  showView('setup');
+  window.scrollTo(0,0);
+}
+$('garageRecord').onclick = () => startFromGarage(false);
+$('skipVehicle').onclick = () => startFromGarage(true);
+
 async function openGarageView(push = true) {
   garageState = await getGarageState();
-  updateGarageSummaries();
   const car = getActiveCar();
+  skipCar = false;
+  updateGarageSummaries();
   $('view-garage').classList.remove('linked-car');
   $('garAvatarBox').disabled = false;
   $('selPlacement').value = car.mount_placement;
@@ -4397,7 +4440,9 @@ async function openGarageView(push = true) {
   const allJourneys = await listJourneys();
   renderGarageCarChips(allJourneys);
   renderGarageEpochs();
+  renderGarageHome(car,allJourneys);
   showView('garage', { push });
+  window.scrollTo(0,0);
   await renderGarageStatCard(car, allJourneys);
 }
 
@@ -4888,6 +4933,7 @@ $('selPlacement')?.addEventListener('change', async () => {
   const isRigid = pl === 'console_rigid' || pl === 'dash_vent';
   $('chkMount').checked = false;
   $('chkMount').disabled = !isRigid;
+  if (skipCar || selectedMode !== 'car') return;
   if (!garageState) garageState = await getGarageState();
   getActiveCar().mount_placement = pl;
   garageState = await saveGarageState(garageState);
@@ -5083,7 +5129,7 @@ $('btnExportZip').addEventListener('click', () => exportActiveReviewZip({
 }));
 $('btnShareRideCard')?.addEventListener('click', () => shareActiveReviewCard());
 $('btnBackHome')?.addEventListener('click', () => { showView('journeys'); renderSavedList(); });
-$('btnSetupGarage')?.addEventListener('click', () => openGarageView(true));
+$('btnSetupGarage').onclick = () => openCarPicker(false);
 $('btnSettingsGarage')?.addEventListener('click', () => openGarageView(true));
 $('btnSegRecordGps')?.addEventListener('click', () => {
   if ($('chkGps')) $('chkGps').checked = true;
@@ -5124,27 +5170,77 @@ document.querySelectorAll('#bottomNav .nav-btn').forEach((btn) => {
 
 $('btnRefreshSegs').addEventListener('click', renderSegmentsView);
 
-$('btnAddCar')?.addEventListener('click', async () => {
-  if (!garageState) garageState = await getGarageState();
-  const id = `car_${Date.now().toString(36)}`;
-  garageState.cars.push({
-    car_id: id,
-    vehicle_name: '',
-    powertrain: 'EV',
-    mount_placement: 'console_rigid',
-    tyre_size: '',
-    tyre_pressure_kpa: null,
-    load_note: '',
-    avatar_data_url: null,
-    loadouts: [{ epoch_id: `lo_${Date.now().toString(36)}`, label: 'Stock Loadout', started_at_iso: new Date().toISOString() }],
-    active_loadout_id: null
-  });
-  garageState.active_car_id = id;
-  garageState = await saveGarageState(garageState);
-  await openGarageView(false);
-  $('garBrand').closest('details').open = true;
-  $('garBrand').focus();
-});
+const picker = $('carPicker');
+function openCarPicker(add) {
+  $('pickerList').replaceChildren();
+  for (const car of garageState.cars.filter(c => c.vehicle_name)) {
+    const option = document.createElement('button');
+    const selected = !skipCar && car.car_id === garageState.active_car_id;
+    option.className = 'btn-secondary';
+    option.setAttribute('aria-pressed', String(selected));
+    option.textContent = (selected ? '✓ ' : '') + carLabel(car);
+    option.onclick = async () => {
+      await selectRecordingCar(car);
+      picker.close();
+      if (currentView === 'garage') await openGarageView(false);
+    };
+    $('pickerList').append(option);
+  }
+  $('pickerAdd').classList.remove('hidden');
+  $('pickerSkip').classList.toggle('hidden',currentView === 'garage');
+  $('pickerGarage').classList.toggle('hidden',currentView === 'garage');
+  picker.showModal();
+  if (add || !$('pickerList').childElementCount) $('pickerAdd').click();
+}
+$('btnAddCar').onclick = () => openCarPicker(true);
+$('pickerAdd').onclick = () => {
+  $('pickerFields').append($('newVehicle'));
+  $('pickerAdd').classList.add('hidden');
+  $('newBrand').focus();
+};
+picker.onclose = () => {
+  $('firstVehicleFields').append($('newVehicle'));
+  $('newBrand').setCustomValidity('');
+  $('newVehicle').reset();
+};
+$('pickerSkip').onclick = () => {
+  skipCar = true;
+  $('chkMount').checked = false;
+  updateGarageSummaries();
+  picker.close();
+};
+$('pickerClose').onclick = () => picker.close();
+$('pickerGarage').onclick = () => {
+  picker.close();
+  openGarageView(true);
+};
+$('newBrand').oninput = $('newModel').oninput = () => $('newBrand').setCustomValidity('');
+$('newVehicle').onsubmit = async event => {
+  event.preventDefault();
+  const brand = $('newBrand').value.trim();
+  const model = $('newModel').value.trim();
+  const name = [brand,model].filter(Boolean).join(' ');
+  if (!name) {
+    $('newBrand').setCustomValidity('Enter a brand or model, or continue without a vehicle.');
+    $('newBrand').reportValidity();
+    return;
+  }
+  $('saveNewCar').disabled = true;
+  try {
+    let car = getActiveCar();
+    if (car.vehicle_name) {
+      car = {car_id:'car_' + Date.now().toString(36), mount_placement:'console_rigid'};
+      garageState.cars.push(car);
+    }
+    Object.assign(car,{brand,model,vehicle_name:name});
+    await selectRecordingCar(car);
+    $('newVehicle').reset();
+    if (picker.open) picker.close();
+    if (currentView === 'garage') await openGarageView(false);
+  } finally {
+    $('saveNewCar').disabled = false;
+  }
+};
 
 async function handleAvatarUpload(file) {
   if (!file || !file.type.startsWith('image/')) return;
@@ -5252,6 +5348,8 @@ $('btnSaveGarage').addEventListener('click', async () => {
   }
   const allJourneys = await listJourneys();
   renderGarageCarChips(allJourneys);
+  renderGarageHome(getActiveCar(),allJourneys);
+  $('garageEdit').open = true;
   await renderGarageStatCard(getActiveCar(), allJourneys);
   const m = $('garMsg');
   m.textContent = 'Vehicle profile saved locally.';
@@ -5630,7 +5728,8 @@ $('btnClearAll').addEventListener('click', async () => {
   if (!window.confirm('Delete ALL saved rides, Garage data, and settings on this device?')) return;
   await clearAllData();
   experience = await loadExperience();
-  $('firstName').value = '';
+  $('newVehicle').reset();
+  skipCar = false;
   $('chkMount').checked = false;
   $('chkMic').checked = false;
   garageCardCacheMem = null;
@@ -6439,9 +6538,9 @@ function applyExperience() {
   document.body.classList.toggle('motion-off', !motion);
   $('experienceDetail').value = experience.detail;
   $('motionFocus').checked = motion;
-  $('firstSetup').classList.toggle('hidden', !car || experience.onboardingComplete || !!garageState?.vehicle_name);
+  $('rememberTab').checked = experience.rememberTab;
   $('chkMount').closest('label').hidden = !car;
-  $('btnSetupGarage').classList.toggle('hidden', !car || !$('firstSetup').classList.contains('hidden'));
+  $('btnSetupGarage').classList.toggle('hidden', !car);
 }
 
 async function setExperience(patch) {
@@ -6449,6 +6548,7 @@ async function setExperience(patch) {
   applyExperience();
   await savePref('experience',experience);
 }
+$('rememberTab').onchange = e => setExperience({rememberTab:e.target.checked});
 $('experienceDetail').onchange = e => setExperience({detail:e.target.value});
 $('motionFocus').onchange = e => setExperience({motionFocus:e.target.checked});
 $('labSegments').onclick = async () => {
@@ -6511,6 +6611,7 @@ function refreshTripSummary() {
 
 function showLinkedCar(car) {
   $('view-garage').classList.add('linked-car');
+  $('garStatCard').classList.remove('hidden');
   $('garAvatarBox').disabled = true;
   populateGarageForm(car);
   showView('garage');
@@ -6620,7 +6721,9 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
   // Restore last viewed page on refresh (skip #hud)
   const hashView = (window.location.hash || '').replace('#', '').replace('-menu', '');
   const saved = loadLastView();
-  const restoreView = (hashView && hashView !== 'hud' && views[hashView]) ? hashView : (saved?.view || 'setup');
+  const lastTab = {review:'journeys',compare:'journeys',calibrate:'setup',segments:'lab'}[saved?.view] || saved?.view;
+  const home = experience.rememberTab && ['garage','setup','journeys','lab','settings'].includes(lastTab) ? lastTab : 'garage';
+  const restoreView = hashView && hashView !== 'hud' && views[hashView] ? hashView : home;
   const restoreId = saved?.journeyId || null;
 
   suppressHistory = true;
@@ -6647,6 +6750,7 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
   } catch {
     showView('setup', { push: false });
   } finally {
+    history.replaceState({view:currentView,journeyId:activeReviewId},'');
     suppressHistory = false;
   }
 })();

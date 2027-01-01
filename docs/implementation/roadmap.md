@@ -11,7 +11,7 @@
 | Review | Local behaviour | Packages |
 |---|---|---|
 | A · Experience | Casual for a clean install. Preserve full detail and current sickness visibility on existing installs. Motion sickness is independently selectable, initially off for new users. Experimental mode remains independent. | 01, 02, 04, 05 |
-| B · Navigation | Record, Journeys, Garage, Lab, Settings. Move Segments into Lab with its old links working. Retain the Garage shortcut on Record. | 09 |
+| B · Navigation | Garage, Record, Journeys, Lab, Settings per [P08](../decisions.md#p08). Keep Segments links working. Offer a vehicle picker on Record and optional last-tab restoration. | 09 |
 | C · Feedback | Optional five-point comfort response, distinct from symptom recall. One reporter per journey for this release. | 06 |
 | D · Vehicle | Review a restrained revision of the initial game-inspired concept, evidence treatment and safe sharing preview below. | 10, 11 |
 | E · Journey | Approve the summary, missing evidence states and link to the pooled card below. | 07 |

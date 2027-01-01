@@ -48,7 +48,8 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 [P07](decisions.md#p07) approves [A–E](implementation/roadmap.md) for local review. [P06](decisions.md#p06) requires separate approval to publish. See the [delivery register](implementation/work-packages.md).
 
 - Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
-- Use Record, Journeys, Garage, Lab and Settings. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
+- Use Garage, Record, Journeys, Lab and Settings per [P08](decisions.md#p08). Start in Garage unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
+- Garage introduces the three measures and allows setup or skipping. Returning users see the selected vehicle, recording shortcut, available evidence and recent journeys. Edit contains loadouts and profile details. Record offers a vehicle picker with a one-ride skip that preserves the last saved car.
 - Optional Brand and Model combine into a display name unless a nickname is supplied. Preserve existing labels. Link new named car recordings by local car ID. Match older labels only when unique.
 - Ask for optional five-point comfort after recording. Store one local response and its reporter separately from symptom recall. A skip leaves comfort unknown. Show trip measurements after answering or skipping. For approximate discomfort timing, offer replay from up to two minutes before the earliest reported time.
 - The Garage preview renders a local anonymous PNG from scores, evidence status and eligible ride count. Sharing or downloading requires a second action. The single-ride sharing flow is separate.

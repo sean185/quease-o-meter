@@ -3249,7 +3249,23 @@ h2 {
 #garCardConf {white-space:normal;height:auto}
 #view-review .feedback-box .beta-panel {border:0;padding:10px 0;background:transparent}
 #firstSetup {gap:7px;padding:12px}
-#firstSetup strong {display:none}
+.vehicle-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.vehicle-form button {grid-column:1/-1}
+.vehicle-form input {width:100%;min-width:0}
+#carPicker {width:min(100%,500px);padding:0;background:var(--surface);border:0;border-radius:22px;max-height:90dvh}
+#carPicker::backdrop {background:#0008}
+@media(max-width:600px){#carPicker {margin:auto auto 0;border-radius:22px 22px 0 0}}
+#pickerList,#garageEdit > .acc-body {display:grid;gap:10px}
+#pickerList:empty,#pickerFields:empty {display:none}
+#pickerList button,#garageRecent button {white-space:normal;overflow-wrap:anywhere;height:auto;text-align:left}
+#pickerList [aria-pressed=true] {border-color:var(--accent);background:var(--accent-soft)}
+#garageEdit > summary {min-height:48px}
+#garageEdit > summary::after {content:'+'}
+#garageEdit[open] > summary::after {content:'−'}
+#garageLearn .sub {margin:3px 0 0}
+#recordVehicleName {overflow-wrap:anywhere;white-space:normal}
+#garageRecord {min-height:50px}
+#garCarChips:empty {display:none}
 #tripSummary button {font-weight:600}
 #tripSummary .trip-data {display:grid;gap:8px}
 #tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left}

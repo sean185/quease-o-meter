@@ -148,8 +148,14 @@ The card should make choosing between cars feel tangible. Price, dimensions and 
 
 ### P07
 
-**Family beta screens · Accepted locally.** The owner approved A–E for a local trial so a first-time family tester can review ride comfort without disclosing symptoms. Start clean installs in Casual with motion focus off. Preserve Advanced and motion focus for returning users. Optional five-point comfort and symptom timing are independent. Keep Experimental separate. Add Garage to the five tabs and move Segments into Lab. Keep old routes usable.
+**Family beta screens · Accepted locally.** The owner approved A–E for a local trial so a first-time family tester can review ride comfort without disclosing symptoms. Start clean installs in Casual with motion focus off. Preserve Advanced and motion focus for returning users. Optional five-point comfort and symptom timing are independent. Keep Experimental separate. Add Garage to the five tabs and move Segments into Lab. [P08](#p08) supersedes the initial tab order and landing page. Keep old routes usable.
 
 Offer optional Brand and Model alongside a display name. Preserve legacy labels and stable local links. Show the preceding stretch when a passenger supplies timing. Keep the pooled card distinct, with restrained bars and a reviewed, anonymous image. The owner approved a private preview. Omitting all optional identity from this first export is an implementation choice.
 
 **Check** — Follow [T01–T09](implementation/acceptance-tests.md). No scoring formula change. [P06](#p06) still controls publication. See the [current product](product.md#local-family-beta).
+
+### P08
+
+**Garage first · Accepted locally.** The owner found vehicle selection confusing and agreed to begin with Garage. Start with the car, then Record, Journeys, Lab and Settings. Show first-time brand/model entry, a skip action and what will be measured. Keep the recording button and recent journeys prominent on return. Put setup details inside Edit. The Record picker changes vehicles without opening profile management.
+
+**Check** — Respect explicit routes. Restore Garage on a normal launch unless the user opts into last-tab restoration. Remember the selected vehicle, keep a skipped recording unassigned and preserve the recording car when viewing another car from Review. See [browser coverage](implementation/acceptance-tests.md#local-results). Publication remains subject to [P06](#p06).
