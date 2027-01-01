@@ -2107,6 +2107,26 @@ h2 {
   color: var(--fg);
 }
 
+#actionsTitle {font-size:16px}
+.zip-options {
+  margin:4px 0 0;
+  padding:4px 12px 12px;
+  min-width:0;
+  border:1px solid var(--border);
+  border-radius:var(--r-md);
+  background:var(--surface);
+}
+.zip-options legend {padding-inline:6px;font-weight:600}
+.zip-fields {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 10px;
+  margin-bottom:8px;
+}
+.zip-fields label {gap:7px;min-height:44px}
+.zip-fields label:last-child {grid-column:1/-1}
+#btnExportZip {width:100%}
+
 .export-checks {
   display: flex;
   flex-direction: column;

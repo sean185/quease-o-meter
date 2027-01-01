@@ -244,3 +244,5 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 Rate this ride opens comfort and optional symptom feedback, with an initial blind prompt after recording. Group Route and 3D replay with Timeline. Place whole-ride measurements below playback and link Calm to its distribution. The optional spectrum still follows playback. Fullscreen moves into Options. Scoring stays unchanged.
 
 **P20 display refinement · v100-dev29 local trial.** Keep event cards to two lines. Omit unmatched map labels and show nearby infrastructure inline with its distance when available. Stack live values beneath labels and use a rotating chevron on the vibration explorer.
+
+**Journey menu · v100-dev30 local trial.** Group ZIP contents and download in one fieldset to show which action the choices affect. Card sharing, archiving and deletion stay outside it.

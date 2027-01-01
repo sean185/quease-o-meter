@@ -122,6 +122,8 @@ def check(browser, url):
     click('#journeyMore')
     for action in ['btnShareRideCard','btnArchiveImu','btnDeleteRide','btnExportZip']:
         assert page.is_visible('#journeyActions #' + action)
+    assert page.locator('#journeyActions fieldset input').count() == 5
+    assert page.is_visible('#journeyActions fieldset #btnExportZip')
     click('#closeActions')
     assert not page.is_visible('#btnDeleteRide')
     assert not page.is_visible('#rideRating')

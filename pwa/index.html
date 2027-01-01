@@ -721,23 +721,21 @@
       </section>
       <dialog id="journeyActions" class="dialog-card" aria-labelledby="actionsTitle">
         <div class="row-between">
-          <strong id="actionsTitle">Journey actions</strong>
+          <strong id="actionsTitle">Share &amp; manage journey</strong>
           <button class="icon-btn" id="closeActions" aria-label="Close journey actions">✕</button>
         </div>
         <button type="button" id="btnShareRideCard" class="btn-primary">Share ride card (PNG)</button>
-        <strong>Export recording</strong>
-        <div class="export-checks">
-          <div class="export-checks-row">
-            <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks &amp; feedback</span></label>
+        <fieldset class="zip-options">
+          <legend>Include in ZIP</legend>
+          <div class="zip-fields">
+            <label class="check-inline"><input type="checkbox" id="expChkImu" checked />Motion (IMU)</label>
+            <label class="check-inline"><input type="checkbox" id="expChkMic" checked />Mic levels (dBFS)</label>
+            <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked />GPS speed</label>
+            <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" checked />GPS coordinates</label>
+            <label class="check-inline"><input type="checkbox" id="expChkAnn" checked />Marks &amp; feedback</label>
           </div>
-          <div class="export-checks-row">
-            <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
-            <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" checked /><span>GPS Coords</span></label>
-          </div>
-        </div>
-        <button type="button" id="btnExportZip" class="btn-secondary">Export Custom ZIP</button>
+          <button type="button" id="btnExportZip" class="btn-secondary">Download ZIP</button>
+        </fieldset>
         <p id="exportMsg" class="sub text-calm hidden"></p>
         <div class="danger-zone">
           <button type="button" id="btnArchiveImu" class="btn-secondary">Archive Raw IMU (Free Space)</button>
