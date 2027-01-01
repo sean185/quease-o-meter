@@ -12,6 +12,7 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
 
 1. **Never commit raw data or identifiers.** Keep `dumps/`, `drop-off/`, `archive/`, `reports/`, `*.zip`, `*.mp4`, credentials, device IDs, and raw GPS coordinates out of Git and out of docs.
 2. **Be honest about measurement limits.**
+   - Count only finite Q readings in Lab distributions. Missing scores never count as calm.
    - Phone `dBFS` is uncalibrated relative digital level — never label it `dBA`.
    - Do not claim true ISO 2631-1 seat/floor compliance from phone IMU data; label phone-derived `Wf`/`Wd`/`Wk` metrics as proxies.
    - Separate vertical vs. horizontal via `Gravity.csv` when possible; require fixed-mount confirmation (or validated heading alignment) before interpreting longitudinal/lateral axes or body roll/pitch.

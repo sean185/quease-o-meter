@@ -809,14 +809,41 @@
 
     <!-- STATE 6: LAB & METHODOLOGY -->
     <section id="view-lab" class="view view-flat hidden">
-      <div class="row-between" style="flex-wrap:wrap; gap:10px;">
-        <div>
-          <h1>NVH &amp; Motion Lab</h1>
-          <p class="sub optional-tip">Motion/harshness, vertical vibration &amp; cabin noise proxies</p>
-        </div>
-        <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
+      <h1>Lab</h1>
+      <div class="lab-heading">
+        <label for="labJourneySel">This journey</label>
+        <button id="labReview" type="button">Review journey →</button>
       </div>
-
+      <select id="labJourneySel" class="pb-select"></select>
+      <div class="audit-box">
+        <div class="audit-title">How often was the ride calm?</div>
+        <div id="labHistogram"></div>
+      </div>
+      <div class="audit-box motion-only">
+        <div class="audit-title">Sensitivity replay</div>
+        <div id="passengerReplay" class="calib-list"></div>
+      </div>
+      <div class="audit-box">
+        <div class="audit-title">Vertical vibration by frequency</div>
+        <div id="labVibMeta" class="chart-meta"></div>
+        <div id="labVibList"></div>
+        <details class="acc-box" id="labSpectrum"></details>
+      </div>
+      <div class="audit-box">
+        <div class="audit-title">Cabin noise by speed</div>
+        <div id="labNoise" class="sub"></div>
+      </div>
+      <h2>Across journeys</h2>
+      <button id="labSegments" class="btn-secondary" type="button">Compare road segments <span aria-hidden="true">→</span></button>
+      <div class="audit-box" id="labCalibBox">
+        <div class="chart-hdr">
+          <div class="audit-title">Passenger history</div>
+          <span id="labCalibBadge" class="chart-meta">Collecting feedback</span>
+        </div>
+        <p id="labCalibIntro" class="sub" style="margin:0 0 8px;">On this device · Last 40 non-sample journeys. Unrated rides are unknown. Reports can include different passengers.</p>
+        <div id="labCalibBody"></div>
+      </div>
+      <h2>How it works</h2>
       <details class="acc-box" id="labGuide">
         <summary class="acc-summary">Ride comfort · concepts and methodology</summary>
         <div class="acc-body">
@@ -856,54 +883,13 @@
           </details>
         </div>
       </details>
-      <button id="labSegments" class="btn-secondary">Road segments →</button>
-      <details class="acc-box" id="labSpectrum"></details>
-      <div class="lab-charts-grid">
-        <div class="audit-box">
-          <div class="chart-hdr">
-            <div class="audit-title">H · Score Distribution (Calm / Watch / Rough)</div>
-            <span id="labHistMeta" class="chart-meta">--</span>
-          </div>
-          <canvas id="labHistCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
+      <details class="acc-box motion-only">
+        <summary class="acc-summary">Vertical motion weighting (Wf)</summary>
+        <div class="acc-body">
+          <p class="sub">This reference shows how much weight the analysis gives each frequency of vertical motion. It is independent of your journey. Phone measurements are proxies and cannot predict who will feel sick.</p>
+          <div id="labWf"></div>
         </div>
-
-        <div class="audit-box">
-          <div class="chart-hdr">
-            <div class="audit-title">V · Motion-Sickness Curve (Wf Ref)</div>
-            <span class="chart-meta">Peaks near <span class="mono">0.18 Hz</span></span>
-          </div>
-          <canvas id="labWfCanvas" width="600" height="190" class="chart-canvas" style="aspect-ratio: 600 / 190;"></canvas>
-        </div>
-
-        <div class="audit-box">
-          <div class="chart-hdr">
-            <div class="audit-title">V · Vertical Vibration Spectrum (Welch FFT)</div>
-            <span id="labVibMeta" class="chart-meta">--</span>
-          </div>
-          <canvas id="labVibCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
-        </div>
-
-        <div class="audit-box">
-          <div class="chart-hdr">
-            <div class="audit-title">N · Cabin Noise vs. Speed (dBFS proxy)</div>
-            <span id="labNoiseMeta" class="chart-meta">Uncalibrated ≠ dBA</span>
-          </div>
-          <canvas id="labNoiseCanvas" width="600" height="220" class="chart-canvas" style="aspect-ratio: 600 / 220;"></canvas>
-        </div>
-      </div>
-
-      <div class="audit-box" id="labCalibBox">
-        <div class="chart-hdr">
-          <div class="audit-title">Passenger history</div>
-          <span id="labCalibBadge" class="chart-meta">Collecting feedback</span>
-        </div>
-        <p id="labCalibIntro" class="sub" style="margin:0 0 8px;">On this device · Last 40 non-sample journeys. Unrated rides are unknown. Reports can include different passengers.</p>
-        <div id="labCalibBody"></div>
-        <div class="audit-title">Selected journey · sensitivity replay</div>
-        <div id="passengerReplay" class="calib-list"></div>
-        <button id="labReview" class="btn-secondary" type="button">Review journey &amp; feedback</button>
-      </div>
-
+      </details>
       <details class="acc-box">
         <summary class="acc-summary">
           <span>QScore Human-Feel Scale (Proxy)</span>

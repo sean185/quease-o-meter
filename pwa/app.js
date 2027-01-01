@@ -27,6 +27,8 @@ import {
   detectBuzzWindows,
   detectEvents,
   detectHandlingWindows,
+  motionDistribution,
+  iso2631WfGain,
   detectMicRouteShift,
   discoverSegments,
   filterAccurateGps,
@@ -165,7 +167,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev13', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev14', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -2738,9 +2740,7 @@ function renderReviewEvents(events) {
   }).join('');
 }
 
-function renderReviewVib(vib) {
-  const meta = $('revFftMeta');
-  const box = $('revVibList');
+function renderVibrationBands(vib, meta = $('revFftMeta'), box = $('revVibList')) {
   if (!vib || !vib.available) {
     meta.textContent = 'N/A';
     box.innerHTML = `<div class="sub">${vib?.reason || 'Not enough IMU samples.'}</div>`;
@@ -2945,7 +2945,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     }
     refreshTripSummary();
     renderReviewEvents(journey.archived_events || []);
-    renderReviewVib({ available: false, reason: 'Raw IMU archived to save space (1 Hz timeline & map preserved).' });
+    renderVibrationBands({ available: false, reason: 'Raw IMU archived to save space (1 Hz timeline & map preserved).' });
     return;
   }
 
@@ -3064,7 +3064,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   renderPlaybackFrame();
   refreshTripSummary();
   renderReviewEvents(events);
-  renderReviewVib(vib);
+  renderVibrationBands(vib);
 }
 
 function renderReviewVerdict(verdict) {
@@ -3695,252 +3695,82 @@ async function renderSegmentsView() {
   }
 }
 
-// NVH & Motion Lab Charts (H · V · N)
 function drawLabWfCurve() {
-  const c = $('labWfCanvas');
-  if (!c) return;
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = cssVar('--canvas-bg');
-  ctx.fillRect(0, 0, W, H);
-
-  const pad = { l: 44, r: 22, t: 22, b: 34 };
-  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-  const fMin = 0.05, fMax = 2.0;
-  const xOf = (f) => pad.l + ((Math.log10(f) - Math.log10(fMin)) / (Math.log10(fMax) - Math.log10(fMin))) * pw;
-  const wfGain = (f) => {
-    const r = f / 0.18;
-    return 1 / Math.sqrt((1 - r * r) ** 2 + (1.35 * r) ** 2) * (f / (0.12 + f)) * 1.38;
-  };
-  const yOf = (g) => pad.t + ph - Math.min(1.05, g) * ph * 0.92;
-
-  // Highlight 0.1–0.5 Hz motion-sickness band
-  ctx.fillStyle = 'rgba(248, 113, 113, 0.14)';
-  ctx.fillRect(xOf(0.1), pad.t, xOf(0.5) - xOf(0.1), ph);
-  ctx.fillStyle = cssVar('--rough');
-  ctx.font = 'bold 12px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('0.1–0.5 Hz nausea zone', (xOf(0.1) + xOf(0.5)) / 2, pad.t + 16);
-
-  ctx.strokeStyle = 'rgba(142,160,181,0.22)';
-  ctx.lineWidth = 1;
-  ctx.font = '11px ui-monospace, monospace';
-  [0.05, 0.1, 0.2, 0.5, 1.0, 2.0].forEach((f) => {
-    const x = xOf(f);
-    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
-    ctx.fillStyle = cssVar('--muted');
-    ctx.textAlign = 'center';
-    ctx.fillText(`${f}Hz`, x, H - 10);
+  const x = f => 100 * Math.log(f / .05) / Math.log(40);
+  const points = Array.from({length:201}, (_, i) => {
+    const f = .05 * 40 ** (i / 200);
+    return [x(f), 100 - (100 / 1.2) * iso2631WfGain(f)];
   });
-
-  ctx.strokeStyle = cssVar('--accent');
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let i = 0; i <= 120; i++) {
-    const f = fMin * Math.pow(fMax / fMin, i / 120);
-    const x = xOf(f), y = yOf(wfGain(f));
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
+  $('labWf').innerHTML = `
+    <div class="chart-meta">Weight · 0 to 1.2</div>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Weight is highest around 0.2 Hz and falls toward zero above 1 Hz">
+      <polyline points="${points.join(' ')}" stroke="currentColor" vector-effect="non-scaling-stroke" stroke-width="3" fill="none"/>
+    </svg>
+    <div class="lab-ticks">${[.05,.1,.2,.5,1,2].map(f => `<span style="left:${x(f)}%">${f}</span>`).join('')}</div>
+    <div class="chart-meta">Frequency (Hz) · logarithmic scale</div>`;
 }
 
-function drawLabHistogram(timeline, summary) {
-  const c = $('labHistCanvas');
-  if (!c) return;
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = cssVar('--canvas-bg');
-  ctx.fillRect(0, 0, W, H);
-
-  if (!timeline || timeline.length < 3) {
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Record a journey to inspect its score distribution', W / 2, H / 2);
-    $('labHistMeta').textContent = '--';
+function drawLabHistogram(timeline) {
+  const host = $('labHistogram');
+  const {scores, counts} = motionDistribution(timeline);
+  if (scores.length < 3) {
+    host.textContent = 'Too few motion readings for a distribution.';
     return;
   }
-
-  const bins = new Array(10).fill(0);
-  for (const p of timeline) {
-    const idx = Math.min(9, Math.max(0, Math.floor((p.nausea_proxy ?? 0) / 10)));
-    bins[idx]++;
+  const peak = Math.max(...counts);
+  const pct = n => Math.round(n * 100 / scores.length) + '%';
+  const groups = [counts.slice(0,3), counts.slice(3,6), counts.slice(6)];
+  host.innerHTML = `
+    <div class="lab-key">${groups.map((values,i) =>
+      `<span>${['Calm','Watch','Rough'][i]} <b>${pct(values.reduce((a,b)=>a+b))}</b></span>`).join('')}</div>
+    <div class="lab-bars" tabindex="0" role="slider" aria-label="Inspect motion score intervals" aria-valuemin="0" aria-valuemax="9">
+      ${counts.map((n,i) => `<div><i style="height:${n*100/peak}%"></i><span>${10*i}</span></div>`).join('')}
+    </div>
+    <output></output>
+    <div class="chart-meta">Median Q ${percentile(scores,50).toFixed(1)} · P95 Q ${percentile(scores,95).toFixed(1)}</div>
+    <p class="sub optional-tip">Tap a bar to inspect readings. Watch means noticeable motion (30 to under 60 Q). Only passengers can report symptoms.</p>`;
+  const bars = host.querySelector('.lab-bars');
+  let index;
+  function select(i) {
+    index = Math.max(0,Math.min(9,i));
+    const range = index === 9 ? '90–100' : index*10 + ' to under ' + (index+1)*10;
+    const label = 'Q ' + range + ' · ' + counts[index] + ' of ' + scores.length + ' (' + pct(counts[index]) + ')';
+    bars.setAttribute('aria-valuenow',index);
+    bars.setAttribute('aria-valuetext',label);
+    host.querySelector('output').textContent = label;
+    Array.from(bars.children).forEach((el,j)=>el.classList.toggle('selected',j===index));
   }
-  const maxBin = Math.max(1, ...bins);
-  const pad = { l: 38, r: 16, t: 24, b: 34 };
-  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-  const bw = pw / 10;
-
-  bins.forEach((cnt, i) => {
-    const bh = (cnt / maxBin) * ph;
-    const x = pad.l + i * bw + 4;
-    const y = pad.t + ph - bh;
-    ctx.fillStyle = i < 3 ? cssVar('--calm') : (i < 6 ? cssVar('--watch') : cssVar('--rough'));
-    ctx.globalAlpha = 0.82;
-    ctx.fillRect(x, y, bw - 8, bh);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${i * 10}`, x + (bw - 8) / 2, H - 10);
-  });
-
-  // Mark P50 and P95
-  const drawMark = (val, label, col) => {
-    const x = pad.l + (Math.min(100, Math.max(0, val)) / 100) * pw;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = col;
-    ctx.font = 'bold 11px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${label} ${val}`, Math.min(W - 36, Math.max(46, x)), pad.t - 6);
+  bars.onclick = event => select(Math.floor((event.clientX-bars.getBoundingClientRect().left)*10/bars.clientWidth));
+  bars.onkeydown = event => {
+    const next = {Home:0,End:9,ArrowLeft:index-1,ArrowDown:index-1,ArrowRight:index+1,ArrowUp:index+1}[event.key];
+    if (Number.isInteger(next)) { event.preventDefault(); select(next); }
   };
-  drawMark(summary?.p50_score ?? 0, 'P50', cssVar('--fg'));
-  drawMark(summary?.p95_score ?? 0, 'P95', cssVar('--rough'));
-  $('labHistMeta').textContent = `Calm ${summary?.calm_pct ?? 0}% · n=${timeline.length}s`;
-}
-
-function drawLabVibChart(vib) {
-  const c = $('labVibCanvas');
-  if (!c) return;
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = cssVar('--canvas-bg');
-  ctx.fillRect(0, 0, W, H);
-
-  if (!vib || !vib.available) {
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(vib?.reason || 'Not enough IMU data for FFT', W / 2, H / 2);
-    $('labVibMeta').textContent = 'N/A';
-    return;
-  }
-
-  $('labVibMeta').textContent = `${vib.fs_hz} Hz · ${vib.windows} win`;
-  const pad = { l: 42, r: 16, t: 30, b: 42 };
-  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-  const maxRms = Math.max(0.15, ...vib.bands.filter((b) => b.available).map((b) => b.rms_ms2));
-  const bw = pw / vib.bands.length;
-
-  vib.bands.forEach((b, i) => {
-    const x = pad.l + i * bw + 10;
-    const w = bw - 20;
-    if (b.available) {
-      const bh = (b.rms_ms2 / maxRms) * ph;
-      const y = pad.t + ph - bh;
-      ctx.fillStyle = i === 0 ? cssVar('--rough') : (i === 1 ? cssVar('--calm') : (i === 2 ? cssVar('--watch') : cssVar('--accent')));
-      ctx.fillRect(x, y, w, bh);
-      ctx.fillStyle = cssVar('--fg');
-      ctx.font = 'bold 11px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(b.rms_ms2.toFixed(3), x + w / 2, Math.max(14, y - 6));
-    } else {
-      ctx.strokeStyle = 'rgba(142,160,181,0.35)';
-      ctx.setLineDash([3, 3]);
-      ctx.strokeRect(x, pad.t + ph - 36, w, 36);
-      ctx.setLineDash([]);
-      ctx.fillStyle = cssVar('--muted');
-      ctx.font = '10px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Nyquist', x + w / 2, pad.t + ph - 14);
-    }
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '11px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(b.label.replace(' Hz', ''), x + w / 2, H - 20);
-    ctx.font = '10px system-ui, sans-serif';
-    ctx.fillText(b.desc.split('/')[0].trim(), x + w / 2, H - 6);
-  });
+  select(counts.indexOf(peak));
 }
 
 function drawLabNoiseChart(timeline) {
-  const c = $('labNoiseCanvas');
-  if (!c) return;
-  const ctx = c.getContext('2d');
-  const W = c.width, H = c.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = cssVar('--canvas-bg');
-  ctx.fillRect(0, 0, W, H);
-
-  const bins = [
-    { label: 'Idle', lo: 0, hi: 2, vals: [] },
-    { label: '2-20', lo: 2, hi: 20, vals: [] },
-    { label: '20-40', lo: 20, hi: 40, vals: [] },
-    { label: '40-60', lo: 40, hi: 60, vals: [] },
-    { label: '60-80', lo: 60, hi: 80, vals: [] },
-    { label: '80+', lo: 80, hi: 999, vals: [] }
-  ];
-  let validPts = 0;
-  for (const p of (timeline || [])) {
-    if (p.dbfs === null || p.dbfs === undefined || p.speed_kmh === null || p.speed_kmh === undefined) continue;
-    validPts++;
-    const b = bins.find((x) => p.speed_kmh >= x.lo && p.speed_kmh < x.hi);
-    if (b) b.vals.push(p.dbfs);
-  }
-
-  if (validPts < 5) {
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = '15px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Need GPS + Mic dBFS enabled on a journey to plot Noise vs. Speed', W / 2, H / 2);
-    $('labNoiseMeta').textContent = 'No paired GPS + Mic data';
+  const host = $('labNoise');
+  const shift = detectMicRouteShift(timeline);
+  if (shift.shifted) {
+    host.textContent = 'Microphone levels changed during this ride. Speed groups cannot be compared. ' + shift.note;
     return;
   }
-
-  const micShift = detectMicRouteShift(timeline);
-  $('labNoiseMeta').textContent = micShift.shifted
-    ? `⚠ ${micShift.note}`
-    : `${validPts}s paired · relative dBFS ≠ dBA`;
-  const pad = { l: 46, r: 20, t: 22, b: 34 };
-  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-  const dbMin = -65, dbMax = -15;
-  const yOf = (db) => pad.t + ph - ((Math.max(dbMin, Math.min(dbMax, db)) - dbMin) / (dbMax - dbMin)) * ph;
-
-  ctx.strokeStyle = 'rgba(142,160,181,0.18)';
-  ctx.font = '11px ui-monospace, monospace';
-  [-60, -45, -30, -15].forEach((db) => {
-    const y = yOf(db);
-    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
-    ctx.fillStyle = cssVar('--muted');
-    ctx.textAlign = 'right';
-    ctx.fillText(`${db}`, pad.l - 6, y + 4);
-  });
-
-  const stepX = pw / (bins.length - 1);
-  const pts = [];
-  bins.forEach((b, i) => {
-    const x = pad.l + i * stepX;
-    ctx.fillStyle = cssVar('--muted');
-    ctx.textAlign = 'center';
-    ctx.fillText(b.label, x, H - 10);
-    if (b.vals.length >= 2) {
-      const med = percentile(b.vals, 50);
-      pts.push({ x, y: yOf(med), med, n: b.vals.length });
-    }
-  });
-
-  if (pts.length > 1) {
-    ctx.strokeStyle = '#c084fc';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
-    ctx.stroke();
+  const edges = [0,2,20,40,60,80,Infinity];
+  const pairs = timeline.filter(p => Number.isFinite(p.speed_kmh) && p.speed_kmh >= 0 && Number.isFinite(p.dbfs));
+  if (pairs.length < 5) {
+    host.textContent = 'Too few paired speed and microphone readings. Recording both GPS and microphone levels enables this chart.';
+    return;
   }
-  pts.forEach((p) => {
-    ctx.fillStyle = '#c084fc';
-    ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = cssVar('--fg');
-    ctx.font = 'bold 11px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`${p.med.toFixed(1)}`, p.x, p.y - 9);
-  });
+  host.innerHTML = 'Median microphone level · uncalibrated dBFS (≠ dBA)' +
+    edges.slice(0,-1).map((lo,i) => {
+      const hi = edges[i+1];
+      const vals = pairs.filter(p=>p.speed_kmh>=lo && p.speed_kmh<hi).map(p=>p.dbfs);
+      const med = vals.length >= 2 ? percentile(vals,50) : null;
+      const speed = hi === Infinity ? '80+' : lo + '–' + hi;
+      return `<div class="lab-level"><span>${speed} km/h</span>
+        <div class="vib-track">${med === null ? '' : `<i style="left:${Math.max(0,Math.min(100,100+med))}%"></i>`}</div>
+        <span>${med === null ? '—' : med.toFixed(1)}</span></div>`;
+    }).join('') + 'Scale −100 to 0 dBFS · — fewer than two readings';
 }
 
 function renderQScaleList(container, highlightQ = null) {
@@ -4000,8 +3830,8 @@ async function renderLabSelectedJourney(id) {
   $('passengerReplay').textContent = id ? 'Loading…' : 'No recorded journeys yet.';
   $('labReview').disabled = !id;
   if (!id) {
-    drawLabHistogram([], null);
-    drawLabVibChart(null);
+    drawLabHistogram([]);
+    renderVibrationBands(null, $('labVibMeta'), $('labVibList'));
     drawLabNoiseChart([]);
     return;
   }
@@ -4012,8 +3842,8 @@ async function renderLabSelectedJourney(id) {
   ]);
   if (reqId !== labReqId) return;
   if (journey) showPassengerReplay(journey,timeline);
-  drawLabHistogram(timeline, journey?.summary);
-  drawLabVibChart(computeVibBands(accel, gravity));
+  drawLabHistogram(timeline);
+  renderVibrationBands(computeVibBands(accel, gravity), $('labVibMeta'), $('labVibList'));
   drawLabNoiseChart(timeline);
 }
 
@@ -4293,7 +4123,7 @@ function paintGarageStatCard(card) {
 }
 
 for (const link of document.querySelectorAll('[data-guide]')) {
-  link.onclick = () => {
+  link.onclick = async () => {
     const journeyId = currentView === 'review' ? activeReviewId : null;
     closeScoreExplainer();
     showView('lab');
@@ -4301,8 +4131,8 @@ for (const link of document.querySelectorAll('[data-guide]')) {
     const target = $('guide-' + link.dataset.guide);
     for (const section of $('labGuide').querySelectorAll('details')) section.open = section === target;
     target.querySelector('summary').focus({preventScroll:true});
-    target.scrollIntoView({block:'start'});
-    renderLabView(journeyId);
+    await renderLabView(journeyId);
+    if (currentView === 'lab' && target.open) target.scrollIntoView({block:'start'});
   };
 }
 

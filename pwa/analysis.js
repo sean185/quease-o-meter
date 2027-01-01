@@ -2303,3 +2303,10 @@ export function detectBuzzWindows(accelRows, gravityRows, gyroRows, locRows, opt
   }
   return merged.filter((w) => w.reason === 'buzz_stopped' || (w.end_s - w.start_s) <= 8.5);
 }
+
+export function motionDistribution(timeline) {
+  const scores = timeline.map(p => p.nausea_proxy).filter(Number.isFinite);
+  const counts = Array(10).fill(0);
+  for (const q of scores) counts[Math.max(0, Math.min(9, Math.floor(q / 10)))]++;
+  return {scores, counts};
+}

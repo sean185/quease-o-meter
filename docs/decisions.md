@@ -181,3 +181,11 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Guidance** — Collapse the first-run explanation and offer an independent Show tips and explanations preference. The prototype defaults to on. Keep safety instructions, privacy boundaries, missing evidence and measurement caveats visible. Leave deeper concepts available in Lab and link directly from the score explanations.
 
 **Check** — Browse the lineup without changing the transport recording mode until starting setup. Verify that hiding tips survives reload, still allows access to Lab, and keeps measured motion separate from reported symptoms. See [local checks](implementation/acceptance-tests.md#local-results).
+
+### P12
+
+**Lab flow and chart legibility · Local trial.** Fixed-size canvas labels shrank on phones, and the reference curve looked like a result for the selected journey. Show the journey first, followed by comparisons and methodology. Use right arrows for navigation and chevrons for expanding sections. Keep the detailed vibration heatmap inside the Advanced vibration section.
+
+**Evidence** — Use native text for values and controls. Count finite Q samples only and let readers inspect the denominator. Watch is a motion band from 30 up to 60 Q, excluding 60. Keep passenger reports separate. Draw the Wf reference from the analysis function so it stays consistent with the phone proxy. No scoring changes.
+
+**Check** — Inspect a bin by touch or keyboard, expand vibration in place and navigate to road segments. Verify the guide works independently of journey selection.

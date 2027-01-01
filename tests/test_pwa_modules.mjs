@@ -564,3 +564,11 @@ test('passenger priorities weight moving measures 40/35/25 and rescale missing e
   const partial = computeVehicleStatCard([{ ...fp, body_compliance: null }]);
   assert.equal(partial.overall, Math.round((40 * body + 25 * ride) / 65));
 });
+
+test('Lab ignores missing Q readings and preserves motion band boundaries', async () => {
+  const {motionDistribution} = await import('../pwa/analysis.js');
+  const rows = [null,undefined,NaN,Infinity,0,29.9,30,59.9,60,100].map(nausea_proxy=>({nausea_proxy}));
+  const {scores,counts} = motionDistribution(rows);
+  assert.equal(scores.length,6);
+  assert.deepEqual(counts,[1,0,1,1,0,1,1,0,0,1]);
+});

@@ -18,7 +18,9 @@ See [local results](#local-results) for partial verification. Use synthetic fixt
 
 ## Local results
 
-**v100-dev13 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 47 tests and Python discovery passed 11.
+Lab checks cover missing Q readings, band boundaries, keyboard inspection of the sample distribution, opening the vibration explorer and navigating to road segments. Check phone-width layouts in both themes and confirm the reference curve stays under How it works.
+
+**v100-dev14 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 48 tests and Python discovery passed 11.
 
 | Cases | Verified locally | Still open |
 |---|---|---|
