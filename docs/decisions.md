@@ -236,3 +236,9 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 ### P19
 
 **Shared timeline and journey actions · Local trial, v100-dev27.** Revises P18. Keep one timeline above the selected view on phones and alongside it on wide screens. Default to Route, with 3D replay and Analysis using the same playback clock. Only time-resolved measurements follow the cursor. Distribution and ride totals remain journey-wide. Restore Studio’s dotted event links in both sizes. Keep horizontal swipe and keyboard navigation without the visible scrollbar. Put sharing, export and storage actions together in the journey header so they stay separate from interpretation.
+
+### P20
+
+**Journey Review hierarchy · Local trial, v100-dev28.** Supersedes P19’s placement of Analysis. Keep editable ride identity above a compact verdict. Event counts come from a capped shortlist and cannot establish cause or dominance. Keep counts in Timeline. A qualifying sharp-motion headline can seek to the highest recorded smoothed horizontal jerk sample. Keep measurement limits with the relevant charts and audit. Preserve warnings for suspected phone movement.
+
+Rate this ride opens comfort and optional symptom feedback, with an initial blind prompt after recording. Group Route and 3D replay with Timeline. Place whole-ride measurements below playback and link Calm to its distribution. The optional spectrum still follows playback. Fullscreen moves into Options. Scoring stays unchanged.

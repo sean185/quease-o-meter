@@ -171,7 +171,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev27', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev28', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -756,6 +756,7 @@ function showView(name, { push = true, journeyId = null } = {}) {
 }
 
 window.addEventListener('popstate', async (ev) => {
+  if ($('rideRating').open) $('rideRating').close();
   if ($('journeyActions').open) $('journeyActions').close();
   if (pbState.fsOpen) {
     closeFsTimeline();
@@ -2952,6 +2953,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   }
   renderReviewEvents([]);
   motionReplay.reset(journey);
+  $('reviewSpectrum').open = false;
   reviewSpectrum.set([journeyId],['Journey']);
   setRecall(journey);
   showComfort(journey);
@@ -2969,6 +2971,8 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   showPassengerReplay(journey, timeline);
 
   const st = journey.stream_stats || {};
+  $('revMountSource').textContent = journey.mount_confirmation_source === 'manual'
+    ? 'Manually selected' : 'May have been preselected';
   $('revImuStat').textContent = st.accel?.rows ? `${st.accel.hz} Hz · max gap ${st.accel.max_gap_s} s` : 'OFF';
   $('revGpsStat').textContent = journey.sensors_enabled?.gps ? `${st.loc?.rows || 0} pts · ${st.loc?.gaps_over_5s || 0} gaps >5 s` : 'OFF (not stored)';
   $('revMicStat').textContent = journey.sensors_enabled?.mic ? `${st.mic?.hz || 0} Hz · max gap ${st.mic?.max_gap_s || 0} s` : 'OFF (not stored)';
@@ -2998,6 +3002,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   // Phase 2 (async Worker): raw IMU streams for FFT, Events, Fingerprint & Verdict.
   renderReviewTimeline(timeline, journey.annotations, [], journey.duration_s);
   showView('review', { push, journeyId });
+  if (feedbackFirst) $('rideRating').showModal();
 
   const archBtn = $('btnArchiveImu');
   if (archBtn) archBtn.classList.toggle('hidden', !!journey.raw_imu_archived);
@@ -3179,10 +3184,7 @@ function showReviewMode(id) {
     button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === id));
   }
   $('tripRoute').hidden = id !== 'tripRoute';
-  $('tripAnalysis').hidden = id !== 'tripAnalysis';
   motionReplay.show(id === 'motionReplay');
-  if (id !== 'tripAnalysis') $('reviewSpectrum').open = false;
-
   if (lastReviewData) renderPlaybackFrame();
 }
 
@@ -5105,8 +5107,18 @@ function showPassengerReplay(journey, timeline) {
     '<p class="sub">Replays recorded Q with different buildup settings. 50% is a comparison marker, not a probability or medical warning.</p>' :
     '<p class="sub">Replay unavailable for incomplete or interrupted timelines.</p>');
 }
+$('rateRide').onclick = () => {
+  stopPlayback();
+  $('rideRating').showModal();
+};
+$('closeRating').onclick = () => $('rideRating').close();
+$('rideRating').onclose = () => {
+  if ($('view-review').classList.contains('feedback-first')) revealScores();
+};
+$('explainCalm').onclick = () => openScoreExplainer('calm');
 function revealScores(){
   $('view-review').classList.remove('feedback-first');
+  $('rideRating').close();
   if(lastReviewData?.journey.journey_id===activeReviewId) renderPlaybackFrame();
 }
 function updateRecallTimes(){
@@ -5662,7 +5674,7 @@ window.addEventListener('keydown', (ev) => {
     if (!$('tlOptionsModal')?.classList.contains('hidden')) { closeTlOptions(); return; }
     if (!$('scoreInfoModal')?.classList.contains('hidden')) { closeScoreExplainer(); return; }
   }
-  if (currentView !== 'review' || pbState.fsOpen) return;
+  if (currentView !== 'review' || pbState.fsOpen || document.querySelector('dialog[open]') || ev.target.closest('[role=slider]')) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (ev.key === 'ArrowLeft') stepReviewJourney(-1);
   else if (ev.key === 'ArrowRight') stepReviewJourney(1);
@@ -5990,7 +6002,7 @@ window.addEventListener('resize', () => {
     wasWide = wide;
     if (!wide && rotatedTimeline && pbState.fsOpen) $('btnCloseFs').click();
     if (wide && innerHeight <= 550 && chartInView && currentView === 'review' &&
-        !pbState.fsOpen && !actions.open && $('revTlViewport').offsetWidth && !document.querySelector('[role="dialog"]:not(.hidden):not([hidden])')) {
+        !pbState.fsOpen && !actions.open && !$('rideRating').open && $('revTlViewport').offsetWidth && !document.querySelector('[role="dialog"]:not(.hidden):not([hidden])')) {
       rotatedTimeline = true;
       openFsTimeline();
     }
@@ -6000,7 +6012,7 @@ window.addEventListener('resize', () => {
     focusEvent(pbState.time, true);
   }
 });
-$('btnTlExpand').addEventListener('click', openFsTimeline);
+$('btnTlExpand').onclick = () => { closeTlOptions(); openFsTimeline(); };
 $('btnCloseFs').addEventListener('click', () => {
   if (pbState.fsOpen && window.history.state?.fs) window.history.back();
   else closeFsTimeline();
@@ -6935,6 +6947,7 @@ function showComfort(j) {
   $('comfortReporter').value = saved?.reporter || 'unknown';
   $('comfortStatus').textContent = saved ? 'Saved on this device' : '';
   $('clearComfort').hidden = !saved;
+  $('rateRide').textContent = saved ? 'Comfort ' + saved.value + '/5 · Edit rating' : 'Rate this ride';
 }
 async function saveComfort(value) {
   const j = feedbackJourney;
@@ -6961,6 +6974,11 @@ function refreshTripSummary() {
   const car = matchLocalCar(data.journey,garageState.cars);
   $('view-review').classList.remove('loading-trip');
   renderJourneySummary($('tripSummary'), data, {
+    breakdown() {
+      const chart = $('revDistBox');
+      chart.scrollIntoView({block:'center'});
+      (chart.querySelector('.lab-bars') || $('explainCalm')).focus({preventScroll:true});
+    },
     ...visibility(experience,data.journey.mode), format:formatDuration, explain:openScoreExplainer,
     seek(t) {
       stopPlayback();

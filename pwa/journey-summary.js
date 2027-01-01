@@ -17,10 +17,6 @@ function scoreTone(score) {
   return 'tone-rough';
 }
 
-function countWord(n, singular) {
-  return `${n} ${singular}${n === 1 ? '' : 's'}`;
-}
-
 export function journeySummary(data, motion) {
   const { journey, timeline, events, fingerprint } = data;
   const rows = tripEvidence(journey, fingerprint);
@@ -33,13 +29,12 @@ export function journeySummary(data, motion) {
   return { rows, replay, from, available, observed };
 }
 
-function buildMainPattern({ tone, finiteQ, timeline, events, fingerprint, driverStyle, buildup, rideIso, rows, motion, advanced }) {
+function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, buildup, rideIso, rows, motion, advanced }) {
   if (!finiteQ.length) return 'No usable motion timeline samples were recorded for this trip.';
   if (fingerprint?.mount_stability?.likely_handheld) {
     return fingerprint.mount_stability.note || 'Phone movement or loose mount detected — motion readings may be inflated.';
   }
-  const bumps = (events || []).filter(e => e.type === 'bump').length;
-  const surges = (events || []).filter(e => e.type === 'surge').length;
+
   const p50Jerk = driverStyle?.available && Number.isFinite(driverStyle.p50_jerk) ? driverStyle.p50_jerk : null;
   const jerkUnit = advanced && p50Jerk != null ? ` (median jerk ${p50Jerk.toFixed(2)} m/s³)` : '';
 
@@ -65,25 +60,31 @@ function buildMainPattern({ tone, finiteQ, timeline, events, fingerprint, driver
     if (motion && maxBuild != null && (maxBuild >= 45 || (tlCnt > 0 && meanSlow > meanFast + 6))) {
       return `Sustained low-frequency sway built up over stretches${advanced ? ` (peak ${maxBuild}% model buildup)` : ''}.`;
     }
-    if ((p50Jerk != null && p50Jerk >= 0.65) || (tlCnt > 0 && meanFast > meanSlow + 4) || surges >= 2) {
-      return `Sharp horizontal changes stood out most${jerkUnit}.`;
+    if ((p50Jerk != null && p50Jerk >= 0.65) || (tlCnt > 0 && meanFast > meanSlow + 4)) {
+      const peak = timeline.reduce((best, point) =>
+        Number.isFinite(point.t) && Number.isFinite(point.jerk_ema) && point.jerk_ema > (best?.jerk_ema ?? 0)
+          ? point : best, null);
+      if (peak) return {peak:peak.t};
+      return `Sharp horizontal changes stood out${jerkUnit}.`;
     }
-    if (bumps >= 3 || (isoRow?.score != null && isoRow.score < 55)) {
+    if (isoRow?.score != null && isoRow.score < 55) {
       const rmsUnit = advanced && rideIso?.rms_2_20 != null
         ? ` (2–${(rideIso.upper_hz ?? 19.2).toFixed(1)} Hz ${rideIso.rms_2_20} m/s²)`
         : '';
-      return `Road vibration and vertical bumps stood out most${rmsUnit}.`;
+      return `Vertical vibration stood out${rmsUnit}.`;
     }
-    return `Noticeable horizontal motion stood out across the ride${jerkUnit}.`;
+    const rough = finiteQ.filter(q => q >= 60).length;
+    if (!rough) return 'Motion reached the Watch range but stayed below Rough.';
+    return `${rough} of ${finiteQ.length} readings reached the Rough range.`;
   }
 
   const buildTxt = motion && advanced && maxBuild != null ? ` · peak ${maxBuild}% model buildup` : '';
-  return `Steady motion across both horizontal and vertical axes${jerkUnit}${buildTxt}.`;
+  return `Most readings fell in the calm range${jerkUnit}${buildTxt}.`;
 }
 
 export function renderJourneySummary(box, data, options) {
   const { format, motion, advanced, seek, explain, garage } = options;
-  const { rows, replay, from, available, observed } = journeySummary(data, motion);
+  const { rows, replay, from, available } = journeySummary(data, motion);
   box.replaceChildren();
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -101,13 +102,13 @@ export function renderJourneySummary(box, data, options) {
   let headline = 'Incomplete motion data';
   if (finiteQ.length) {
     if (calmPct >= 75 && p50 < 30) {
-      tone = 'calm'; bandBadge = 'Calm band'; headline = `Calm motion — ${calmPct}% calm`;
+      tone = 'calm'; bandBadge = 'Calm band'; headline = `Calm motion`;
     } else if (calmPct >= 55 && p50 < 45) {
-      tone = 'calm'; bandBadge = 'Calm band'; headline = `Mostly calm — ${calmPct}% calm`;
+      tone = 'calm'; bandBadge = 'Calm band'; headline = `Mostly calm`;
     } else if (calmPct >= 35) {
-      tone = 'watch'; bandBadge = 'Watch band'; headline = `Mixed motion — ${calmPct}% calm`;
+      tone = 'watch'; bandBadge = 'Watch band'; headline = `Mixed motion`;
     } else {
-      tone = 'rough'; bandBadge = 'Rough band'; headline = `Motion-heavy — ${calmPct}% calm`;
+      tone = 'rough'; bandBadge = 'Rough band'; headline = `Motion-heavy`;
     }
   }
   const tags = [];
@@ -124,12 +125,20 @@ export function renderJourneySummary(box, data, options) {
   );
   banner.append(head);
 
-  banner.append(el('p', 'trip-pattern', buildMainPattern({
+  const pattern = buildMainPattern({
     tone, finiteQ,
-    timeline: data.timeline, events: data.events, fingerprint: data.fingerprint,
+    timeline: data.timeline, fingerprint: data.fingerprint,
     driverStyle: data.driverStyle, buildup: data.buildup, rideIso: data.rideIso,
     rows, motion, advanced
-  })));
+  });
+  if (typeof pattern === 'object') {
+    const peak = el('button', 'trip-pattern peak-jump', 'Sharpest horizontal change · ' + format(pattern.peak) + ' →');
+    peak.type = 'button';
+    peak.onclick = () => seek(pattern.peak);
+    banner.append(peak);
+  } else {
+    banner.append(el('p', 'trip-pattern', pattern));
+  }
 
   if (replay?.end != null) {
     banner.append(el('strong', '', 'Before ' + replay.source + ' · approximately ' + format(replay.end) +
@@ -146,23 +155,7 @@ export function renderJourneySummary(box, data, options) {
     actions.append(btn);
   }
 
-  if (observed.length && data.timeline.length) {
-    const bumps = observed.filter(e => e.type === 'bump').length;
-    const surges = observed.filter(e => e.type === 'surge').length;
-    const parts = [];
-    if (bumps) parts.push(countWord(bumps, 'bump'));
-    if (surges) parts.push(countWord(surges, 'surge'));
-    if (parts.length) {
-      const evTxt = parts.join(', ') + (from === null ? ' detected' : ' before discomfort');
-      if (actions.childNodes.length) actions.append(el('span', 'trip-ev-meta', evTxt));
-      else banner.append(el('p', 'sub', evTxt));
-    }
-  } else if (data.timeline.length && (from === null || available)) {
-    banner.append(el('p', 'sub', 'No bumps or surges marked in the available samples.'));
-  }
-
   if (actions.childNodes.length) banner.append(actions);
-  if (motion) banner.append(el('p', 'sub', 'Motion alone cannot tell us whether someone felt unwell or why.'));
   box.append(banner);
 
   // 2. 3-Tile KPI Strip (the numbers, each tappable for methodology)
@@ -171,11 +164,12 @@ export function renderJourneySummary(box, data, options) {
   durTile.append(el('div', 'kpi-val mono', format(j.duration_s)), el('div', 'kpi-lbl', 'Duration'));
   const calmTile = el('button', 'kpi kpi-tap');
   calmTile.type = 'button';
-  calmTile.setAttribute('aria-label', 'Explain Calm Time score');
-  calmTile.onclick = () => explain('calm');
+  calmTile.setAttribute('aria-controls', 'revDistBox');
+  calmTile.title = 'See calm, watch and rough breakdown';
+  calmTile.onclick = options.breakdown;
   calmTile.append(
     el('div', 'kpi-val mono' + (calmPct == null ? '' : calmPct >= 75 ? ' text-calm' : calmPct >= 50 ? ' text-watch' : ' text-rough'), calmPct == null ? '—' : calmPct + '%'),
-    el('div', 'kpi-lbl', 'Calm ⓘ')
+    el('div', 'kpi-lbl', 'Calm ↓')
   );
   const qTile = el('button', 'kpi kpi-tap');
   qTile.type = 'button';
@@ -203,12 +197,6 @@ export function renderJourneySummary(box, data, options) {
     return;
   }
 
-  const attrHead = el('div', 'trip-attr-head');
-  attrHead.append(el('strong', '', 'This trip · phone estimates'), el('span', 'sub', '0–100 scale'));
-  attrCard.append(attrHead);
-  if (j.mount_confirmation_source !== 'manual') {
-    attrCard.append(el('p', 'trip-attr-note', 'The mount setting may have been preselected.'));
-  }
   if (data.handlingWindows?.length) {
     attrCard.append(el('p', 'trip-attr-note', 'Phone handling or vibration detected. Some measurements may be affected.'));
   }

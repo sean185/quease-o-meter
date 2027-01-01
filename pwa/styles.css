@@ -3246,7 +3246,7 @@ h2 {
 .beta-panel .check-inline {display:flex;align-items:center;min-height:44px}
 .beta-panel :is(button,select,input:not([type=checkbox])),#skipRecall,#labSegments,#previewVehicle,.car-chip,.stat-bar-tap {min-height:44px}
 .beta-panel small {font-size:14px;line-height:1.4}
-#tripSummary {margin:14px 0;display:grid;gap:12px}
+#tripSummary {margin:0;display:grid;gap:12px}
 #tripSummary .trip-banner {border-radius:var(--r-md);padding:14px;border:1px solid var(--border);background:var(--surface-2);display:grid;gap:8px}
 #tripSummary .trip-banner.verdict-calm {border-color:var(--calm-border);background:var(--calm-soft)}
 #tripSummary .trip-banner.verdict-watch {border-color:var(--watch-border);background:var(--watch-soft)}
@@ -3256,11 +3256,9 @@ h2 {
 #tripSummary .trip-pattern {margin:0;font-size:14.5px;line-height:1.45;color:var(--fg)}
 #tripSummary .trip-banner p {margin:0;font-size:14px;line-height:1.45}
 #tripSummary .trip-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
-#tripSummary .trip-ev-meta {font-size:13px;color:var(--muted);font-weight:500}
 #tripSummary .trip-actions button {min-height:44px;padding:8px 12px;width:auto}
 #tripSummary .trip-kpi-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #tripSummary .trip-attr-card {border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);padding:12px 14px;display:grid;gap:10px}
-#tripSummary .trip-attr-head {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #tripSummary .trip-attr-note {font-size:13px;color:var(--muted);margin:0;line-height:1.4}
 #tripSummary .trip-data {display:grid;gap:8px}
 #tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;gap:4px 10px;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
@@ -3437,7 +3435,7 @@ h2 {
 
 #reviewModes {
   display:grid;
-  grid-template-columns:1fr 1.18fr 1fr;
+  grid-template-columns:1fr 1fr;
   border:1px solid var(--border);
   background:var(--card);
   border-radius:var(--r-md);
@@ -3519,11 +3517,59 @@ h2 {
 .event-links .nearest {stroke:var(--accent);stroke-width:2.4}
 .fs-modal .event-links {margin-block:-5px;height:25px}
 .review-context {display:flex;flex-direction:column;gap:var(--space-3)}
-#tripTimeline #tripAnalysis {grid-template-columns:minmax(0,1fr)}
-#journeyActions:not([open]) {display:none}
-#journeyActions {margin:auto;color:var(--fg);width:min(420px,94vw)}
-#journeyActions::backdrop {background:rgba(0,0,0,.58)}
+
+:is(#journeyActions,#rideRating):not([open]) {display:none}
+:is(#journeyActions,#rideRating) {margin:auto;color:var(--fg);width:min(420px,94vw)}
+:is(#journeyActions,#rideRating)::backdrop {background:rgba(0,0,0,.58)}
 @media (min-width:980px) {
   #tripTimeline {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  #tripTimeline > .card {position:sticky;top:80px}
+}
+
+#tripTimeline {
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-4);
+}
+#tripTimeline > .card,#tripRoute,#tripTimeline #motionReplay {
+  padding:0;
+  border:0;
+  background:transparent;
+}
+#tripTimeline #motionReplay .replay-content {padding:0}
+#tripTimeline .audit-title,#analysisTitle {font-size:16px;font-weight:700}
+#eventCount {margin-inline-start:5px;font-weight:500;font-size:12px}
+#analysisSection {display:grid;gap:var(--space-3);min-width:0}
+#analysisTitle {margin:6px 0 0}
+#revDistBox {scroll-margin-block:80px}
+#explainCalm {min-width:44px;min-height:44px}
+#view-review .ride-identity {grid-template-columns:repeat(2,minmax(0,1fr))}
+.ride-identity label {min-width:0}
+.ride-identity label[hidden]+label {grid-column:1/-1}
+#rideRating {background:var(--card)}
+#rideRating .row-between {flex-wrap:wrap}
+.feedback-first :is(#analysisSection,#closeRating,#rateRide),.loading-trip #analysisSection {display:none!important}
+#rateRide {color:var(--accent)}
+@media(min-width:980px) {
+  #tripAnalysis {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+#tripSummary .peak-jump {
+  display:block;
+  text-align:left;
+  font:600 14px/1.4 system-ui,sans-serif;
+  min-height:44px;
+  background:transparent;
+  border:none;
+  padding:0;
+  color:var(--fg);
+  text-decoration:underline dotted;
+  text-underline-offset:4px;
+  cursor:pointer;
+}
+
+#revNote {font-family:inherit;line-height:1.4;field-sizing:content;max-height:8em;resize:vertical}
+@media(max-width:540px) {
+  #view-review .ride-identity {grid-template-columns:minmax(0,1fr)}
+  .ride-identity label {display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center}
 }
