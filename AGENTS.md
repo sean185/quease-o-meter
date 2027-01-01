@@ -41,6 +41,10 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
 5. **Retire stale guidance.** For a reversal, add a new decision pointing back and mark the prior entry superseded with a link forward. Preserve historical rationale and results. Replace conflicting current instructions, remove resolved open questions and update relevant README, index, requirements and agent guidance. Avoid duplicate specs or chat handoff files.
 6. **Before finishing**, search for old names, weights and conflicting defaults. Verify relative links, section anchors and the affected implementation. Report what changed, what remains proposed and any unresolved contradictions. Do not change the live app solely to reconcile documents.
 
+## v100 coordination
+
+Check the [roadmap](docs/implementation/roadmap.md), [package ownership](docs/implementation/work-packages.md) and [acceptance cases](docs/implementation/acceptance-tests.md) before beta work. Use develop for integration. Keep main deployable. Treat pending design gates as proposals. The coordinator updates package status and integrates shared files. Do not publish a partial beta.
+
 ## Verification Gate & Blind Spots
 
 - Enforce privacy & sprawl guards via `.git/hooks/pre-commit` and run Python tests with `PYTHONPATH=src` (`$env:PYTHONPATH='src'; python -m unittest discover -s tests -v` on Windows PowerShell) when code changes or before committing.

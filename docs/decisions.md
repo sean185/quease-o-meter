@@ -127,3 +127,9 @@ The card should make choosing between cars feel tangible. Price, dimensions and 
 **One standard score · Shipped in v98.** The owner corrected the v97 opt-in experiment. Commit `e536bd7` made [passenger-focused scoring](research/metrics.md#standard-scoring-and-experimental-mode-v98) standard. The same car should show comparable scores regardless of who has enabled research previews.
 
 **Check** — Verify the same Garage result and labels across off → on → off and offline reloads. See the [PWA upgrade trial](experiments/pwa-capture.md). Longitudinal Smoothness stays outside the overall score.
+
+### P04
+
+**Staged family beta · Accepted for planning.** Following the owner's request for smaller delegable tasks, split v100 into bounded packages with a single integration owner. Review the vehicle selection and trip review experiences before implementing them. This protects live testers from partially integrated releases and keeps ambiguous measurement decisions with a reviewer.
+
+**Check** — Every [work package](implementation/work-packages.md) has dependencies, a scope boundary and acceptance cases. The [roadmap](implementation/roadmap.md) identifies pending product choices separately. No screen approval or release is implied by this planning decision.

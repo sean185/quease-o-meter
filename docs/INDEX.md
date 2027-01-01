@@ -12,6 +12,7 @@ Central map of the `quease-o-meter` knowledge base. Plain Markdown, relative lin
 
 | Document | Status | Contents |
 |---|---|---|
+| [v100 implementation](implementation/roadmap.md) | Planning | Screen decisions, [delegation register](implementation/work-packages.md) and [acceptance cases](implementation/acceptance-tests.md) |
 | [product.md](product.md) | Current | Accepted direction, vehicle card design, shipped scope and open choices |
 | [decisions.md](decisions.md) | History | Decision rationale and supersession links. Earlier entries may describe retired behaviour. |
 | [methodology-and-caveats.md](methodology-and-caveats.md) | Working | Honest limits (`dBFS(A)` vs `dBA`, speech masking, GPS glitches, dropped checks) for users & agents |

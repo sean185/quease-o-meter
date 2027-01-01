@@ -39,6 +39,10 @@ The vehicle is the hero. Give the car image and name visual prominence, then mak
 
 **Where it lives today** — [Garage markup](../pwa/index.html) (`garStatCard`), [pooled scores](../pwa/analysis.js) (`computeVehicleStatCard`) and [rendering](../pwa/app.js) (`paintGarageStatCard`). The existing **Share Ride Card** action is for a journey. It does not export the pooled Garage card.
 
+## Beta planning
+
+[P04](decisions.md#p04) establishes phased implementation. The [roadmap](implementation/roadmap.md) specifies review gates for the proposals below. Track assignment and delivery in the [work packages](implementation/work-packages.md).
+
 ## Open product choices
 
 | Proposed | Question to resolve before implementation |
