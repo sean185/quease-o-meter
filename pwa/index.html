@@ -100,6 +100,10 @@
 
       <div id="transitSetup" class="beta-panel hidden">
         <strong id="transitTitle"></strong>
+        <label id="transitMemory" class="hidden">Use previous ride
+          <select class="text-input" id="previousRide"></select>
+        </label>
+        <small id="transitReminder" class="hidden">Filled from your last ride. Check the route and vehicle before recording.</small>
         <div id="transitFields" class="transit-fields"></div>
         <p class="sub">Optional · Leave unknown details blank. You can add them after the journey. Saved only on this device.</p>
       </div>
@@ -111,7 +115,7 @@
           </span>
           <span class="nav-row-text">
             <span class="nav-row-title" id="recordVehicleName">Vehicle for this ride</span>
-            <span id="setupGarageLabel" class="nav-row-sub">Add a vehicle or ride without one</span>
+            <span id="setupGarageLabel" class="nav-row-sub">Test Car</span>
           </span>
         </span>
         <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
@@ -945,7 +949,7 @@
             <button id="saveNewCar" class="btn-primary">Add vehicle</button>
           </form>
         </div>
-        <button class="btn-secondary" id="skipVehicle">Record without a vehicle</button>
+        <button class="btn-secondary" id="skipVehicle">Record with Test Car</button>
       </div>
       <button class="btn-primary" id="garageRecord" disabled>Record a journey</button>
       <div id="garageLearn" class="beta-panel">
@@ -1476,7 +1480,7 @@
       <div id="pickerList"></div>
       <button class="btn-secondary" id="pickerAdd">+ Add another vehicle</button>
       <div id="pickerFields"></div>
-      <button class="btn-secondary" id="pickerSkip">Continue without a vehicle</button>
+      <button class="btn-secondary" id="pickerSkip">Use Test Car for this ride</button>
       <button class="btn-secondary" id="pickerGarage">Manage rides →</button>
       <button class="btn-mini" id="pickerClose">Cancel</button>
     </div>

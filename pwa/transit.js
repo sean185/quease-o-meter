@@ -14,6 +14,27 @@ export function transitDetails(mode, values) {
   return Object.keys(result).length ? result : null;
 }
 
+// listJourneys supplies newest first. The last ride may deliberately be blank.
+export function transitMemory(mode, journeys) {
+  const rides = journeys.filter(j => j.mode === mode && !j.in_progress && !j.interrupted &&
+    !j.is_sample && j.source !== 'pwa_simulator' && j.source !== 'pwa_import');
+  const previous = [];
+  const seen = new Set();
+  let latest = null;
+  for (const [index, ride] of rides.entries()) {
+    const details = transitDetails(mode,ride.transit);
+    if (!details) continue;
+    delete details.fleet;
+    if (!Object.keys(details).length) continue;
+    if (index === 0) latest = details;
+    const key = JSON.stringify(details).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    previous.push(details);
+  }
+  return {latest,previous};
+}
+
 export function transitLabel(journey) {
   const d = transitDetails(journey.mode,journey.transit) || {};
   const identity = [d.brand,d.model].filter(Boolean).join(' ');

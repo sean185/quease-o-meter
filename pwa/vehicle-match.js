@@ -1,6 +1,6 @@
 // Only pass local journeys here. Imports must discard foreign car IDs.
 export function matchLocalCar(journey, cars) {
-  if (journey.mode !== 'car' || journey.is_sample) return null;
+  if (journey.mode !== 'car' || journey.is_sample || journey.is_test_car) return null;
   const key = name => typeof name === 'string' ? name.trim().toLowerCase() : '';
   const label = key(journey.vehicle_name);
   if (!journey.car_id && !label) return null;

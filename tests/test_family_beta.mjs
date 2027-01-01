@@ -1,4 +1,4 @@
-import { transitDetails, transitLabel } from '../pwa/transit.js';
+import { transitDetails, transitLabel, transitMemory } from '../pwa/transit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
@@ -85,4 +85,15 @@ test('Transit service, model and generation stay separate and local', async () =
   for (const exported of [parsed,buildPrivacySafeSummary(j,null,null)]) {
     assert.ok(!JSON.stringify(exported).includes('CANARY'));
   }
+});
+
+test('Transit memory respects a blank latest ride and excludes fleet numbers and demos', () => {
+  const ride = {mode:'bus',transit:{service:'190',model:'City',fleet:'private'}};
+  const journeys = [{...ride,is_sample:true},{...ride,source:'pwa_simulator'},
+    {...ride,in_progress:true},{mode:'train',transit:{model:'Metro'}},
+    {mode:'bus'},ride,ride];
+  assert.deepEqual(transitMemory('bus',journeys),{latest:null,previous:[{service:'190',model:'City'}]});
+  assert.equal(transitMemory('train',journeys).latest.model,'Metro');
+  assert.equal(ride.transit.fleet,'private');
+  assert.equal(transitMemory('bus',[]).latest,null);
 });

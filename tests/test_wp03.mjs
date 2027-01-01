@@ -28,3 +28,10 @@ test('T02 unnamed imports, samples and transit cannot match a real car', () => {
     assert.equal(matchLocalCar({ ...ride, ...patch }, cars.slice(1)), null);
   }
 });
+
+test('Test Car is a per-ride placeholder even if a saved car has the same name', () => {
+  const saved = [{car_id:'real',vehicle_name:'Test Car'}];
+  const trip = {mode:'car',vehicle_name:'Test Car',is_test_car:true};
+  assert.equal(matchLocalCar(trip,saved),null);
+  assert.equal(matchLocalCar({...trip,is_test_car:false,car_id:'real'},saved),saved[0]);
+});

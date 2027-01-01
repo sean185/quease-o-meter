@@ -158,7 +158,7 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 
 **Garage first · Accepted locally.** [P09](#p09) supersedes the tab name and adds public transport. The owner found vehicle selection confusing and agreed to begin with Garage. Start with the car, then Record, Journeys, Lab and Settings. Show first-time brand/model entry, a skip action and what will be measured. Keep the recording button and recent journeys prominent on return. Put setup details inside Edit. The Record picker changes vehicles without opening profile management.
 
-**Check** — Respect explicit routes. Restore Garage on a normal launch unless the user opts into last-tab restoration. Remember the selected vehicle, keep a skipped recording unassigned and preserve the recording car when viewing another car from Review. See [browser coverage](implementation/acceptance-tests.md#local-results). Publication remains subject to [P06](#p06).
+**Check** — Respect explicit routes. Restore Garage on a normal launch unless the user opts into last-tab restoration. Remember the selected vehicle, use the [P10](#p10) Test Car placeholder for a skipped recording and preserve the recording car when viewing another car from Review. See [browser coverage](implementation/acceptance-tests.md#local-results). Publication remains subject to [P06](#p06).
 
 ### P09
 
@@ -166,4 +166,10 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 
 **Local implementation** — Offer optional service, brand, model, generation and fleet number on bus journeys. Offer optional line, model and generation for MRT. Allow correction in Review. Never infer a vehicle from its route or pool public transport as car evidence. Leave optional transit fields out of exports.
 
-**Check** — Distinguish two bus generations on the same service. Recording without details remains possible. A subsequent ride starts blank. See [product spec](product.md#local-family-beta).
+**Check** — Distinguish two bus generations on the same service. Recording without details remains possible. [P10](#p10) supersedes blank defaults. See [product spec](product.md#local-family-beta).
+
+### P10
+
+**Remember transit details and default to Test Car · Accepted locally.** The owner wants less typing for repeat bus and MRT journeys and a clear fallback for an unnamed car. Derive suggestions from completed local journeys, separately by mode. Prefill the latest ride, allow another previous entry or a blank start, and leave individual fleet numbers blank. Never infer the model from the service. Exclude samples, imports, simulators and interrupted rides. Do not keep a second permanent history.
+
+**Check** — Previous model choices survive reload. Empty latest details remain empty. Test Car is a one-ride placeholder with no saved car ID, loadout or pooled score even if an actual saved vehicle shares its name. Review can link the journey to a saved car. See [local checks](implementation/acceptance-tests.md#local-results).

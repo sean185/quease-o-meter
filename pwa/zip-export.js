@@ -265,6 +265,7 @@ function buildSensorLoggerZipFiles(journey, streams, annotations = [], options =
     recordingTime: journey.started_at_iso,
     recordingTimezone: journey.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     mode: journey.mode,
+    is_test_car: journey.is_test_car === true,
     vehicle_name: journey.vehicle_name || '',
     powertrain: journey.powertrain || '',
     mount_placement: journey.mount_placement || 'console_rigid',

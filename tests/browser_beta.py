@@ -53,6 +53,30 @@ def check(browser, url):
     assert page.input_value('#transitFields input >> nth=0') == ''
     click('[data-nav=garage]')
     click('[data-ride=car]')
+    page.evaluate('''async () => {
+        const db = await import('./storage.js');
+        for (const [i,mode,transit] of [
+          [1,'bus',{service:'12',model:'Older'}],
+          [2,'bus',{service:'190',brand:'Example',model:'City',generation:'3',fleet:'private'}],
+          [3,'train',{line:'Example Line',model:'Metro'}]
+        ]) await db.saveJourney({journey_id:'example'+i,mode,source:'pwa_live',transit,
+              started_at_iso:'2020-01-0'+i+'T00:00:00Z',summary:{},duration_s:20});
+    }''')
+    page.reload()
+    page.wait_for_selector('#firstSetup')
+    click('[data-ride=bus]')
+    click('#recordTransit')
+    inputs = page.locator('#transitFields input')
+    assert inputs.evaluate_all('xs=>xs.map(x=>x.value)') == ['190','Example','City','3','']
+    page.select_option('#previousRide','1')
+    assert inputs.nth(2).input_value() == 'Older'
+    page.select_option('#previousRide','')
+    assert inputs.nth(2).input_value() == ''
+    click('[data-mode=train]')
+    assert inputs.nth(0).input_value() == 'Example Line'
+    assert inputs.nth(1).input_value() == 'Metro'
+    click('[data-nav=garage]')
+    click('[data-ride=car]')
     click('#skipVehicle')
     assert not page.is_checked('#chkMount') and not page.is_checked('#chkMic')
     click('#btnStartSim')
@@ -94,15 +118,15 @@ def check(browser, url):
     assert page.inner_text('#recordVehicleName') == 'BYD M6'
     click('#btnSetupGarage')
     click('#pickerSkip')
-    assert page.inner_text('#recordVehicleName') == 'No vehicle selected'
+    assert page.inner_text('#recordVehicleName') == 'Test Car'
     click('#btnStartSim')
     click('#btnStop')
     click('#btnStop')
     page.wait_for_selector('#skipRecall')
     assert page.evaluate('''async () => {
       const db=await import('./storage.js');
-      const ride=(await db.listJourneys()).find(j=>j.source==='pwa_simulator');
-      return !ride.car_id && !ride.vehicle_name && !ride.loadout_epoch_id && !ride.powertrain;
+      const ride=(await db.listJourneys()).find(j=>j.source==='pwa_simulator' && j.mode==='car');
+      return !ride.car_id && ride.is_test_car && ride.vehicle_name==='Test Car' && !ride.loadout_epoch_id && !ride.powertrain;
     }''')
     click('#skipRecall')
     page.goto(url)
