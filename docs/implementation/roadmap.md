@@ -2,7 +2,7 @@
 
 [Product intent](../product.md) · [Package register](work-packages.md) · [Acceptance cases](acceptance-tests.md)
 
-**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Keep all branches local. No push, remote PR, main merge or deployment until the owner reviews the candidate and explicitly approves publication. See [P06](../decisions.md#p06). The local candidate remains unpublished.
+**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Keep all branches local. No push, remote PR, main merge or deployment until the owner reviews the candidate and explicitly approves publication. See [P06](../decisions.md#p06). The owner subsequently approved v100 publication under [P24](../decisions.md#p24). The earlier local-only instructions above describe the pre-release period.
 
 ## Decisions and review
 
@@ -16,7 +16,7 @@
 | D · Vehicle | Review a restrained revision of the initial game-inspired concept, evidence treatment and safe sharing preview below. | 10, 11 |
 | E · Journey | Approve the summary, missing evidence states and link to the pooled card below. | 07 |
 
-Approval of a screen does not approve a new scoring formula. Record choices in the [product spec](../product.md) and [decision register](../decisions.md) before closing gates. Use B for local v100 navigation. The published version retains v99 navigation.
+Approval of a screen does not approve a new scoring formula. Record choices in the [product spec](../product.md) and [decision register](../decisions.md) before closing gates. Use B for local v100 navigation. The approved v100 release uses the Rides navigation.
 
 ## Screen contracts for review
 

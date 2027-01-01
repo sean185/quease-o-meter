@@ -365,6 +365,28 @@ def check(browser, url):
     click('#findingBack')
     assert '00:07' in page.inner_text('#pbTimeRead')
     assert page.locator('#tripSummary .peak-jump').evaluate('el=>el===document.activeElement')
+    click('[data-nav=journeys]')
+    page.wait_for_selector('.saved-item-content')
+    click('#btnToggleSelect')
+    click('#btnSelectAll')
+    page.wait_for_selector('#btnExportSelected:enabled')
+    count = int(page.inner_text('#btnExportSelected').split('(')[1].split(')')[0])
+    assert count >= 2
+    click('#btnExportSelected')
+    click('input[name=bulkExpFmt][value=zip]')
+    downloads = []
+    page.on('download', downloads.append)
+    click('#btnConfirmBulkExp')
+    for _ in range(100):
+        if len(downloads) >= count:
+            break
+        page.wait_for_timeout(150)
+    assert len(downloads) == count, (len(downloads), count)
+    from zipfile import ZipFile
+    for item in downloads:
+        with ZipFile(item.path()) as archive:
+            assert archive.testzip() is None and 'Metadata.json' in archive.namelist()
+    print('PASS individual archives', count)
     assert not errors, errors
     print('PASS feedback, segments, Garage, linked ride, offline PNG, return and independent clear')
     page.context.close()

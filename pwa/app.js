@@ -59,7 +59,7 @@ import {
   stripRawImuForJourney,
   updateJourneyFields
 } from './storage.js';
-import { buildPrivacySafeSummary, buildBulkJourneysZip, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
+import { buildPrivacySafeSummary, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
 
 const CHUNK_INTERVAL_MS = 10000;
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -173,7 +173,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev33', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -6493,22 +6493,23 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
       entries.push({ filename: fname, journey, blob });
     }
     if (!entries.length) throw new Error('No journeys found to export.');
-    if (entries.length === 1) {
-      triggerDownload(entries[0].blob, entries[0].filename);
-      if (statusEl) {
-        statusEl.textContent = `Exported ${entries[0].filename} (${formatBytes(entries[0].blob.size)})`;
-        statusEl.classList.add('text-calm');
+    let totalBytes = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      totalBytes += entry.blob.size;
+      if (statusEl && entries.length > 1) {
+        statusEl.textContent = `Downloading ${i + 1} / ${entries.length}: ${entry.filename}…`;
       }
-    } else {
-      const bulkBlob = await buildBulkJourneysZip(entries, { gpsMode, includeAnnotations });
-      const stamp = localFilenameStamp(new Date().toISOString());
-      const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
-      const bulkName = `queaseometer_bulk_${stamp}_${entries.length}j${suffix}.zip`;
-      triggerDownload(bulkBlob, bulkName);
-      if (statusEl) {
-        statusEl.textContent = `Exported ${entries.length} journeys → ${bulkName} (${formatBytes(bulkBlob.size)})`;
-        statusEl.classList.add('text-calm');
+      triggerDownload(entry.blob, entry.filename);
+      if (i + 1 < entries.length) {
+        await new Promise((r) => setTimeout(r, 250));
       }
+    }
+    if (statusEl) {
+      statusEl.textContent = entries.length === 1
+        ? `Exported ${entries[0].filename} (${formatBytes(totalBytes)})`
+        : `Exported ${entries.length} individual ZIPs (${formatBytes(totalBytes)} total)`;
+      statusEl.classList.add('text-calm');
     }
   } catch (err) {
     if (statusEl) {

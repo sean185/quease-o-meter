@@ -8,7 +8,7 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 
 | Decision | Current intent | Delivery |
 |---|---|---|
-| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. The local v100 trial offers optional motion focus under P07. |
+| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v100 offers optional motion focus under P07. |
 | [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. The anonymous vehicle export is in local review. |
 | [P03](decisions.md#p03) · Consistent scores | Everyone gets the same standard vehicle scores. Experimental mode is reserved for Longitudinal Smoothness. | Standard scoring shipped in v98. The longitudinal pilot remains offline. |
 
@@ -45,7 +45,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 
 ## Local family beta
 
-[P07](decisions.md#p07) approves [A–E](implementation/roadmap.md) for local review. [P06](decisions.md#p06) requires separate approval to publish. See the [delivery register](implementation/work-packages.md).
+[P24](decisions.md#p24) approves v100 for publication from the dev33 checkpoint. The local trial labels below identify when each feature was introduced. See the [delivery register](implementation/work-packages.md).
 
 - Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
 - Use Rides, Record, Journeys, Lab and Settings per [P09](decisions.md#p09). Start in Rides unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.

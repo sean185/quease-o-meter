@@ -267,3 +267,7 @@ Below 55% eligible calm share, prioritise a continuous Watch-or-higher stretch o
 ### P23
 
 **Ride photo framing · Local trial v100-dev33.** Keep the full original photo as a local blob on the selected vehicle. Store focal point and zoom plus independent card and tile previews. Reopen by tapping the image. Cancel discards edits. Deleting a photo clears all four fields. Previously cropped images need their original reselected to recover missing edges. The original may contain metadata and consumes device storage. Keep all photo fields out of shared images and journey exports. Preserve the recording icon across first and subsequent journeys.
+
+### P24
+
+**Official v100 publication approved.** The owner explicitly authorised promotion of the committed dev33 build to main for GitHub Pages, superseding the P06 local-only hold for this release. The owner also approved separate ZIP downloads per selected journey. Browsers may require multiple-download permission. Physical phone verification, the comprehension pilot and validation of symptom relationships remain open. Future releases require their own approval.
