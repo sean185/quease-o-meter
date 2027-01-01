@@ -24,13 +24,14 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
    - Rank detected events per type (`bump`/`surge`/`qpeak` quotas) rather than sorting incompatible units (`Q` vs `m/s²`), use half-open `[fLo, fHi)` FFT band bins to prevent boundary double-counting, and update `Biquad` coefficients in-place on sustained rate shifts rather than zeroing delay lines on jitter.
    - For broadband Ride Refinement include 8–10 Hz within each window before aggregation. Keep qualifying samples, distinct manoeuvres and contributing journeys separate. Never label ticks as turns or stops, or coverage as accuracy.
    - Auto-mask brief phone haptic vibration notifications (`detectBuzzWindows`: stopped high-freq spikes or moving high-freq chatter with `hfRms >= 0.90`, `maxDa >= 1.4`, `hf/lf >= 6.0`, and `maxOmega < 0.20` so normal rough road texture never false-triggers) so aliased 150–250 Hz LRA buzzes are excluded from `Ride Refinement`, `Idle Serenity`, and `Bump` events.
+   - Require a fresh manual mount confirmation for new car recordings. Never inherit a vehicle on unnamed imports or pool ambiguous names, samples, simulators or interrupted rides as vehicle evidence.
 3. **Separate verified evidence from exploratory research.** Label claims accurately (`verified`, `working`, `research`, `unconfirmed`). Do not silently invent outside specs or vendor quotes.
 4. **PWA UX & visual invariants (`pwa/`).**
    - **Live testers:** Pushes to main publish via GitHub Pages. Gate trials behind Settings → Experimental mode (local, default off). Keep standard behavior until explicitly promoted. The 40/35/25 weights and Ride Refinement label are standard. Reserve Experimental mode for Longitudinal Smoothness. Include the scoring variant in cache signatures and test off → on → off across reloads.
    - **Subjective HUD feel tags only:** Reserve Live HUD quick-feel buttons for subjective passenger sensations (`Queasy`, `Dizzy`, `Uncomfy`) — never duplicate auto-detected motion events (`Harsh Jolt`, `Brake Lurch`). Keep the raw XYZ sensor feed visible and untruncated.
    - **Typography & theming:** Use system UI sans-serif for all headings, labels, status words, pills, and buttons; reserve `.mono` (`tabular-nums`) strictly for numeric readouts, timestamps, XYZ vectors, and metrics. Default theme to `Auto (System)` (`prefers-color-scheme`), verify WCAG AA contrast in both Dark and Light modes, keep touch targets ≥44px, and enforce uniform vertical spacing across mobile and desktop.
    - **Timestamps & durations:** Default journey timestamps to decreasing significance (`YYYY/MM/DD HH:mm:ss`, 24-hour) and durations to explicit minute/second units without hours (`19m 05s` / `17s`), configurable in Settings.
-   - **Single navigation surface & SW versioning:** Keep one unified 5-tab nav (`Record`, `Journeys`, `Segments`, `Lab`, `Settings`; Garage inside Settings + Record shortcut; Disclosure inside Lab). Bump `APP_VERSION` in `pwa/sw.js` on every PWA edit so clients refresh cached assets cleanly.
+   - **Single navigation surface & SW versioning:** Keep one unified 5-tab nav (`Record`, `Journeys`, `Garage`, `Lab`, `Settings` in local v100 per P07; keep the Record shortcut and old Segments links, with Segments and Disclosure inside Lab). Bump `APP_VERSION` in `pwa/sw.js` on every PWA edit so clients refresh cached assets cleanly.
 
 ## Product knowledge maintenance
 
@@ -43,7 +44,7 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
 
 ## v100 coordination
 
-Check the [roadmap](docs/implementation/roadmap.md), [package ownership](docs/implementation/work-packages.md) and [acceptance cases](docs/implementation/acceptance-tests.md) before beta work. Use develop for integration. Keep main deployable. Treat pending design gates as proposals. The coordinator updates package status and integrates shared files. Keep all v100 development, commits and testing local until the owner explicitly approves publishing. Do not push any branch, open a remote PR, merge into main or trigger Pages before that decision.
+Check the [roadmap](docs/implementation/roadmap.md), [package ownership](docs/implementation/work-packages.md) and [acceptance cases](docs/implementation/acceptance-tests.md) before beta work. Use develop for integration. Keep main deployable. P07 approves gates A–E for local review only. Keep the anonymous vehicle projection separate from raw exports. Verify both browser scripts in tests/ when changing the beta. The coordinator updates package status and integrates shared files. Keep all v100 development, commits and testing local until the owner explicitly approves publishing. Do not push any branch, open a remote PR, merge into main or trigger Pages before that decision.
 
 ## Verification Gate & Blind Spots
 

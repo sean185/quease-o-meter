@@ -2,7 +2,7 @@
 
 [Package register](work-packages.md) · [Design gates](roadmap.md)
 
-All cases start **untested for v100**. Use synthetic fixtures. Record revision, platform, expected versus actual, result and remaining uncertainty per case. A passing mockup check does not count as an app pass.
+See [local results](#local-results) for partial verification. Use synthetic fixtures. Record revision, platform, expected versus actual, result and remaining uncertainty per case. A passing mockup check does not count as an app pass.
 
 | ID | Exercise | Expected outcome |
 |---|---|---|
@@ -15,6 +15,24 @@ All cases start **untested for v100**. Use synthetic fixtures. Record revision, 
 | T07 | Compare complete, partial, pending, incompatible and one-ride cards with long names. Switch rapidly. Check 320/390 px and desktop, light/dark. | Labels and aligned bars fit. No false class, stale identity or winner. One ride stays provisional. Approved synthetic complete example 68/65/60 yields 65. Existing missing-score renormalisation passes. |
 | T08 | Seed canary names, registration-like text, EXIF, timestamps, route, local notes and nested unknown fields. Inspect preview, filename, PNG pixels, metadata and network. Cancel and retry offline. | Only reviewed fields leave via explicit share or download. No inferred upload. Photo omitted by default. No location or passenger information. |
 | T09 | Upgrade from cached v99 during a simulated recording, then finish, update, reload offline, test clean install and rollback. | No mid-ride reload. Consistent assets, worker and cache. Old records readable. Version dialog, review, Garage and sharing work offline. |
+
+## Local results
+
+**v100-dev4 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 42 tests and Python discovery passed 11.
+
+| Cases | Verified locally | Still open |
+|---|---|---|
+| T01, T09 | Clean, sample-only and settings-only defaults, stored false values, archive and raw chunk retention, blocked update during a simulated ride, two offline reloads and fresh-cache v99 rollback passed. | Installed mobile PWAs and rollback with newly edited beta records. |
+| T02, T03 | Neutral empty Garage, multiword model, duplicate labels, stable links, unchecked mount and mic, eight visibility combinations in pure tests. | Actual permissions, interrupted capture and matched raw sensor replay across modes. |
+| T04, T05 | Blind simulator feedback, independent comfort and symptom readback, clearing comfort, export omission, archived ride evidence, replay before recalled timing, missing windows and loose mount cases. | Rapid review changes, physical motion and timing validation. |
+| T06, T07 | Segments under Lab, linked second car, preserved recording car and playhead, provisional one-ride card. No horizontal page overflow at 320, 390 and 1280 px. | Full keyboard and contrast audit, very long names, device navigation and rapid car changes. |
+| T08 | Allowlist, malicious nested text, preview cancellation and offline PNG download with generic filename passed. | Mobile native share and independent image inspection. No external send attempted. |
+
+### Measurement and migration audit
+
+- **WP03** — Removed M6 fallbacks in initial labels, Garage normalization, setup, review selector, recording save, profile save and import. Samples stay separate. Existing labels remain intact because the former default cannot be distinguished from a chosen M6. Imports discard foreign car IDs. Same-name ambiguity requires explicit selection. Local IDs survive renames. Legacy unlinked labels can need retagging after a rename.
+- **WP08** — Review uses the native or resampled trip fingerprint from the worker or main-thread fallback. A saved compatible trip fingerprint takes precedence over its 40 Hz archive alternative. Garage recomputes at 40 Hz or uses compatible archives for up to 20 matched rides. Small differences between the two surfaces are possible. Both use version 2 and the existing formulas. Candidate bends and sample counts differ. Missing moving bands never borrow pooled values.
+- **Limits** — Legacy mount flags can have been preselected. New recordings require explicit confirmation for vehicle eligibility. Handheld, unconfirmed, interrupted and simulator recordings cannot qualify for the new vehicle card. Handling trims events separately from spectral buzz exclusion. Phone movement can still affect estimates. No symptom prediction or new clinical validation.
 
 ## Release evidence
 

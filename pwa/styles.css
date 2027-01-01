@@ -3208,3 +3208,50 @@ h2 {
   .regime-sub {grid-column:1/-1}
   .regime-status {white-space:normal}
 }
+
+/* Local family beta */
+.beta-panel {
+  display:grid;
+  gap:12px;
+  padding:16px;
+  border:1px solid var(--border);
+  border-radius:18px;
+  background:var(--surface);
+  color:var(--fg);
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.beta-panel :is(p,h2) {margin:0}
+.beta-panel label {display:grid;gap:6px;font-size:14px}
+.beta-panel .check-inline {display:flex;align-items:center;min-height:44px}
+.beta-panel :is(button,select,input:not([type=checkbox])),#skipRecall,#labSegments,#previewVehicle,.car-chip,.stat-bar-tap {min-height:44px}
+.beta-panel small {font-size:14px;line-height:1.4}
+#tripSummary {margin:14px 0}
+#tripSummary button {text-align:left;justify-content:space-between;white-space:normal}
+#tripSummary small {margin-top:-7px}
+#vehiclePreview {width:min(94vw,440px);max-height:94dvh;padding:0;border:0;border-radius:18px;background:var(--surface)}
+#vehiclePreview::backdrop {background:#0009}
+#vehicleCanvas {width:100%;max-height:50dvh;object-fit:contain;border-radius:12px}
+#garCardName,.car-chip {overflow-wrap:anywhere;white-space:normal;max-width:100%}
+#garCardLoadout,.feedback-first #tripSummary,.loading-trip :is(#revVerdictCard,.kpi-grid,.review-2col,#btnShareRideCard),
+#view-garage:not(.linked-car) #returnToTrip,
+#view-garage.linked-car > :not(#returnToTrip,#garStatCard),
+.casual :is(#reviewSpectrum,#revFpBox,#labSpectrum,#btnOpenCalibrate,.acc-box:has(#revDriverStyle),.acc-box:has(#revVibList),#view-review .kpi-grid,#revVerdictCard),
+.motion-off :is(.motion-only,#ratingGroup,#recallBox,#hudFeelRow,.hud-mtile:has(#valBuild),#labCalibBox,.audit-box:has(#labWfCanvas),details:has(#labQScaleList),.card:has(#setSensitivity),span:has(> #pbLoad),span:has(> #fsLoad),.tl-legend span:nth-child(2),#revVerdictCard),
+.placement-check[hidden],#sendVehicle[hidden] {display:none!important}
+.motion-off .hud-metric-tiles {grid-template-columns:1fr 1fr}
+#garStatCard {min-width:0}
+#garCardBars .stat-bar-row {width:100%}
+#garCardClass {line-height:1.45}
+
+#clearComfort[hidden],#idleDetail[hidden],.casual #idleDetail,.casual #garRegimes,.casual #garCardBars .stat-bar-sub {display:none!important}
+#garCardConf,#idleDetail,.placement-check,.rate-btn {min-height:44px}
+#garCardConf {white-space:normal;height:auto}
+#view-review .feedback-box .beta-panel {border:0;padding:10px 0;background:transparent}
+#firstSetup {gap:7px;padding:12px}
+#firstSetup strong {display:none}
+#tripSummary button {font-weight:600}
+#tripSummary .trip-data {display:grid;gap:8px}
+#tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left}
+#tripSummary .trip-row small {grid-column:1/-1;font-weight:400;margin:0}
+#tripSummary .trip-row .mono {font-size:18px}

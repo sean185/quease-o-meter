@@ -1,0 +1,113 @@
+"""Local v100 integration exercises using isolated, synthetic IndexedDB data."""
+from browser_upgrade import Shell, ThreadingHTTPServer, Thread, partial, sync_playwright
+
+fixture = """async () => {
+  const db = await import('./storage.js');
+  await db.savePref('mapProvider','offline');
+  await db.saveGarageState({active_car_id:'one',cars:[
+    {car_id:'one',vehicle_name:'First'},
+    {car_id:'two',vehicle_name:'Second CANARY',brand:'Example',model:'Estate'}
+  ]});
+  const fp = {available:true,metric_version:2,target_fs_hz:40,mount_placement:'console_rigid',
+    psd:{urban:{windows:12,steady_gated:true,rms_1_2:.14,rms_wf:.05,rms_2_20:.28,upper_hz:19.2}},
+    body_compliance:{corner_roll_dps_per_ms2:1.72,manoeuvres:3,corner_n:40},quality:{}};
+  await db.saveJourney({journey_id:'fixture',source:'test',started_at_iso:'2020-01-01T00:00:00Z',
+    mode:'car',car_id:'two',vehicle_name:'Second CANARY',duration_s:180,summary:{},mount_confirmed:true,
+    mount_placement:'console_rigid',raw_imu_archived:true,archived_garage:fp,
+    passenger_rating:'queasy',passenger_recall:{from:150,to:150,timing:'around'},
+    archived_events:[{type:'bump',label:'Vertical bump',t:65,value:2,unit:'m/s²',mmss:'01:05'}]},
+    Array.from({length:181},(_,t)=>({t,nausea_proxy:20})));
+}"""
+
+
+def check(browser, url):
+    page = browser.new_page(viewport={'width': 390, 'height': 844})
+    errors = []
+    page.on('pageerror', lambda e: (errors.append(str(e)), print(str(e))))
+    page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+    page.set_default_timeout(5000)
+    page.goto(url)
+    click = page.click
+    page.wait_for_selector('#firstSetup')
+    assert not page.is_checked('#chkMount') and not page.is_checked('#chkMic')
+    click('#btnStartSim')
+    assert not page.is_visible('#hudFeelRow')
+    click('#btnStop')
+    click('#btnStop')
+    page.wait_for_selector('#skipRecall')
+    assert not page.is_visible('#tripSummary') and not page.is_visible('#ratingGroup')
+    page.select_option('#comfortValue','4')
+    click('#saveComfort')
+    page.wait_for_selector('#tripSummary')
+    click('[data-nav=settings]')
+    page.check('#motionFocus')
+    page.select_option('#experienceDetail','advanced')
+    click('[data-nav=lab]')
+    click('#labSegments')
+    page.wait_for_selector('#view-segments')
+    assert page.locator('[data-nav=lab]').evaluate("el=>el.classList.contains('active')")
+    click('[data-nav=garage]')
+    page.wait_for_selector('#view-garage')
+    if not page.is_visible('#garBrand'):
+        click('summary:has-text("Vehicle Profile Details")')
+    page.fill('#garBrand','Land Rover')
+    page.fill('#garModel','Range Rover Sport')
+    click('#btnSaveGarage')
+    page.wait_for_selector('#garMsg')
+    assert page.text_content('#garCardName') == 'Land Rover Range Rover Sport'
+    page.evaluate(fixture)
+    page.goto(url+'#journeys')
+    page.reload()
+    page.locator('.saved-item-content').filter(has_text='Second CANARY').first.click()
+    click('#tripSummary button:has-text("Replay")')
+    assert '00:30' in page.inner_text('#pbTimeRead')
+    page.select_option('#comfortValue','5')
+    click('#saveComfort')
+    page.wait_for_selector('#comfortStatus:text("Saved")')
+    click('#tripSummary button:has-text("See all")')
+    page.wait_for_selector('#previewVehicle:enabled')
+    assert page.inner_text('#garCardName') == 'Second CANARY'
+    assert 'Provisional' in page.inner_text('#garCardClass')
+    for width in [320,390,1280]:
+        page.set_viewport_size({'width':width,'height':844})
+        page.emulate_media(color_scheme='dark' if width == 390 else 'light')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), width
+    page.set_viewport_size({'width':390,'height':844})
+    page.context.set_offline(True)
+    click('#previewVehicle')
+    assert 'CANARY' not in page.inner_text('#vehiclePreview')
+    click('#closeVehicle')
+    click('#previewVehicle')
+    with page.expect_download() as download:
+        click('#downloadVehicle')
+    assert download.value.suggested_filename == 'ride-comfort.png'
+    png = download.value.path().read_bytes()
+    assert png.startswith(b'\x89PNG') and b'CANARY' not in png and b'eXIf' not in png
+    click('#closeVehicle')
+    click('#returnToTrip')
+    page.wait_for_function("document.querySelector('#pbTimeRead').textContent.includes('00:30')")
+    page.wait_for_selector('#view-review:not(.loading-trip)')
+    assert page.input_value('#comfortValue') == '5'
+    assert page.is_visible('[data-rate=queasy].active')
+    click('#clearComfort')
+    page.wait_for_selector('#comfortStatus:text("cleared")')
+    assert page.evaluate("""async () => {
+      const db=await import('./storage.js');
+      const {journey}=await db.getJourney('fixture');
+      return !journey.comfort_feedback && journey.passenger_rating==='queasy'
+        && (await db.getGarageState()).active_car_id==='one';
+    }""")
+    assert not errors, errors
+    print('PASS feedback, segments, Garage, linked ride, offline PNG, return and independent clear')
+    page.context.close()
+
+
+if __name__ == '__main__':
+    Shell.old = False
+    with ThreadingHTTPServer(('127.0.0.1', 0), partial(Shell, directory='pwa')) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                check(pw.chromium.launch(channel='chrome'), f'http://127.0.0.1:{server.server_port}/')
+        finally:
+            server.shutdown()

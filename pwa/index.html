@@ -37,9 +37,9 @@
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
         <span>Journeys</span>
       </button>
-      <button type="button" class="rail-btn" data-rail="segments">
-        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
-        <span>Segments</span>
+      <button type="button" class="rail-btn" data-rail="garage">
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12M7 21V11h10v10M7 15h10M7 19h10"/></svg>
+        <span>Garage</span>
       </button>
       <button type="button" class="rail-btn" data-rail="lab">
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
@@ -98,6 +98,12 @@
         </button>
       </div>
 
+      <div id="firstSetup" class="beta-panel hidden">
+        <strong>Start with a vehicle</strong>
+        <label>Vehicle name (optional)<input id="firstName" class="text-input" maxlength="80" placeholder="Leave blank to skip"></label>
+        <p class="sub">GPS helps identify bends and steady stretches. Start while parked.</p>
+      </div>
+      <p id="setupWarning" role="alert" class="hidden"></p>
       <button type="button" id="btnSetupGarage" class="nav-row-btn" aria-label="Edit vehicle and loadout epoch in Garage">
         <span class="row-tight" style="min-width:0; gap:12px;">
           <span class="nav-ico-tile" aria-hidden="true">
@@ -105,7 +111,7 @@
           </span>
           <span class="nav-row-text">
             <span class="nav-row-title">Vehicle &amp; Setup</span>
-            <span id="setupGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+            <span id="setupGarageLabel" class="nav-row-sub">Choose a vehicle</span>
           </span>
         </span>
         <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
@@ -127,9 +133,9 @@
         </div>
         <p id="mountTip" class="placement-tip">Flat, screen-up, top forward. Best for full 1–20 Hz suspension &amp; tyre comparison.</p>
         <label class="placement-check">
-          <span>Rigid flat mount confirmed</span>
+          <span>I secured the phone on a rigid mount</span>
           <span class="tile-switch" aria-hidden="true"></span>
-          <input type="checkbox" id="chkMount" checked />
+          <input type="checkbox" id="chkMount" />
         </label>
       </div>
 
@@ -486,6 +492,7 @@
           </div>
         </div>
 
+        <div class="beta-panel" id="tripSummary" aria-live="polite"></div>
         <div id="revVerdictCard" class="verdict-card verdict-calm">
           <div class="row-between" style="flex-wrap:wrap;">
             <strong id="revVerdictHeadline" class="verdict-headline">Analyzing your ride…</strong>
@@ -518,9 +525,20 @@
 
         <div class="feedback-box">
           <div class="row-between">
-            <div class="audit-title">How did the passenger feel?</div>
-            <button type="button" class="btn-mini" id="skipRecall">Show scores</button>
+            <div class="audit-title">How comfortable was the ride?</div>
+            <button type="button" class="btn-mini" id="skipRecall">Skip &amp; show scores</button>
           </div>
+          <div class="beta-panel">
+            <label>Comfort · optional<select id="comfortValue" class="text-input">
+              <option value="">Unrated</option><option value="1">1 · Very uncomfortable</option><option value="2">2 · Uncomfortable</option>
+              <option value="3">3 · Neutral</option><option value="4">4 · Comfortable</option><option value="5">5 · Very comfortable</option>
+            </select></label>
+            <label>Reported by<select id="comfortReporter" class="text-input"><option value="unknown">Unspecified</option><option value="passenger">Passenger</option><option value="observer">Observer</option></select></label>
+            <button id="saveComfort" class="btn-secondary">Save comfort</button>
+            <button id="clearComfort" class="btn-mini">Clear comfort</button>
+            <small id="comfortStatus" role="status"></small>
+          </div>
+          <strong class="motion-only">Did anyone feel queasy?</strong>
           <div class="mode-grid" id="ratingGroup">
             <button type="button" class="rate-btn" data-rate="fine">Fine</button>
             <button type="button" class="rate-btn" data-rate="queasy">Queasy</button>
@@ -540,7 +558,7 @@
               <div class="sub">The map below follows the slider. An approximate time is fine.</div>
             </div>
             <div class="row-tight"><button type="button" class="btn-secondary" id="saveRecall">Save notes</button>
-            <button type="button" class="btn-mini" id="clearRecall">Clear feedback</button></div>
+            <button type="button" class="btn-mini" id="clearRecall">Clear symptoms</button></div>
             <div id="recStatus" class="sub" role="status"></div>
           </details>
           <div class="row-2" style="margin-top:8px;">
@@ -787,6 +805,7 @@
         <select id="labJourneySel" class="pb-select" aria-label="Choose journey for Lab" style="max-width:260px;"></select>
       </div>
 
+      <button id="labSegments" class="btn-secondary">Road segments →</button>
       <details class="acc-box" id="labSpectrum"></details>
       <div class="lab-charts-grid">
         <div class="audit-box">
@@ -893,11 +912,12 @@
       <div class="row-between" style="flex-wrap:wrap; gap:8px;">
         <div>
           <h1>Garage</h1>
-          <p class="sub">Multi-car comfort stat cards &amp; Loadouts (stored locally)</p>
+          <p class="sub">Select the vehicle for your next recording.</p>
         </div>
         <button type="button" id="btnAddCar" class="btn-mini">+ Add Car</button>
       </div>
 
+      <button id="returnToTrip" class="btn-secondary">← Return to journey</button>
       <div id="garCarChips" class="car-chips"></div>
       <div id="garDiscoveredRow" class="car-chips hidden"></div>
 
@@ -915,10 +935,10 @@
           </button>
           <div class="stat-card-id">
             <div class="stat-card-title-row">
-              <h2 id="garCardName" class="stat-card-name">BYD M6</h2>
+              <h2 id="garCardName" class="stat-card-name">My car</h2>
               <button type="button" id="garCardConf" class="pill pill-tap" data-gar-info="confidence" aria-label="Data coverage details">Provisional</button>
             </div>
-            <div id="garCardSpec" class="stat-card-spec">EV · 225/55 R17 · 260 kPa</div>
+            <div id="garCardSpec" class="stat-card-spec">Ride comfort · phone estimates</div>
             <div id="garCardLoadout" class="stat-card-loadout">Loadout: Baseline Loadout</div>
           </div>
           <button type="button" class="stat-overall-box stat-overall-tap" data-gar-info="overall" aria-label="Overall Comfort score details">
@@ -928,6 +948,8 @@
         </div>
         <div id="garCardClass" class="stat-card-class">Calculating steady-cruise stats…</div>
         <div id="garCardBars" class="stat-bars"></div>
+        <button id="previewVehicle" class="btn-secondary" disabled>Preview anonymous card</button>
+        <button id="idleDetail" data-gar-info="idle" class="btn-mini" hidden></button>
         <div id="garRegimes" class="regime-section hidden" aria-label="Composure by speed band"></div>
         <div id="garReadiness" class="readiness-strip hidden" aria-label="Data coverage by driving band"></div>
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
@@ -961,8 +983,12 @@
         <div class="acc-body">
           <div class="form-stack">
             <div class="row-2">
-              <label class="cmp-lbl">Vehicle Name
-                <input id="garVehicle" type="text" class="text-input" placeholder="BYD M6" />
+              <label class="cmp-lbl">Brand<input id="garBrand" class="text-input" maxlength="60" placeholder="Optional"></label>
+              <label class="cmp-lbl">Model<input id="garModel" class="text-input" maxlength="80" placeholder="Optional"></label>
+            </div>
+            <div class="row-2">
+              <label class="cmp-lbl">Display name
+                <input id="garVehicle" type="text" class="text-input" placeholder="Optional nickname" />
               </label>
               <label class="cmp-lbl">Powertrain
                 <select id="garPowertrain" class="text-input">
@@ -1007,6 +1033,13 @@
         <p class="sub">Vehicle setup, display preferences, sensitivity &amp; local storage</p>
       </div>
 
+      <div class="beta-panel">
+        <h2>Ride experience</h2>
+        <label>Detail level<select id="experienceDetail" class="text-input"><option value="casual">Casual</option><option value="advanced">Advanced</option></select></label>
+        <p class="sub">Advanced adds sensor diagnostics and frequency charts. Both use the same measurements.</p>
+        <label class="check-inline"><input type="checkbox" id="motionFocus"> Investigate motion sickness</label>
+        <p class="sub">Show passenger tags, symptom timing and motion before discomfort.</p>
+      </div>
       <div class="section-kicker">Vehicle &amp; Device</div>
       <div class="stack-sm">
         <button type="button" id="btnSettingsGarage" class="nav-row-btn">
@@ -1016,7 +1049,7 @@
             </span>
             <span class="nav-row-text">
               <span class="nav-row-title">Vehicle &amp; Garage</span>
-              <span id="settingsGarageLabel" class="nav-row-sub">BYD M6 · Baseline Setup</span>
+              <span id="settingsGarageLabel" class="nav-row-sub">Choose a vehicle</span>
             </span>
           </span>
           <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
@@ -1227,9 +1260,9 @@
       <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
       <span>Journeys</span>
     </button>
-    <button type="button" class="nav-btn" data-nav="segments">
-      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>
-      <span>Segments</span>
+    <button type="button" class="nav-btn" data-nav="garage">
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12M7 21V11h10v10M7 15h10M7 19h10"/></svg>
+      <span>Garage</span>
     </button>
     <button type="button" class="nav-btn" data-nav="lab">
       <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
@@ -1396,5 +1429,15 @@
   </div>
 
   <script type="module" src="./app.js"></script>
+  <dialog id="vehiclePreview" aria-label="Private card preview">
+    <div class="beta-panel">
+      <canvas id="vehicleCanvas" aria-label="Generic car and ride comfort scores"></canvas>
+      <p class="sub">Scores and ride count only. Your name, car details, photos, routes and passenger notes stay here.</p>
+      <button id="sendVehicle" class="btn-primary">Share image</button>
+      <button id="downloadVehicle" class="btn-secondary">Download PNG</button>
+      <button id="closeVehicle" class="btn-secondary">Cancel</button>
+      <small id="vehicleStatus" role="status"></small>
+    </div>
+  </dialog>
 </body>
 </html>

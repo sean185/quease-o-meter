@@ -145,3 +145,11 @@ The card should make choosing between cars feel tangible. Price, dimensions and 
 **Local v100 development · Accepted.** The owner wants to evaluate the major update before deciding whether to push. Keep development, commits and review on local branches. Do not push any branch, merge into main, open remote PRs or run a deployment until explicitly approved. This supersedes earlier push requests for previous releases.
 
 **Check** — Serve only the PWA directory on loopback with `python -m http.server 8100 --bind 127.0.0.1 --directory pwa`. Use a separate test profile for upgrade fixtures. Review the [acceptance results](implementation/acceptance-tests.md) and outstanding physical-device limitations before the release decision.
+
+### P07
+
+**Family beta screens · Accepted locally.** The owner approved A–E for a local trial so a first-time family tester can review ride comfort without disclosing symptoms. Start clean installs in Casual with motion focus off. Preserve Advanced and motion focus for returning users. Optional five-point comfort and symptom timing are independent. Keep Experimental separate. Add Garage to the five tabs and move Segments into Lab. Keep old routes usable.
+
+Offer optional Brand and Model alongside a display name. Preserve legacy labels and stable local links. Show the preceding stretch when a passenger supplies timing. Keep the pooled card distinct, with restrained bars and a reviewed, anonymous image. The owner approved a private preview. Omitting all optional identity from this first export is an implementation choice.
+
+**Check** — Follow [T01–T09](implementation/acceptance-tests.md). No scoring formula change. [P06](#p06) still controls publication. See the [current product](product.md#local-family-beta).

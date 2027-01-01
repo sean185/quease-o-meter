@@ -1,4 +1,4 @@
-const APP_VERSION = 'v99';
+const APP_VERSION = 'v100-dev4';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const STATIC_DATA_CACHE = 'queaseometer-static-v1';
 const MAP_TILE_CACHE = 'queaseometer-tiles-v1';
@@ -19,6 +19,12 @@ const CORE_ASSETS = [
   './spectra.js',
   './spectrum-view.js',
   './passenger.js',
+  './experience.js',
+  './journey-summary.js',
+  './vehicle-png.js',
+  './trip-evidence.js',
+  './vehicle-match.js',
+  './share-fields.js',
   './manifest.webmanifest'
 ];
 

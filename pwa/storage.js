@@ -331,7 +331,8 @@ export function normalizeGarageState(raw) {
     const activeLo = c.active_loadout_id || c.active_epoch_id || loadouts[0].epoch_id;
     return {
       car_id: c.car_id || `car_${idx}_${Date.now().toString(36)}`,
-      vehicle_name: c.vehicle_name || 'BYD M6',
+      vehicle_name: c.vehicle_name || '',
+      brand: c.brand || '', model: c.model || '',
       powertrain: c.powertrain || 'EV',
       mount_placement: c.mount_placement || 'console_rigid',
       tyre_size: c.tyre_size || '',
@@ -350,12 +351,13 @@ export function normalizeGarageState(raw) {
     const activeLo = base.active_epoch_id || legacyLoadouts[0].epoch_id;
     cars = [{
       car_id: 'car_default',
-      vehicle_name: base.vehicle_name || 'BYD M6',
+      vehicle_name: base.vehicle_name || '',
+      brand: base.brand || '', model: base.model || '',
       powertrain: base.powertrain || 'EV',
       mount_placement: base.mount_placement || 'console_rigid',
-      tyre_size: base.tyre_size ?? '225/55 R17',
-      tyre_pressure_kpa: base.tyre_pressure_kpa ?? 260,
-      load_note: base.load_note ?? 'Solo',
+      tyre_size: base.tyre_size ?? '',
+      tyre_pressure_kpa: base.tyre_pressure_kpa ?? null,
+      load_note: base.load_note ?? '',
       avatar_data_url: base.avatar_data_url || null,
       loadouts: legacyLoadouts,
       active_loadout_id: legacyLoadouts.some((l) => l.epoch_id === activeLo) ? activeLo : legacyLoadouts[0].epoch_id

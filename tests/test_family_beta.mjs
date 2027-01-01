@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
+import { normalizeGarageState } from '../pwa/storage.js';
+import { journeySummary } from '../pwa/journey-summary.js';
+import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip } from '../pwa/zip-export.js';
+
+test('T01 defaults, invalid settings and explicit false values survive two boots', () => {
+  for (const returning of [false,true]) {
+    for (const old of [null, 'broken', {version:1,detail:'bad',motionFocus:'false'}]) {
+      const prefs = resolveExperience(old,returning);
+      assert.equal(prefs.detail,returning ? 'advanced' : 'casual');
+      assert.equal(prefs.motionFocus,returning);
+      assert.deepEqual(resolveExperience(resolveExperience(prefs,true),true),prefs);
+    }
+  }
+});
+
+test('T02 neutral Garage and multiword optional identity survive storage normalization', () => {
+  assert.equal(normalizeGarageState(null).vehicle_name,'');
+  const raw = {cars:[{vehicle_name:'Old label',brand:'Land Rover',model:'Range Rover Sport'}]};
+  const once = normalizeGarageState(raw);
+  const twice = normalizeGarageState(once);
+  assert.deepEqual(twice,once);
+  assert.equal(twice.cars[0].model,'Range Rover Sport');
+  assert.equal(twice.vehicle_name,'Old label');
+});
+
+const data = {
+  journey:{mode:'car',duration_s:180,passenger_recall:{timing:'interval',from:150,to:165}},
+  events:[{t:2,type:'surge'},{t:55,type:'bump'},{t:150,type:'bump'}],
+  timeline:Array.from({length:181},(_,t)=>({t,nausea_proxy:30}))
+};
+
+test('T03 all eight combinations preserve evidence and stored data', () => {
+  const before = structuredClone(data);
+  const expected = journeySummary(data,false).rows;
+  for (const detail of ['advanced','casual']) for (const motionFocus of [false,true]) {
+    for (const experimental of [false,true]) {
+      const view = visibility({detail,motionFocus,experimental},'car');
+      assert.equal(view.advanced,detail === 'advanced');
+      assert.equal(view.motion,motionFocus);
+      const summary = journeySummary(data,view.motion);
+      assert.deepEqual(summary.rows,expected);
+      assert.equal(summary.replay !== null,motionFocus);
+    }
+  }
+  assert.deepEqual(data,before);
+});
+
+test('T04 comfort is independent of symptoms and excluded from journey exports', async () => {
+  for (const v of [0,6,2.5,null,'3']) assert.equal(comfortFeedback(v,'observer'),null);
+  const j = {journey_id:'test',mode:'car',started_at_iso:'2020-01-01T00:00:00Z',
+    passenger_rating:'queasy',comfort_feedback:comfortFeedback(5,'observer')};
+  assert.equal(j.comfort_feedback.value,5);
+  assert.ok(!JSON.stringify(buildPrivacySafeSummary(j,null,null)).includes('comfort_feedback'));
+  const blob = buildSensorLoggerZip(j,{accel:Array.from({length:12},(_,t)=>({t,x:1,y:2,z:3})),gravity:[],gyro:[],loc:[],mic:[]});
+  const parsed = await parseJourneyZip(await blob.arrayBuffer());
+  assert.ok(!JSON.stringify(parsed).includes('comfort_feedback'));
+});
+
+test('T05 recall uses earliest bound and excludes later events, flags gaps', () => {
+  const summary = journeySummary(data,true);
+  assert.equal(summary.from,30);
+  assert.deepEqual(summary.observed,[data.events[1]]);
+  assert.equal(summary.replay.q120,30);
+  const sparse = journeySummary({...data,timeline:data.timeline.slice(100)},true);
+  assert.equal(sparse.replay.q120,null);
+  assert.deepEqual(sparse.replay.profiles,[]);
+  assert.equal(journeySummary({...data,journey:{mode:'train'}},true).from,null);
+});

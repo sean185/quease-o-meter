@@ -1,3 +1,8 @@
+import { loadExperience, visibility, comfortFeedback } from './experience.js';
+import { matchLocalCar } from './vehicle-match.js';
+import { renderJourneySummary } from './journey-summary.js';
+import { shareFields } from './share-fields.js';
+import { drawVehicle } from './vehicle-png.js';
 import { explorer } from './spectrum-view.js';
 import { normalizeRecall, passengerReplay } from './passenger.js';
 import {
@@ -157,7 +162,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v99', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev4', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -681,7 +686,7 @@ if (colorSchemeMq && colorSchemeMq.addEventListener) {
   });
 }
 
-const SUB_PAGES = new Set(['review', 'compare', 'garage', 'calibrate']);
+const SUB_PAGES = new Set(['review', 'compare', 'segments', 'calibrate']);
 
 function syncBottomNav(name, prevView = currentView) {
   const nav = $('bottomNav');
@@ -689,7 +694,7 @@ function syncBottomNav(name, prevView = currentView) {
   nav.classList.toggle('hidden', name === 'hud');
   const activeKey = (name === 'review' || name === 'compare')
     ? 'journeys'
-    : (name === 'calibrate' ? 'setup' : (name === 'garage' ? (prevView === 'setup' ? 'setup' : 'settings') : name));
+    : (name === 'calibrate' ? 'setup' : (name === 'segments' ? 'lab' : name));
   nav.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.nav === activeKey));
   document.querySelectorAll('#navRail .rail-btn').forEach((b) => b.classList.toggle('active', b.dataset.rail === activeKey || b.dataset.rail === name));
   const isSub = SUB_PAGES.has(name);
@@ -718,6 +723,7 @@ function loadLastView() {
 
 function showView(name, { push = true, journeyId = null } = {}) {
   const prevView = currentView;
+  if (name !== 'review') reviewReqId++;
   if (currentView === 'review' && name !== 'review') stopPlayback();
   Object.entries(views).forEach(([k, el]) => el.classList.toggle('hidden', k !== name));
   currentView = name;
@@ -758,6 +764,7 @@ window.addEventListener('popstate', async (ev) => {
   try {
     if (target === 'review' && ev.state?.journeyId) {
       await openReview(ev.state.journeyId);
+      if (ev.state.journeyId === activeReviewId) seekPlaybackToTime(ev.state.playhead);
     } else if (target === 'compare') {
       await openCompareView();
     } else if (target === 'calibrate') {
@@ -772,7 +779,9 @@ window.addEventListener('popstate', async (ev) => {
       showView('lab', { push: false });
       await renderLabView();
     } else if (target === 'garage') {
-      await openGarageView(false);
+      const car = garageState.cars.find(c => c.car_id === ev.state?.linked);
+      if (car) showLinkedCar(car);
+      else await openGarageView(false);
     } else if (target === 'settings') {
       await openSettingsView(false);
     } else {
@@ -1175,8 +1184,8 @@ async function renderSavedList() {
             ${j.mode === 'car' && j.vehicle_name
               ? `<span class="journey-veh-tag">${escapeHtml(j.vehicle_name)}</span>`
               : `<span class="journey-mode-tag">${j.mode.toUpperCase()}</span>`}
-            <span class="pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
-            ${j.passenger_rating ? `<span class="journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
+            <span class="motion-only pill ${verdictPillCls}">${escapeHtml(vInfo.badge)}</span>
+            ${j.passenger_rating ? `<span class="motion-only journey-mode-tag">${escapeHtml(j.passenger_rating)}</span>` : ''}
           </div>
         </div>
         ${noteText ? `<div class="journey-note-line">${escapeHtml(noteText)}</div>` : ''}
@@ -1184,7 +1193,7 @@ async function renderSavedList() {
           <div class="journey-stat"><span class="journey-stat-lbl">Duration</span><strong class="mono">${dur}</strong></div>
           <div class="journey-stat"><span class="journey-stat-lbl">Calm</span><strong class="mono ${calmToneCls}">${calmPct}%</strong></div>
           <div class="journey-stat"><span class="journey-stat-lbl">P50 Q</span><strong class="mono ${p50ToneCls}">${p50Score}</strong></div>
-          <div class="journey-stat"><span class="journey-stat-lbl">Isolation</span><strong class="mono ${isoToneCls}">${isoScore != null ? isoScore : '--'}</strong></div>
+          <div class="journey-stat"><span class="journey-stat-lbl">Refinement</span><strong class="mono ${isoToneCls}">${isoScore != null ? isoScore : '--'}</strong></div>
         </div>
       </div>`;
 
@@ -1816,7 +1825,7 @@ function startGps(s) {
     (err) => {
       $('hudGps').textContent = 'GPS GAP';
       $('hudGps').className = 'badge badge-warn';
-      if (err.code === 1) showHudError('Location permission denied.');
+      if (err.code === 1) showHudError('GPS denied. Motion can still record, but route and speed-based scores need GPS.');
     },
     { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
   );
@@ -1885,6 +1894,31 @@ async function beginRecording({ simulator = false } = {}) {
     const perm = await requestIosMotionPermissionIfNeeded();
     if (!perm.ok) iosPermErr = perm.reason;
   }
+  if (iosPermErr) {
+    $('setupWarning').textContent = iosPermErr + ' Disable motion to record other selected sensors.';
+    $('setupWarning').classList.remove('hidden');
+    return;
+  }
+  if (sensorsEnabled.gps && navigator.permissions?.query) {
+    const permission = await navigator.permissions.query({name:'geolocation'}).catch(() => null);
+    if (permission?.state === 'denied') {
+      $('setupWarning').textContent = 'GPS is blocked. Turn GPS off below to record motion without a route or speed-based scores.';
+      $('setupWarning').classList.remove('hidden');
+      $('setupWarning').scrollIntoView({block:'center'});
+      return;
+    }
+  }
+  $('setupWarning').classList.add('hidden');
+  if (!experience.onboardingComplete && !simulator) {
+    const name = $('firstName').value.trim();
+    if (name && selectedMode === 'car' && !getActiveCar().vehicle_name) {
+      getActiveCar().vehicle_name = name;
+      garageState = await saveGarageState(garageState);
+      updateGarageSummaries();
+    }
+    $('firstName').value = '';
+    await setExperience({onboardingComplete:true});
+  }
   await requestPersistence();
 
   const now = new Date();
@@ -1892,7 +1926,7 @@ async function beginRecording({ simulator = false } = {}) {
   const s = {
     journeyId,
     mode: selectedMode,
-    mountConfirmed: $('chkMount').checked,
+    mountConfirmed: selectedMode === 'car' && !$('chkMount').disabled && $('chkMount').checked,
     sensorsEnabled,
     startedAtIso: now.toISOString(),
     t0EpochMs: now.getTime(),
@@ -1942,6 +1976,7 @@ async function beginRecording({ simulator = false } = {}) {
     source: simulator ? 'simulator' : 'live'
   };
   activeSession = s;
+  $('chkMount').checked = false;
   stopArmed = false;
   cancelArmed = false;
   $('btnStop').textContent = 'Stop & Save Recording';
@@ -1974,8 +2009,7 @@ async function beginRecording({ simulator = false } = {}) {
     $('hudGps').className = sensorsEnabled.gps ? 'badge badge-ok' : 'badge badge-muted';
     if (sensorsEnabled.mic) $('hudMic').className = 'badge badge-ok';
   } else {
-    if (iosPermErr) showHudError(iosPermErr);
-    else await startImu(s);
+    await startImu(s);
     startGps(s);
     await startMic(s);
   }
@@ -2061,6 +2095,7 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
     duration_s: durationS,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     mount_confirmed: s.mountConfirmed,
+    mount_confirmation_source: 'manual',
     mount_placement: $('selPlacement')?.value || garageState?.mount_placement || 'console_rigid',
     powertrain: garageState?.powertrain || 'EV',
     tyre_size: garageState?.tyre_size || '',
@@ -2068,7 +2103,8 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
     sensors_enabled: s.sensorsEnabled,
     meter_config: { ...meterConfig },
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
-    vehicle_name: garageState?.vehicle_name || 'BYD M6',
+    vehicle_name: s.mode === 'car' ? garageState?.vehicle_name || '' : '',
+    car_id: s.mode === 'car' && garageState?.vehicle_name ? garageState.active_car_id : null,
     stream_stats: {
       accel: finalizeStreamStats(s.streamStats.accel),
       gravity: finalizeStreamStats(s.streamStats.gravity),
@@ -2438,22 +2474,24 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   ctx.restore();
 
   // 8. Dashed cumulative Buildup % curve (recomputed with active sensitivity)
-  const loads = pbState.buildup && pbState.buildup.length === timeline.length
-    ? pbState.buildup
-    : timeline.map((p) => p.puke_load_pct || 0);
-  const peakLoad = maxOf(loads, 100);
-  const yLoad = (v) => pad.t + ph - (Math.min(peakLoad, v) / peakLoad) * ph;
-  ctx.save();
-  ctx.strokeStyle = cssVar('--rough');
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([5, 4]);
-  ctx.beginPath();
-  timeline.forEach((p, i) => {
-    const x = xOf(p.t), y = yLoad(loads[i] || 0);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-  ctx.restore();
+  if (experience?.motionFocus) {
+    const loads = pbState.buildup && pbState.buildup.length === timeline.length
+      ? pbState.buildup
+      : timeline.map((p) => p.puke_load_pct || 0);
+    const peakLoad = maxOf(loads, 100);
+    const yLoad = (v) => pad.t + ph - (Math.min(peakLoad, v) / peakLoad) * ph;
+    ctx.save();
+    ctx.strokeStyle = cssVar('--rough');
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    timeline.forEach((p, i) => {
+      const x = xOf(p.t), y = yLoad(loads[i] || 0);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // 9. ALL detected event markers (bump ▲, surge ◆, qpeak ▼) + user marks ●
   for (const e of (events || [])) {
@@ -2783,11 +2821,15 @@ async function stepReviewJourney(delta) {
 
 async function openReview(journeyId, { push = true, feedbackFirst = false } = {}) {
   const reqId = ++reviewReqId;
+  $('tripSummary').textContent = 'Checking this journey…';
+  $('view-review').classList.add('loading-trip');
   const { journey, timeline } = await getJourney(journeyId);
-  if (!journey || reqId !== reviewReqId) return;
+  if (reqId !== reviewReqId) return;
+  if (!journey) { showView('journeys', {push:false}); await renderSavedList(); return; }
   const allList = await listJourneys();
   if (reqId !== reviewReqId) return;
   reviewJourneyOrder = allList.map((j) => j.journey_id);
+  lastReviewData = null;
   activeReviewId = journeyId;
   const legacy = journey.raw_imu_archived && journey.archived_fingerprint?.metric_version !== 2;
   if (legacy) {
@@ -2796,6 +2838,9 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   }
   reviewSpectrum.set([journeyId],['Journey']);
   setRecall(journey);
+  showComfort(journey);
+  $('skipRecall').textContent = 'Skip & show scores';
+  $('revVehicleSel').closest('label').hidden = journey.mode !== 'car';
   $('view-review').classList.toggle('feedback-first',feedbackFirst);
   syncReviewPager();
   $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · ${journey.source}`;
@@ -2821,24 +2866,13 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   $('revNote').value = journey.notes || '';
   const vehSel = $('revVehicleSel');
   if (vehSel) {
-    const names = [];
-    const seen = new Set();
-    const addName = (n) => {
-      const t = (n || '').trim();
-      if (!t) return;
-      const key = t.toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      names.push(t);
-    };
-    for (const c of (garageState?.cars || [])) addName(c.vehicle_name);
-    addName(journey.vehicle_name);
-    if (!names.length) addName('BYD M6');
-    const curName = (journey.vehicle_name || names[0]).trim();
-    vehSel.innerHTML = names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')
-      + '<option value="__custom__">+ Custom vehicle…</option>';
-    const matched = names.find((n) => n.toLowerCase() === curName.toLowerCase());
-    vehSel.value = matched || names[0];
+    const cars = garageState.cars;
+    const linked = matchLocalCar(journey,cars);
+    vehSel.replaceChildren(new Option('Unassigned',''));
+    if (!linked && journey.vehicle_name) vehSel.add(new Option(journey.vehicle_name + ' · unlinked','__legacy__'));
+    for (const car of cars) if (car.vehicle_name) vehSel.add(new Option(carLabel(car),car.car_id));
+    vehSel.add(new Option('+ Custom vehicle…','__custom__'));
+    vehSel.value = linked?.car_id || (journey.vehicle_name ? '__legacy__' : '');
   }
   $('exportMsg').classList.add('hidden');
   $('shareCardMsg')?.classList.add('hidden');
@@ -2904,6 +2938,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
       isoEl.textContent = rideIso?.available ? `${rideIso.score}` : '--';
       isoEl.className = `kpi-val mono ${rideIso?.available ? `text-${rideIso.tone}` : ''}`;
     }
+    refreshTripSummary();
     renderReviewEvents(journey.archived_events || []);
     renderReviewVib({ available: false, reason: 'Raw IMU archived to save space (1 Hz timeline & map preserved).' });
     return;
@@ -3022,6 +3057,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
 
   lastReviewData = { journey, loc, cleanLoc, mapFit, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
   renderPlaybackFrame();
+  refreshTripSummary();
   renderReviewEvents(events);
   renderReviewVib(vib);
 }
@@ -3119,11 +3155,12 @@ function updateHomeCalibBadge() {
 
 function updateGarageSummaries() {
   if (!garageState) return;
-  const veh = garageState.vehicle_name || 'BYD M6';
+  const veh = garageState.vehicle_name || 'Choose a vehicle';
+  applyExperience();
   const ep = (garageState.epochs || []).find((e) => e.epoch_id === garageState.active_epoch_id);
   const epLbl = ep ? ep.label : 'Baseline Setup';
   const kpa = garageState.tyre_pressure_kpa ? ` · ${garageState.tyre_pressure_kpa} kPa` : '';
-  const summary = `${veh} · ${epLbl}${kpa}`;
+  const summary = garageState.vehicle_name ? `${veh} · ${epLbl}${kpa}` : veh;
   if ($('setupGarageLabel')) $('setupGarageLabel').textContent = summary;
   if ($('settingsGarageLabel')) $('settingsGarageLabel').textContent = summary;
 }
@@ -4005,6 +4042,8 @@ function getActiveCar() {
 
 function populateGarageForm(car) {
   if (!car) return;
+  $('garBrand').value = car.brand || '';
+  $('garModel').value = car.model || '';
   $('garVehicle').value = car.vehicle_name || '';
   if ($('garPowertrain')) $('garPowertrain').value = car.powertrain || 'EV';
   if ($('garPlacement')) $('garPlacement').value = car.mount_placement || 'console_rigid';
@@ -4044,11 +4083,15 @@ function renderGarageCarChips(allJourneys = []) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `car-chip ${car.car_id === activeId ? 'active' : ''}`;
-    btn.textContent = car.vehicle_name || 'Unnamed Car';
+    btn.textContent = carLabel(car);
     btn.addEventListener('click', async () => {
       if (garageState.active_car_id === car.car_id) return;
       garageState.active_car_id = car.car_id;
       garageState = await saveGarageState(garageState);
+      if (selectedMode === 'car' && PLACEMENT_HINTS[getActiveCar().mount_placement]) $('mountTip').innerHTML = PLACEMENT_HINTS[getActiveCar().mount_placement];
+      $('selPlacement').value = getActiveCar().mount_placement;
+      $('chkMount').checked = false;
+      $('chkMount').disabled = !['console_rigid','dash_vent'].includes($('selPlacement').value);
       populateGarageForm(getActiveCar());
       renderGarageCarChips(allJourneys);
       renderGarageEpochs();
@@ -4064,6 +4107,7 @@ function renderGarageCarChips(allJourneys = []) {
     const known = new Set(garageState.cars.map((c) => (c.vehicle_name || '').trim().toLowerCase()));
     const missing = [];
     for (const j of allJourneys) {
+      if (j.is_sample || j.mode !== 'car' || j.car_id) continue;
       const vn = (j.vehicle_name || '').trim();
       if (vn && !known.has(vn.toLowerCase()) && !missing.some((m) => m.toLowerCase() === vn.toLowerCase())) {
         missing.push(vn);
@@ -4108,18 +4152,23 @@ let lastGarageCard = null;
 
 function paintGarageStatCard(card) {
   lastGarageCard = card;
+  $('previewVehicle').disabled = !card.available;
   $('garCardConf').textContent = card.confidence.label;
-  $('garCardConf').className = `pill pill-tap ${card.confidence.tier === 'verified' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
+  $('garCardConf').className = `pill pill-tap ${card.confidence.tier === 'pooled' ? 'pill-ok' : (card.confidence.tier === 'none' ? '' : 'pill-watch')}`;
   $('garCardOverall').textContent = card.overall != null ? `${card.overall}` : '--';
   $('garCardClass').textContent = card.available
-    ? card.car_class
+    ? (card.confidence.tier === 'pooled' ? 'Pooled ride comfort' : 'Provisional · limited evidence')
     : (card.n_excluded_loose > 0
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Record or tag a rigid-mount ride for this car to generate its Comfort Stat Card.');
 
+  if (card.legacyMount && card.available) $('garCardClass').textContent += ' · Some mount settings may have been preselected';
   if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
+  const stationary = card.stats.find(st => st.id === 'idle');
+  $('idleDetail').textContent = stationary?.score != null ? 'Idle Serenity · ' + stationary.score + ' / 100' : 'Idle Serenity · needs stopped windows';
+  $('idleDetail').hidden = !card.available;
   if (card.stats.length) {
-    $('garCardBars').innerHTML = card.stats.map((st) => {
+    $('garCardBars').innerHTML = card.stats.filter(st => ['composure','corner','isolation'].includes(st.id)).map((st) => {
       if (st.locked) {
         return `
           <button type="button" class="stat-bar-row stat-bar-tap stat-bar-locked" data-gar-info="${st.id}">
@@ -4128,10 +4177,10 @@ function paintGarageStatCard(card) {
               <span class="mono muted">🔒 Locked</span>
             </div>
             <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-locked" style="width:0%"></div></div>
-            <div class="stat-bar-sub">${st.detail}</div>
+            <div class="stat-bar-sub">${escapeHtml(st.detail.replace('1 rides','1 ride'))}</div>
           </button>`;
       }
-      const w = st.score != null ? Math.max(4, Math.min(100, st.score)) : 0;
+      const w = st.score != null ? Math.max(0, Math.min(100, st.score)) : 0;
       return `
         <button type="button" class="stat-bar-row stat-bar-tap" data-gar-info="${st.id}">
           <div class="stat-bar-top">
@@ -4139,7 +4188,7 @@ function paintGarageStatCard(card) {
             <span class="mono stat-bar-num text-${st.tone}">${st.score != null ? st.score : '--'}</span>
           </div>
           <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-${st.tone}" style="width:${w}%"></div></div>
-          <div class="stat-bar-sub">${st.detail}</div>
+          <div class="stat-bar-sub">${escapeHtml(st.detail.replace('1 rides','1 ride'))}</div>
         </button>`;
     }).join('');
   } else {
@@ -4264,25 +4313,32 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
 async function renderGarageStatCard(car, allJourneys = null) {
   if (!car) return;
   const reqId = ++garageCardReqId;
-  const activeLo = (car.loadouts || []).find((l) => l.epoch_id === car.active_loadout_id);
-  $('garCardName').textContent = car.vehicle_name || 'Unnamed Car';
-  const specParts = [
-    car.powertrain || 'EV',
-    car.tyre_size || null,
-    car.tyre_pressure_kpa ? `${car.tyre_pressure_kpa} kPa` : null
-  ].filter(Boolean);
-  $('garCardSpec').textContent = specParts.join(' · ');
-  $('garCardLoadout').textContent = `Loadout: ${activeLo ? activeLo.label : 'Stock Loadout'}`;
+  $('garCardName').textContent = carLabel(car);
+  lastGarageCard = null;
+  $('idleDetail').hidden = true;
+  $('previewVehicle').disabled = true;
+  $('garCardBars').replaceChildren();
+  $('garCardOverall').textContent = '—';
+  $('garCardClass').textContent = 'Checking eligible rides…';
+  $('garCardConf').textContent = 'Loading';
+  $('garCardFooter').textContent = '';
+  $('garRegimes').classList.add('hidden');
+  $('garReadiness').classList.add('hidden');
+  const identity = [car.brand,car.model].filter(Boolean).join(' ');
+  $('garCardSpec').textContent = identity && identity !== car.vehicle_name ? identity : 'Ride comfort · phone estimates';
 
   const list = allJourneys || await listJourneys();
   if (reqId !== garageCardReqId) return;
-  const targetName = (car.vehicle_name || '').trim().toLowerCase();
-  const matching = list.filter((j) => j.mode === 'car' && !j.is_sample && (j.vehicle_name || '').trim().toLowerCase() === targetName).slice(0, 20);
-  const sig = 'passenger-v1|' + matching.map((j) => `${j.journey_id}:${j.mount_placement || car.mount_placement || 'console_rigid'}:${j.raw_imu_archived ? 1 : 0}`).join('|');
+  const targetName = 'local:' + car.car_id;
+  const matching = list.filter(j => matchLocalCar(j, garageState.cars)?.car_id === car.car_id &&
+    !j.in_progress && !j.interrupted && j.source !== 'pwa_simulator' && j.mount_confirmed === true &&
+    ['console_rigid','dash_vent'].includes(j.mount_placement)).slice(0, 20);
+  const sig = 'fixed-v4|' + matching.map(j => [j.journey_id,j.mount_placement,j.raw_imu_archived].join(':')).join('|');
 
   if (!garageCardCacheMem) {
     garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
   }
+  if (reqId !== garageCardReqId) return;
   const cached = garageCardCacheMem[targetName];
   if (cached && cached.sig === sig && cached.card) {
     paintGarageStatCard(cached.card);
@@ -4303,7 +4359,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
     if (reqId !== garageCardReqId) return;
     if (j.raw_imu_archived) {
       const stored = j.archived_garage || j.archived_fingerprint;
-      if (stored?.metric_version === 2 && stored.target_fs_hz === 40) fps.push(stored);
+      if (stored?.metric_version === 2 && stored.target_fs_hz === 40 && stored.mount_placement === j.mount_placement) fps.push(stored);
       else legacyCount++;
       continue;
     }
@@ -4319,6 +4375,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   if (reqId !== garageCardReqId) return;
 
   const card = computeVehicleStatCard(fps);
+  card.legacyMount = matching.some(j => j.mount_confirmation_source !== 'manual');
   card.legacyCount=legacyCount;
   garageCardCacheMem[targetName] = { sig, card };
   savePref('garageStatCardCache_v10', garageCardCacheMem).catch(() => {});
@@ -4329,6 +4386,12 @@ async function openGarageView(push = true) {
   garageState = await getGarageState();
   updateGarageSummaries();
   const car = getActiveCar();
+  $('view-garage').classList.remove('linked-car');
+  $('garAvatarBox').disabled = false;
+  $('selPlacement').value = car.mount_placement;
+  $('chkMount').checked = false;
+  $('chkMount').disabled = !['console_rigid','dash_vent'].includes(car.mount_placement);
+  if (selectedMode === 'car' && PLACEMENT_HINTS[car.mount_placement]) $('mountTip').innerHTML = PLACEMENT_HINTS[car.mount_placement];
   populateGarageForm(car);
   $('garMsg').classList.add('hidden');
   const allJourneys = await listJourneys();
@@ -4769,6 +4832,7 @@ window.addEventListener('pagehide', () => {
 // UI bindings
 document.querySelectorAll('.mode-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
+    $('chkMount').checked = false;
     selectedMode = btn.dataset.mode;
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
     $('btnSetupGarage')?.classList.toggle('hidden', selectedMode !== 'car');
@@ -4776,6 +4840,7 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
     $('mountTip').innerHTML = (selectedMode === 'car' && PLACEMENT_HINTS[pl])
       ? PLACEMENT_HINTS[pl]
       : (MOUNT_HINTS[selectedMode] || MOUNT_HINTS.car);
+    applyExperience();
     savePref('mode', selectedMode).catch(() => {});
   });
 });
@@ -4821,10 +4886,11 @@ $('selPlacement')?.addEventListener('change', async () => {
     $('mountTip').innerHTML = PLACEMENT_HINTS[pl];
   }
   const isRigid = pl === 'console_rigid' || pl === 'dash_vent';
-  $('chkMount').checked = isRigid;
+  $('chkMount').checked = false;
+  $('chkMount').disabled = !isRigid;
   if (!garageState) garageState = await getGarageState();
-  garageState.mount_placement = pl;
-  await saveGarageState(garageState);
+  getActiveCar().mount_placement = pl;
+  garageState = await saveGarageState(garageState);
 });
 $('btnPause').addEventListener('click', () => {
   if (!activeSession) return;
@@ -4916,6 +4982,7 @@ async function storeFeedback(patch){
   await updateJourneyFields(j.journey_id,patch);
   Object.assign(j,patch);
   if(j!==feedbackJourney)return;
+  if (!$('view-review').classList.contains('loading-trip')) refreshTripSummary();
   const saved=j.passenger_recall;
   $('recStatus').textContent=Number.isFinite(saved?.from) ? 'Saved · '+formatDuration(saved.from)+(saved.timing==='interval'?' to '+formatDuration(saved.to):'') : 'Saved on this device.';
   reviewSpectrum.set([j.journey_id],['Journey']);
@@ -4957,23 +5024,23 @@ document.querySelectorAll('.rate-btn').forEach(btn=>{
 $('revVehicleSel')?.addEventListener('change', async () => {
   if (!activeReviewId) return;
   const sel = $('revVehicleSel');
-  let v = sel.value;
-  if (v === '__custom__') {
-    const entered = window.prompt('Enter vehicle name for this ride (e.g. BYD Sealion 7):', lastReviewData?.journey?.vehicle_name || '');
-    if (!entered || !entered.trim()) {
-      sel.value = lastReviewData?.journey?.vehicle_name || sel.options[0]?.value || '';
-      return;
-    }
-    v = entered.trim();
-    const opt = document.createElement('option');
-    opt.value = v;
-    opt.textContent = v;
-    sel.insertBefore(opt, sel.lastElementChild);
-    sel.value = v;
+  const j = feedbackJourney;
+  if (sel.value === '__legacy__') return;
+  const car = garageState.cars.find(c => c.car_id === sel.value);
+  let v = car?.vehicle_name || '';
+  if (sel.value === '__custom__') {
+    v = window.prompt('Enter vehicle name for this ride',j.vehicle_name || '')?.trim();
+    if (!v) { sel.value = matchLocalCar(j,garageState.cars)?.car_id || ''; return; }
   }
   try {
-    await updateJourneyFields(activeReviewId, { vehicle_name: v });
-    if (lastReviewData?.journey) lastReviewData.journey.vehicle_name = v;
+    const patch = {vehicle_name:v,car_id:car?.car_id || null};
+    await updateJourneyFields(j.journey_id,patch);
+    if (j !== feedbackJourney) return;
+    Object.assign(j,patch);
+    sel.querySelector('[value="__legacy__"]')?.remove();
+    if (!car && v) sel.add(new Option(v + ' · unlinked','__legacy__'),1);
+    sel.value = car?.car_id || (v ? '__legacy__' : '');
+    if (!$('view-review').classList.contains('loading-trip')) refreshTripSummary();
     await renderSavedList();
     const msg = $('shareCardMsg');
     if (msg) {
@@ -5060,10 +5127,9 @@ $('btnRefreshSegs').addEventListener('click', renderSegmentsView);
 $('btnAddCar')?.addEventListener('click', async () => {
   if (!garageState) garageState = await getGarageState();
   const id = `car_${Date.now().toString(36)}`;
-  const n = (garageState.cars?.length || 1) + 1;
   garageState.cars.push({
     car_id: id,
-    vehicle_name: `Car ${n}`,
+    vehicle_name: '',
     powertrain: 'EV',
     mount_placement: 'console_rigid',
     tyre_size: '',
@@ -5076,8 +5142,8 @@ $('btnAddCar')?.addEventListener('click', async () => {
   garageState.active_car_id = id;
   garageState = await saveGarageState(garageState);
   await openGarageView(false);
-  $('garVehicle')?.focus();
-  $('garVehicle')?.select();
+  $('garBrand').closest('details').open = true;
+  $('garBrand').focus();
 });
 
 async function handleAvatarUpload(file) {
@@ -5163,7 +5229,14 @@ $('btnSaveGarage').addEventListener('click', async () => {
   if (!garageState) garageState = await getGarageState();
   const car = getActiveCar();
   if (!car) return;
-  car.vehicle_name = $('garVehicle').value.trim() || 'BYD M6';
+  const previous = [car.brand,car.model].filter(Boolean).join(' ');
+  car.brand = $('garBrand').value.trim();
+  car.model = $('garModel').value.trim();
+  const nickname = $('garVehicle').value.trim();
+  car.vehicle_name = nickname && nickname !== previous ? nickname : [car.brand,car.model].filter(Boolean).join(' ');
+  $('garVehicle').value = car.vehicle_name;
+  $('chkMount').checked = false;
+  $('chkMount').disabled = !['console_rigid','dash_vent'].includes($('garPlacement').value);
   car.powertrain = $('garPowertrain')?.value || 'EV';
   car.mount_placement = $('garPlacement')?.value || 'console_rigid';
   car.tyre_size = $('garTyreSize').value.trim();
@@ -5556,6 +5629,11 @@ $('btnPersist').addEventListener('click', async () => {
 $('btnClearAll').addEventListener('click', async () => {
   if (!window.confirm('Delete ALL saved rides, Garage data, and settings on this device?')) return;
   await clearAllData();
+  experience = await loadExperience();
+  $('firstName').value = '';
+  $('chkMount').checked = false;
+  $('chkMic').checked = false;
+  garageCardCacheMem = null;
   garageState = await getGarageState();
   updateGarageSummaries();
   await refreshStorageInfo();
@@ -5997,7 +6075,7 @@ async function importSingleZip(file) {
     ended_at_iso: new Date(startedMs + durationS * 1000).toISOString(),
     duration_s: durationS,
     timezone: meta.recordingTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-    mount_confirmed: Boolean(meta.mount_confirmed),
+    mount_confirmed: meta.mount_confirmed === true && !!meta.mount_placement,
     mount_placement: meta.mount_placement || 'console_rigid',
     powertrain: meta.powertrain || '',
     tyre_size: meta.tyre_size || '',
@@ -6010,7 +6088,7 @@ async function importSingleZip(file) {
     },
     meter_config: cfg,
     loadout_epoch_id: garageState?.active_epoch_id || 'ep_default',
-    vehicle_name: meta.vehicle_name || garageState?.vehicle_name || 'BYD M6',
+    vehicle_name: typeof meta.vehicle_name === 'string' ? meta.vehicle_name.trim() : '',
     stream_stats: streamStats,
     summary,
     annotations,
@@ -6340,7 +6418,7 @@ async function checkInterruptedRidesAndOrphans() {
   }
   banner.classList.remove('hidden');
   $('btnRecoverRide').onclick = async () => {
-    await updateJourneyFields(interrupted.journey_id, { in_progress: false });
+    await updateJourneyFields(interrupted.journey_id, { in_progress: false, interrupted: true });
     banner.classList.add('hidden');
     await renderSavedList();
     await openReview(interrupted.journey_id);
@@ -6353,8 +6431,124 @@ async function checkInterruptedRidesAndOrphans() {
   };
 }
 
+let experience;
+function applyExperience() {
+  if (!experience) return;
+  const {advanced, motion, car} = visibility(experience,selectedMode);
+  document.body.classList.toggle('casual', !advanced);
+  document.body.classList.toggle('motion-off', !motion);
+  $('experienceDetail').value = experience.detail;
+  $('motionFocus').checked = motion;
+  $('firstSetup').classList.toggle('hidden', !car || experience.onboardingComplete || !!garageState?.vehicle_name);
+  $('chkMount').closest('label').hidden = !car;
+  $('btnSetupGarage').classList.toggle('hidden', !car || !$('firstSetup').classList.contains('hidden'));
+}
+
+async function setExperience(patch) {
+  experience = {...experience,...patch};
+  applyExperience();
+  await savePref('experience',experience);
+}
+$('experienceDetail').onchange = e => setExperience({detail:e.target.value});
+$('motionFocus').onchange = e => setExperience({motionFocus:e.target.checked});
+$('labSegments').onclick = async () => {
+  showView('segments');
+  await renderSegmentsView();
+};
+
+function carLabel(car) {
+  const name = car.vehicle_name || 'Unnamed car';
+  const cars = garageState.cars;
+  const duplicate = cars.filter(c => (c.vehicle_name || '').trim().toLowerCase() === (car.vehicle_name || '').trim().toLowerCase()).length > 1;
+  return duplicate ? name + ' · ' + (cars.findIndex(c => c.car_id === car.car_id) + 1) : name;
+}
+
+function showComfort(j) {
+  const saved = j.comfort_feedback;
+  $('comfortValue').value = saved?.value || '';
+  $('comfortReporter').value = saved?.reporter || 'unknown';
+  $('comfortStatus').textContent = saved ? 'Saved on this device' : '';
+  $('clearComfort').hidden = !saved;
+}
+async function saveComfort(value) {
+  const j = feedbackJourney;
+  const rating = comfortFeedback(value,$('comfortReporter').value);
+  await storeFeedback({comfort_feedback:rating});
+  if (j !== feedbackJourney) return;
+  showComfort(j);
+  if (!rating) $('comfortStatus').textContent = 'Comfort cleared';
+  if (rating && !experience.motionFocus) revealScores();
+  if (rating) $('skipRecall').textContent = 'Show scores';
+}
+$('saveComfort').onclick = () => {
+  if (!$('comfortValue').value) {
+    $('comfortStatus').textContent = 'Choose a rating or skip.';
+    return;
+  }
+  saveComfort(Number($('comfortValue').value));
+};
+$('clearComfort').onclick = () => saveComfort(null);
+
+function refreshTripSummary() {
+  const data = lastReviewData;
+  if (!data || data.journey !== feedbackJourney) return;
+  const car = matchLocalCar(data.journey,garageState.cars);
+  $('view-review').classList.remove('loading-trip');
+  renderJourneySummary($('tripSummary'), data, {
+    ...visibility(experience,data.journey.mode), format:formatDuration, explain:openScoreExplainer,
+    seek(t) {
+      stopPlayback();
+      seekPlaybackToTime(t);
+      $('revTlViewport').scrollIntoView({block:'center'});
+    },
+    garage:car ? () => {
+      const playhead = data.timeline[pbState.idx]?.t || 0;
+      history.replaceState({view:'review',journeyId:activeReviewId,playhead},'','#review');
+      showLinkedCar(car);
+    } : null
+  });
+}
+
+function showLinkedCar(car) {
+  $('view-garage').classList.add('linked-car');
+  $('garAvatarBox').disabled = true;
+  populateGarageForm(car);
+  showView('garage');
+  history.replaceState({...history.state,linked:car.car_id},'','#garage');
+  renderGarageStatCard(car);
+  window.scrollTo(0,0);
+}
+$('returnToTrip').onclick = () => history.back();
+$('previewVehicle').onclick = () => {
+  const projection = shareFields(lastGarageCard);
+  if (projection.overall == null) return;
+  drawVehicle($('vehicleCanvas'),projection);
+  $('vehicleStatus').textContent = '';
+  $('sendVehicle').hidden = !navigator.canShare;
+  $('vehiclePreview').showModal();
+};
+$('closeVehicle').onclick = () => $('vehiclePreview').close();
+function exportVehicle(download) {
+  $('vehicleCanvas').toBlob(async blob => {
+    if (!blob) { $('vehicleStatus').textContent = 'Image unavailable.'; return; }
+    const name = 'ride-comfort.png';
+    if (download) { triggerDownload(blob,name); return; }
+    const files = [new File([blob],name,{type:'image/png'})];
+    try {
+      if (!navigator.canShare?.({files})) throw Error('unsupported');
+      await navigator.share({files});
+    } catch (err) {
+      $('vehicleStatus').textContent = err.name === 'AbortError' ? 'Sharing cancelled.' : 'Sharing unavailable. Download the image instead.';
+    }
+  },'image/png');
+}
+$('sendVehicle').onclick = () => exportVehicle(false);
+$('downloadVehicle').onclick = () => exportVehicle(true);
+
 // Boot
 (async function init() {
+  experience = await loadExperience();
+  applyExperience();
   await registerServiceWorker();
   const savedMode = await getPref('mode', 'car');
   if (['car', 'bus', 'train'].includes(savedMode)) {
@@ -6413,8 +6607,10 @@ async function checkInterruptedRidesAndOrphans() {
       $('mountTip').innerHTML = PLACEMENT_HINTS[garageState.mount_placement];
     }
     const isRigid = garageState.mount_placement === 'console_rigid' || garageState.mount_placement === 'dash_vent';
-    $('chkMount').checked = isRigid;
+    $('chkMount').checked = false;
+    $('chkMount').disabled = !isRigid;
   }
+  applyExperience();
   updatePreflight();
   await seedSampleJourneyIfFirstInstall();
   await checkInterruptedRidesAndOrphans();

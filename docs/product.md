@@ -8,8 +8,8 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 
 | Decision | Current intent | Delivery |
 |---|---|---|
-| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. Onboarding and optional presentation remain open. |
-| [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. A polished vehicle export is pending. |
+| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. The local beta trials optional presentation under P07. |
+| [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. The anonymous vehicle export is in local review. |
 | [P03](decisions.md#p03) · Consistent scores | Everyone gets the same standard vehicle scores. Experimental mode is reserved for Longitudinal Smoothness. | Standard scoring shipped in v98. The longitudinal pilot remains offline. |
 
 ### Who this serves
@@ -37,23 +37,26 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 | Overall comfort | One prominent score with visible evidence status. A single test drive must look provisional even if all attributes have values. |
 | Attributes | Align Body Composure, Cornering and Ride Refinement in a consistent order. Pair each numeric value with a common 0–100 bar. Higher means more composed, steadier through bends or less vibration respectively. |
 | Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Garage. Stationary measures stay separate. |
-| Sharing | A shared vehicle card should stand alone. Preview it at chat size. Omit routes, timestamps, identifiers and passenger details. Let the owner check the photo for faces or plates and omit it. |
+| Sharing | A shared vehicle card should stand alone. Preview it at chat size. Omit routes, timestamps, identifiers and passenger details. The local beta always omits photos and vehicle identity. |
 
 **Proposed comparison** — Let someone switch between two cars while the attribute rows stay aligned. Highlight the largest supported trade-off with a short caption. For example, “More settled in bends, more vibration on rough roads.” Only compare like evidence. When confidence is low, explain what additional recording would help. No inferred winners, rarity tiers or points for driving harder.
 
 **Where it lives today** — [Garage markup](../pwa/index.html) (`garStatCard`), [pooled scores](../pwa/analysis.js) (`computeVehicleStatCard`) and [rendering](../pwa/app.js) (`paintGarageStatCard`). The existing **Share Ride Card** action is for a journey. It does not export the pooled Garage card.
 
-## Beta planning
+## Local family beta
 
-[P04](decisions.md#p04) establishes phased implementation. [P06](decisions.md#p06) keeps v100 local until explicit release approval. The [roadmap](implementation/roadmap.md) specifies review gates for the proposals below. Track assignment and delivery in the [work packages](implementation/work-packages.md).
+[P07](decisions.md#p07) approves [A–E](implementation/roadmap.md) for local review. [P06](decisions.md#p06) requires separate approval to publish. See the [delivery register](implementation/work-packages.md).
+
+- Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
+- Use Record, Journeys, Garage, Lab and Settings. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
+- Optional Brand and Model combine into a display name unless a nickname is supplied. Preserve existing labels. Link new named car recordings by local car ID. Match older labels only when unique.
+- Ask for optional five-point comfort after recording. Store one local response and its reporter separately from symptom recall. A skip leaves comfort unknown. Show trip measurements after answering or skipping. For approximate discomfort timing, offer replay from up to two minutes before the earliest reported time.
+- The Garage preview renders a local anonymous PNG from scores, evidence status and eligible ride count. Sharing or downloading requires a second action. The single-ride sharing flow is separate.
 
 ## Open product choices
 
 | Proposed | Question to resolve before implementation |
 |---|---|
-| Separate brand and model | Offer Brand and Model with optional variant or nickname. Preserve existing names as entered until confirmed. Use a stable local vehicle ID to avoid merging two cars with the same name. |
-| Casual and Advanced views, independently selected interests | Can casual users understand a first ride while retaining the same permitted measurements for later analysis? Keep display preferences separate from Experimental mode. |
-| Journey → vehicle navigation | Can testers get from a trip to the pooled card and explain the difference? Keep the existing navigation until a replacement is chosen. |
 | Configuration comparisons and community contributions | What evidence is comparable across phones, routes, mounts and setups? Decide consent and export contents separately from image sharing. No automatic contribution. |
 
 ## Release references

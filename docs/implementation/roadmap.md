@@ -2,13 +2,13 @@
 
 [Product intent](../product.md) · [Package register](work-packages.md) · [Acceptance cases](acceptance-tests.md)
 
-**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Keep all branches local. No push, remote PR, main merge or deployment until the owner reviews the candidate and explicitly approves publication. See [P06](../decisions.md#p06). This plan adds no live functionality.
+**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Keep all branches local. No push, remote PR, main merge or deployment until the owner reviews the candidate and explicitly approves publication. See [P06](../decisions.md#p06). The local candidate remains unpublished.
 
 ## Decisions and review
 
-[P04](../decisions.md#p04) authorises staged development and review. Use these as working defaults for estimates and prototypes. Confirm user-facing choices before wiring them into the release.
+[P04](../decisions.md#p04) authorises staged development and review. [P07](../decisions.md#p07) approves A–E for local trial. Publication still requires separate review.
 
-| Review | Proposed behaviour | Blocks |
+| Review | Local behaviour | Packages |
 |---|---|---|
 | A · Experience | Casual for a clean install. Preserve full detail and current sickness visibility on existing installs. Motion sickness is independently selectable, initially off for new users. Experimental mode remains independent. | 01, 02, 04, 05 |
 | B · Navigation | Record, Journeys, Garage, Lab, Settings. Move Segments into Lab with its old links working. Retain the Garage shortcut on Record. | 09 |
@@ -16,7 +16,7 @@
 | D · Vehicle | Review a restrained revision of the initial game-inspired concept, evidence treatment and safe sharing preview below. | 10, 11 |
 | E · Journey | Approve the summary, missing evidence states and link to the pooled card below. | 07 |
 
-Approval of a screen does not approve a new scoring formula. Record choices in the [product spec](../product.md) and [decision register](../decisions.md) before closing gates. Keep v99 navigation rules in force until B is settled.
+Approval of a screen does not approve a new scoring formula. Record choices in the [product spec](../product.md) and [decision register](../decisions.md) before closing gates. Use B for local v100 navigation. The published version retains v99 navigation.
 
 ## Screen contracts for review
 
@@ -37,10 +37,8 @@ Approval of a screen does not approve a new scoring formula. Record choices in t
 
 ## Work order
 
-- **Start now** — WP03 audit, WP08 measurement feasibility, WP12 privacy contract and WP13 baseline fixtures can proceed independently. Review A–E alongside them.
-- **Foundation** — WP01 → WP02. WP04, WP05 and WP06 consume the preferences contract. WP09 can build its route mapping separately.
-- **Screen integration** — WP10 → WP11 with WP12. WP07 follows WP08 and experience controls. WP13 runs throughout. Integrate the two screens with WP09.
-- **Release** — WP14 reviews both paths and the upgrade before a single v100 release. Keep longitudinal analysis, community uploads, public leaderboards and modification attribution outside v100.
+- **Local review** — WP01–13 have an integrated first pass. See [checks and remaining gaps](acceptance-tests.md). The register lists the implementation boundaries and actual integration paths.
+- **Release** — WP14 remains open. Keep longitudinal analysis, community uploads, public leaderboards and modification attribution outside v100.
 
 ## Delegation rules
 
