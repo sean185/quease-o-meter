@@ -16,6 +16,16 @@ See [local results](#local-results) for partial verification. Use synthetic fixt
 | T08 | Seed canary names, registration-like text, EXIF, timestamps, route, local notes and nested unknown fields. Inspect preview, filename, PNG pixels, metadata and network. Cancel and retry offline. | Only reviewed fields leave via explicit share or download. No inferred upload. Photo omitted by default. No location or passenger information. |
 | T09 | Upgrade from cached v99 during a simulated recording, then finish, update, reload offline, test clean install and rollback. | No mid-ride reload. Consistent assets, worker and cache. Old records readable. Version dialog, review, Garage and sharing work offline. |
 
+## Journey Review and Lab migration
+
+Planned checks for [P13](../decisions.md#p13). These are pending and separate from the dev14 results.
+
+- [ ] Stop a recording or reopen it from Journeys. Inspect its highlights, timeline and detailed measurements without selecting the journey again.
+- [ ] Make the distribution, vibration bands, spectrogram, noise by speed and optional sensitivity replay available in Review. Remove duplicate single-journey panels from Lab once coverage is verified.
+- [ ] Open Lab directly to cross-journey tools. Check matched road segments and passenger history with motion focus enabled. Explain missing comparable evidence when there are too few suitable journeys.
+- [ ] Keep reported symptoms distinct from measured motion. Treat unrated trips as unknown and avoid causal claims from comparisons.
+- [ ] Open methodology from a score and return to the same journey. Verify mobile chart legibility, offline access and existing segment links.
+
 ## Local results
 
 Lab checks cover missing Q readings, band boundaries, keyboard inspection of the sample distribution, opening the vibration explorer and navigating to road segments. Check phone-width layouts in both themes and confirm the reference curve stays under How it works.

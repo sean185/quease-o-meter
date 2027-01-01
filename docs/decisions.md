@@ -184,8 +184,18 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 
 ### P12
 
+[P13](#p13) supersedes the screen layout below. Chart and measurement guidance remains current.
+
 **Lab flow and chart legibility · Local trial.** Fixed-size canvas labels shrank on phones, and the reference curve looked like a result for the selected journey. Show the journey first, followed by comparisons and methodology. Use right arrows for navigation and chevrons for expanding sections. Keep the detailed vibration heatmap inside the Advanced vibration section.
 
 **Evidence** — Use native text for values and controls. Count finite Q samples only and let readers inspect the denominator. Watch is a motion band from 30 up to 60 Q, excluding 60. Keep passenger reports separate. Draw the Wf reference from the analysis function so it stays consistent with the phone proxy. No scoring changes.
 
 **Check** — Inspect a bin by touch or keyboard, expand vibration in place and navigate to road segments. Verify the guide works independently of journey selection.
+
+### P13
+
+**Lab reveals cross-journey insights · Accepted direction, pending implementation.** Selecting the same journey again in Lab duplicates Journey Review and interrupts investigation. Keep a single journey’s analysis in Review. Use Lab to compare journeys and explore patterns across them. Rides owns the pooled vehicle profile.
+
+**Scope** — Keep Lab as the tab name. The owner confirmed its purpose. The exact Review layout and Casual or Advanced expansion defaults remain proposals. Preserve contextual access to methodology and the chart guidance in [P12](#p12).
+
+**Check** — Follow the [migration checklist](implementation/acceptance-tests.md#journey-review-and-lab-migration) before marking the new flow implemented.
