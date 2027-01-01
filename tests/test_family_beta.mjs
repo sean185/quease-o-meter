@@ -2,7 +2,7 @@ import { transitDetails, transitLabel, transitMemory } from '../pwa/transit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
-import { normalizeGarageState, normalizeJourneyFeedback } from '../pwa/storage.js';
+import { normalizeGarageState, normalizeJourneyFeedback, isDemoMode } from '../pwa/storage.js';
 import { journeySummary } from '../pwa/journey-summary.js';
 import { buildPrivacySafeSummary, buildSensorLoggerZip, parseJourneyZip } from '../pwa/zip-export.js';
 
@@ -113,4 +113,8 @@ test('Tips default on and stay independent of detail and motion focus', () => {
   assert.equal(pref.showTips,false);
   assert.equal(pref.detail,'advanced');
   assert.equal(pref.motionFocus,true);
+});
+
+test('P14 Demo mode defaults off outside browser demo session', () => {
+  assert.equal(isDemoMode(), false);
 });

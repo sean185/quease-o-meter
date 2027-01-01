@@ -194,8 +194,20 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 
 ### P13
 
-**Lab reveals cross-journey insights · Accepted direction, pending implementation.** Selecting the same journey again in Lab duplicates Journey Review and interrupts investigation. Keep a single journey’s analysis in Review. Use Lab to compare journeys and explore patterns across them. Rides owns the pooled vehicle profile.
+**Lab reveals cross-journey insights · Local trial (`v100-dev21`).** Selecting the same journey again in Lab duplicates Journey Review and interrupts investigation. Keep a single journey’s analysis in Review. Use Lab to compare journeys and explore patterns across them. Rides owns the pooled vehicle profile.
 
-**Scope** — Keep Lab as the tab name. The owner confirmed its purpose. The exact Review layout and Casual or Advanced expansion defaults remain proposals. Preserve contextual access to methodology and the chart guidance in [P12](#p12).
+**Scope** — Keep Lab as the tab name with compact cross-journey rows (`Compare two journeys →`, `Compare road segments →`), inline `Passenger history` (motion-only), and `How it works` methodology (with a contextual `← Back to journey` bar when opened from Review). In Journey Review, unify the top summary into a flat, zero-duplication verdict hero banner (measured motion headline + `% calm`, non-repeating band/sample badge, concise single-line takeaway without box-in-box nesting, driver blame, or inferred symptoms, plain event summary, and `Replay from …` jump only when discomfort timing is logged), 3-tile KPI strip (`Duration`, `Calm`, `Median Q`), and aligned 0–100 trip attribute bars; show all single-journey measurement accordions in both Casual (collapsed) and Advanced (key charts open, spectrogram nested inside vibration per [P12](#p12)).
 
-**Check** — Follow the [migration checklist](implementation/acceptance-tests.md#journey-review-and-lab-migration) before marking the new flow implemented.
+**Check** — Follow the [migration checklist](implementation/acceptance-tests.md#journey-review-and-lab-migration) and review locally in the browser before publication ([P06](#p06)).
+
+### P14
+
+**Isolated Demo Mode · Local trial (`v100-dev21`).** Previewing multiple journeys, vehicles, and comparisons should never pollute or overwrite a user's real recordings. Enter Demo Mode from Settings → On-Device Storage (or `?demo=1`), opening a separate session-scoped IndexedDB (`queaseometer_demo_db`) preloaded with synthetic demo cars and journeys, with a persistent top **`Demo mode · Exit Demo`** banner.
+
+**Check** — Entering Demo Mode leaves `queaseometer_db` untouched; clicking **Exit Demo** deletes `queaseometer_demo_db`, clears the session flag, and returns to the user's real data. Normal visits never activate Demo Mode.
+
+### P15
+
+**Unified toggle controls · Accepted & local trial (`v100-dev23`).** All binary on/off options in Settings must use the same pill-switch toggle UI (`.toggle-row` + `.tile-switch`) established on the Record tab rather than raw browser checkboxes, keeping a consistent design language, ≥44 px touch targets, and keyboard focus rings across the app.
+
+**Check** — Inspect Settings (`Show tips`, `Reopen last tab`, `Investigate motion sickness`, `Experimental mode`, `Driver Style`) in Dark and Light modes at mobile and desktop widths; verify each toggles its underlying checkbox state cleanly via tap and keyboard.

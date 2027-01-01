@@ -39,11 +39,14 @@ import {
   clearAllData,
   cleanupOrphanChunks,
   deleteJourney,
+  enterDemoMode,
+  exitDemoMode,
   getGarageState,
   getJourney,
   getPref,
   getRawStreamRows,
   getStorageEstimate,
+  isDemoMode,
   listJourneys,
   requestPersistence,
   saveGarageState,
@@ -207,7 +210,6 @@ const reviewSpectrum = explorer($('reviewSpectrum'),runWorkerTask,formatDuration
   stopPlayback();
   seekPlaybackToTime(t);
 });
-const labSpectrum = explorer($('labSpectrum'),runWorkerTask,formatDuration);
 const compareSpectrum = explorer($('compareSpectrum'),runWorkerTask,formatDuration);
 let deleteArmed = false;
 let deleteArmTimer = null;
@@ -711,7 +713,7 @@ function syncBottomNav(name, prevView = currentView) {
 const LAST_VIEW_KEY = 'queaseometer_last_view_v1';
 
 function saveLastView(name, journeyId = null) {
-  if (name === 'hud') return; // never reopen a dead live HUD after refresh
+  if (name === 'hud' || isDemoMode()) return; // never reopen a dead live HUD or overwrite real state in demo mode
   try {
     localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ view: name, journeyId: journeyId || null }));
   } catch { /* ignore */ }
@@ -2850,13 +2852,10 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   $('view-review').classList.toggle('public-transport',journey.mode !== 'car');
   $('revModePill').textContent = journey.mode === 'train' ? 'MRT' : journey.mode.toUpperCase();
   showTransitReview(journey);
-  const initCalm = journey.summary?.calm_pct ?? 0;
-  const initP50 = journey.summary?.p50_score ?? 0;
-  $('revDur').textContent = formatDuration(journey.duration_s);
-  $('revCalm').textContent = `${initCalm}%`;
-  applyKpiTone($('revCalm'), calmTone(initCalm));
-  $('revP50').textContent = `${initP50}`;
-  applyKpiTone($('revP50'), p50Tone(initP50));
+  syncReviewAccordionDefaults();
+  drawReviewHistogram(timeline);
+  drawReviewNoiseChart(timeline);
+  showPassengerReplay(journey, timeline);
 
   const st = journey.stream_stats || {};
   $('revImuStat').textContent = st.accel?.rows ? `${st.accel.hz} Hz · max gap ${st.accel.max_gap_s} s` : 'OFF';
@@ -2934,14 +2933,12 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   // If raw IMU was archived to save space, render stored summaries & finish immediately
   if (journey.raw_imu_archived) {
     const verdict = journey.archived_verdict || buildJourneyVerdict(journey, timeline, journey.archived_events || [], journey.archived_fingerprint || null, null, pbState.buildup);
-    renderReviewVerdict(verdict);
     renderReviewFingerprint(journey.archived_fingerprint || { available: false, reason: 'Raw IMU archived to save space.' });
     const rideIso = journey.archived_ride_iso || computeRideIsolation(journey.archived_fingerprint);
-    if (lastReviewData) lastReviewData.rideIso = rideIso;
-    const isoEl = $('revRideIso');
-    if (isoEl) {
-      isoEl.textContent = rideIso?.available ? `${rideIso.score}` : '--';
-      isoEl.className = `kpi-val mono ${rideIso?.available ? `text-${rideIso.tone}` : ''}`;
+    if (lastReviewData) {
+      lastReviewData.rideIso = rideIso;
+      lastReviewData.verdict = verdict;
+      lastReviewData.buildup = pbState.buildup;
     }
     refreshTripSummary();
     renderReviewEvents(journey.archived_events || []);
@@ -3028,10 +3025,6 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
 
   if (timelineRecomputed) {
     const curDb = meterConfig.noise_deadband_ms2 ?? 0;
-    $('revCalm').textContent = `${calmPct}%`;
-    applyKpiTone($('revCalm'), calmTone(calmPct));
-    $('revP50').textContent = `${p50}`;
-    applyKpiTone($('revP50'), p50Tone(p50));
     $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
   }
 
@@ -3052,19 +3045,29 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   if (journey.sensors_enabled?.mic && micShift.shifted) {
     $('revMicStat').textContent = `${st.mic?.hz || 0} Hz · route flip ${micShift.step_db > 0 ? '+' : ''}${micShift.step_db} dB @ ${micShift.at_mmss} (not comparable)`;
   }
-  renderReviewVerdict(verdict);
   renderReviewFingerprint(fingerprint);
-  const isoEl = $('revRideIso');
-  if (isoEl) {
-    isoEl.textContent = rideIso.available ? `${rideIso.score}` : '--';
-    isoEl.className = `kpi-val mono ${rideIso.available ? `text-${rideIso.tone}` : ''}`;
-  }
 
-  lastReviewData = { journey, loc, cleanLoc, mapFit, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso };
+  lastReviewData = { journey, loc, cleanLoc, mapFit, timeline: activeTimeline, events, allEvents, infra, handlingWindows, fingerprint, verdict, rideIso, driverStyle: ds, buildup };
   renderPlaybackFrame();
   refreshTripSummary();
+  drawReviewHistogram(activeTimeline);
+  drawReviewNoiseChart(activeTimeline);
+  showPassengerReplay(journey, activeTimeline);
   renderReviewEvents(events);
   renderVibrationBands(vib);
+}
+
+function syncReviewAccordionDefaults() {
+  const isAdv = experience?.detail === 'advanced';
+  const setOpen = (id, val) => { const el = $(id); if (el) el.open = val; };
+  setOpen('revEventsBox', true);
+  setOpen('revDistBox', isAdv);
+  setOpen('revVibBox', isAdv);
+  setOpen('revReplayBox', isAdv);
+  setOpen('revNoiseBox', false);
+  setOpen('revAuditBox', false);
+  setOpen('revFpBox', false);
+  setOpen('reviewSpectrum', false);
 }
 
 function renderReviewVerdict(verdict) {
@@ -3710,8 +3713,9 @@ function drawLabWfCurve() {
     <div class="chart-meta">Frequency (Hz) · logarithmic scale</div>`;
 }
 
-function drawLabHistogram(timeline) {
-  const host = $('labHistogram');
+function drawReviewHistogram(timeline) {
+  const host = $('revHistogram');
+  if (!host) return;
   const {scores, counts} = motionDistribution(timeline);
   if (scores.length < 3) {
     host.textContent = 'Too few motion readings for a distribution.';
@@ -3748,8 +3752,9 @@ function drawLabHistogram(timeline) {
   select(counts.indexOf(peak));
 }
 
-function drawLabNoiseChart(timeline) {
-  const host = $('labNoise');
+function drawReviewNoiseChart(timeline) {
+  const host = $('revNoise');
+  if (!host) return;
   const shift = detectMicRouteShift(timeline);
   if (shift.shifted) {
     host.textContent = 'Microphone levels changed during this ride. Speed groups cannot be compared. ' + shift.note;
@@ -3824,48 +3829,27 @@ async function renderPersonalComfortCurve(list) {
     <p class="sub">${recalled.length} recalled times or intervals · ${pre.length} with two minutes of prior motion${pre.length ? ' · Median ' + percentile(pre,50).toFixed(1) + ' Q' : ''}. Descriptive only. No personal threshold established.</p>`;
 }
 
-async function renderLabSelectedJourney(id) {
-  const reqId = ++labReqId;
-  labSpectrum.set([id],['Journey']);
-  $('passengerReplay').textContent = id ? 'Loading…' : 'No recorded journeys yet.';
-  $('labReview').disabled = !id;
-  if (!id) {
-    drawLabHistogram([]);
-    renderVibrationBands(null, $('labVibMeta'), $('labVibList'));
-    drawLabNoiseChart([]);
-    return;
-  }
-  const [{ journey, timeline }, accel, gravity] = await Promise.all([
-    getJourney(id),
-    getRawStreamRows(id, 'accel'),
-    getRawStreamRows(id, 'gravity')
-  ]);
-  if (reqId !== labReqId) return;
-  if (journey) showPassengerReplay(journey,timeline);
-  drawLabHistogram(timeline);
-  renderVibrationBands(computeVibBands(accel, gravity), $('labVibMeta'), $('labVibList'));
-  drawLabNoiseChart(timeline);
-}
-
-async function renderLabView(selectedId = null) {
+async function renderLabView(returnJourneyId = null) {
   drawLabWfCurve();
   renderQScaleList($('labQScaleList'), null);
+  $('labReturnToTrip')?.classList.toggle('hidden', !returnJourneyId);
   const list = await listJourneys();
-  const sel = $('labJourneySel');
-  if (!list.length) {
-    sel.innerHTML = '<option value="">No journeys yet</option>';
-    await renderLabSelectedJourney(null);
-    await renderPersonalComfortCurve([]);
-    return;
+  const cmpBtn = $('labCompare');
+  const cmpSub = $('labCompareSub');
+  if (cmpBtn && cmpSub) {
+    cmpBtn.disabled = list.length < 2;
+    cmpSub.textContent = list.length < 2
+      ? 'Record at least 2 journeys to compare side by side.'
+      : `${list.length} saved journeys · Overlay QScore, vibration, and ride metrics`;
   }
-  const keepId = selectedId || sel.value || list[0].journey_id;
-  sel.innerHTML = list.map((j) => `<option value="${j.journey_id}">${formatDateTime(j.started_at_iso)} · ${escapeHtml(j.mode === 'car' ? 'CAR' : transitLabel(j))} (${formatDuration(j.duration_s)})</option>`).join('');
-  sel.value = list.some((j) => j.journey_id === keepId) ? keepId : list[0].journey_id;
-
-  await Promise.all([
-    renderLabSelectedJourney(sel.value),
-    renderPersonalComfortCurve(list)
-  ]);
+  const segSub = $('labSegmentsSub');
+  if (segSub) {
+    const gpsCount = list.filter((j) => j.sensors_enabled?.gps && (j.stream_stats?.loc?.rows || 0) > 10).length;
+    segSub.textContent = gpsCount < 2
+      ? 'Record at least 2 GPS journeys to discover recurring corridors.'
+      : `${gpsCount} GPS journeys available · Auto-discovered recurring corridors (~60 m cells)`;
+  }
+  await renderPersonalComfortCurve(list);
 }
 
 let garageCardReqId = 0;
@@ -4124,7 +4108,12 @@ function paintGarageStatCard(card) {
 
 for (const link of document.querySelectorAll('[data-guide]')) {
   link.onclick = async () => {
-    const journeyId = currentView === 'review' ? activeReviewId : null;
+    const fromReview = currentView === 'review' && activeReviewId;
+    const journeyId = fromReview ? activeReviewId : null;
+    if (fromReview) {
+      const playhead = lastReviewData?.timeline?.[pbState.idx]?.t || 0;
+      history.replaceState({ view: 'review', journeyId: activeReviewId, playhead }, '', '#review');
+    }
     closeScoreExplainer();
     showView('lab');
     $('labGuide').open = true;
@@ -5025,7 +5014,6 @@ function setRecall(journey){
   updateRecallTimes();
 }
 $('skipRecall').onclick=revealScores;
-$('labReview').onclick=()=>openReview($('labJourneySel').value);
 $('recTiming').onchange=updateRecallTimes;
 for(const key of ['From','To']) $('rec'+key).oninput=()=>{
   const value=+$('rec'+key).value;
@@ -5039,7 +5027,10 @@ async function storeFeedback(patch){
   await updateJourneyFields(j.journey_id,patch);
   Object.assign(j,patch);
   if(j!==feedbackJourney)return;
-  if (!$('view-review').classList.contains('loading-trip')) refreshTripSummary();
+  if (!$('view-review').classList.contains('loading-trip')) {
+    refreshTripSummary();
+    if (lastReviewData?.journey === j) showPassengerReplay(j, lastReviewData.timeline);
+  }
   const saved=j.passenger_recall;
   $('recStatus').textContent=Number.isFinite(saved?.from) ? 'Saved · '+formatDuration(saved.from)+(saved.timing==='interval'?' to '+formatDuration(saved.to):'') : 'Saved on this device.';
   reviewSpectrum.set([j.journey_id],['Journey']);
@@ -5098,7 +5089,10 @@ $('revVehicleSel')?.addEventListener('change', async () => {
     sel.querySelector('[value="__legacy__"]')?.remove();
     if (!testCar && !car && v) sel.add(new Option(v + ' · unlinked','__legacy__'),1);
     sel.value = testCar ? '__test__' : car?.car_id || (v ? '__legacy__' : '');
-    if (!$('view-review').classList.contains('loading-trip')) refreshTripSummary();
+    if (!$('view-review').classList.contains('loading-trip')) {
+    refreshTripSummary();
+    if (lastReviewData?.journey === j) showPassengerReplay(j, lastReviewData.timeline);
+  }
     await renderSavedList();
     const msg = $('shareCardMsg');
     if (msg) {
@@ -6096,7 +6090,6 @@ document.querySelectorAll('#navRail .rail-btn').forEach((btn) => {
     else { showView('setup'); }
   });
 });
-$('labJourneySel').addEventListener('change', () => renderLabSelectedJourney($('labJourneySel').value));
 
 $('btnToggleSelect').addEventListener('click', async () => {
   selectMode = !selectMode;
@@ -6488,6 +6481,223 @@ async function seedSampleJourneyIfFirstInstall() {
   }
 }
 
+async function seedIsolatedDemoData() {
+  if (!isDemoMode()) return;
+  try {
+    const svgUrl = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.trim());
+    const sedanAvatar = svgUrl(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0b1b2b"/><stop offset="100%" stop-color="#12344d"/></linearGradient>
+          <linearGradient id="car" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e2f6ff"/><stop offset="55%" stop-color="#7ec4da"/><stop offset="100%" stop-color="#2c5973"/></linearGradient>
+        </defs>
+        <rect width="480" height="240" fill="url(#bg)"/>
+        <ellipse cx="240" cy="186" rx="185" ry="14" fill="#040b12" opacity=".6"/>
+        <path d="M58 158 L74 128 L138 118 L194 88 Q242 82 302 92 L364 120 L416 130 L424 156 L382 166 C380 128 326 128 324 166 L156 166 C154 128 100 128 98 166 Z" fill="url(#car)" stroke="#b6e5f5" stroke-width="2"/>
+        <path d="M148 118 L198 94 Q242 89 294 97 L344 120 Z" fill="#0d2233"/>
+        <path d="M396 134 L420 138 L412 146 L390 143 Z" fill="#38f2d8"/>
+        <path d="M62 134 L86 136 L78 144 L60 142 Z" fill="#ff6b57"/>
+        <circle cx="127" cy="164" r="24" fill="#0b1620" stroke="#9ad1e3" stroke-width="4"/><circle cx="127" cy="164" r="9" fill="#38f2d8"/>
+        <circle cx="353" cy="164" r="24" fill="#0b1620" stroke="#9ad1e3" stroke-width="4"/><circle cx="353" cy="164" r="9" fill="#38f2d8"/>
+      </svg>
+    `);
+    const mpvAvatar = svgUrl(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240">
+        <defs>
+          <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1b1526"/><stop offset="100%" stop-color="#3a2938"/></linearGradient>
+          <linearGradient id="mpv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fce9d2"/><stop offset="52%" stop-color="#d8a272"/><stop offset="100%" stop-color="#6b4832"/></linearGradient>
+        </defs>
+        <rect width="480" height="240" fill="url(#bg2)"/>
+        <ellipse cx="240" cy="188" rx="188" ry="14" fill="#09060d" opacity=".6"/>
+        <path d="M62 162 L66 106 Q70 76 104 72 L306 72 Q336 74 360 106 L414 118 L422 158 L380 166 C378 128 324 128 322 166 L158 166 C156 128 102 128 100 166 Z" fill="url(#mpv)" stroke="#fae0c3" stroke-width="2"/>
+        <path d="M84 112 L88 84 Q96 79 162 79 L162 112 Z M174 79 L254 79 L254 112 L174 112 Z M266 79 L302 79 Q324 81 344 112 L266 112 Z" fill="#171324"/>
+        <path d="M396 124 L418 128 L412 138 L392 134 Z" fill="#ffd266"/>
+        <path d="M64 116 L80 118 L78 134 L63 132 Z" fill="#ff5a4e"/>
+        <circle cx="129" cy="164" r="24" fill="#120f1a" stroke="#e8c39b" stroke-width="4"/><circle cx="129" cy="164" r="9" fill="#ffd266"/>
+        <circle cx="351" cy="164" r="24" fill="#120f1a" stroke="#e8c39b" stroke-width="4"/><circle cx="351" cy="164" r="9" fill="#ffd266"/>
+      </svg>
+    `);
+    const demoCars = {
+      active_car_id: 'demo-car-sedan',
+      cars: [
+        {
+          car_id: 'demo-car-sedan',
+          brand: 'Demo',
+          model: 'EV Sedan',
+          vehicle_name: 'Demo EV Sedan',
+          powertrain: 'EV',
+          mount_placement: 'console_rigid',
+          tyre_size: '235/45 R18',
+          tyre_pressure_kpa: 260,
+          avatar_data_url: sedanAvatar
+        },
+        {
+          car_id: 'demo-car-mpv',
+          brand: 'Demo',
+          model: 'Family MPV',
+          vehicle_name: 'Demo Family MPV',
+          powertrain: 'EV',
+          mount_placement: 'console_rigid',
+          tyre_size: '225/55 R17',
+          tyre_pressure_kpa: 250,
+          avatar_data_url: mpvAvatar
+        }
+      ],
+      epochs: [{ epoch_id: 'demo-baseline', label: 'Baseline', started_at_iso: '2026-01-01T00:00:00Z' }]
+    };
+    const existingSedan = garageState?.cars?.find((c) => c.car_id === 'demo-car-sedan');
+    if (!existingSedan) {
+      garageState = await saveGarageState(demoCars);
+    } else if (!existingSedan.avatar_data_url) {
+      for (const c of garageState.cars) {
+        if (c.car_id === 'demo-car-sedan' && !c.avatar_data_url) c.avatar_data_url = sedanAvatar;
+        if (c.car_id === 'demo-car-mpv' && !c.avatar_data_url) c.avatar_data_url = mpvAvatar;
+      }
+      garageState = await saveGarageState(garageState);
+    }
+    const existing = new Set((await listJourneys()).map((j) => j.journey_id));
+    const mkTl = (n, fn) => Array.from({ length: n }, (_, t) => {
+      const { q, fast, slow, spd } = fn(t);
+      return {
+        t,
+        nausea_proxy: q,
+        fast_score: fast,
+        slow_score: slow,
+        speed_kmh: spd,
+        dbfs: null,
+        band: q < 30 ? 'calm' : q < 60 ? 'watch' : 'rough'
+      };
+    });
+    const calmFp = {
+      available: true, metric_version: 2, target_fs_hz: 40, mount_placement: 'console_rigid',
+      psd: { expressway: { windows: 14, steady_gated: true, rms_1_2: 0.08, rms_wf: 0.025, rms_2_20: 0.13, upper_hz: 19.2 } },
+      body_compliance: { corner_roll_dps_per_ms2: 1.48, manoeuvres: 4, corner_n: 48 },
+      quality: { grade: 'Good', mean_hz: 60, frame_drop_pct: 0.4 }
+    };
+    const swayFp = {
+      available: true, metric_version: 2, target_fs_hz: 40, mount_placement: 'console_rigid',
+      psd: { urban: { windows: 9, steady_gated: true, rms_1_2: 0.19, rms_wf: 0.085, rms_2_20: 0.25, upper_hz: 19.2 } },
+      body_compliance: { corner_roll_dps_per_ms2: 2.15, manoeuvres: 3, corner_n: 36 },
+      quality: { grade: 'Good', mean_hz: 60, frame_drop_pct: 1.1 }
+    };
+    const roughFp = {
+      available: true, metric_version: 2, target_fs_hz: 40, mount_placement: 'console_rigid',
+      psd: { urban: { windows: 8, steady_gated: true, rms_1_2: 0.14, rms_wf: 0.045, rms_2_20: 0.43, upper_hz: 19.2 } },
+      body_compliance: null,
+      quality: { grade: 'Good', mean_hz: 60, frame_drop_pct: 0.8 }
+    };
+    const demos = [
+      {
+        journey: {
+          journey_id: 'demo-calm-cruise',
+          started_at_iso: '2026-01-01T18:10:00Z',
+          duration_s: 190,
+          mode: 'car',
+          source: 'demo_mode',
+          car_id: 'demo-car-sedan',
+          vehicle_name: 'Demo EV Sedan',
+          is_sample: false,
+          raw_imu_archived: true,
+          mount_confirmed: true,
+          mount_confirmation_source: 'manual',
+          mount_placement: 'console_rigid',
+          sensors_enabled: { gps: true, mic: false },
+          summary: { calm_pct: 88, p50_score: 12.4, gaps_logged: 0 },
+          archived_events: [],
+          archived_fingerprint: calmFp,
+          archived_garage: calmFp
+        },
+        timeline: mkTl(190, (t) => ({ q: t % 35 === 0 ? 32 : 12 + (t % 7), fast: 10, slow: 11, spd: 78 }))
+      },
+      {
+        journey: {
+          journey_id: 'demo-sway-recall',
+          started_at_iso: '2026-01-01T17:45:00Z',
+          duration_s: 160,
+          mode: 'car',
+          source: 'demo_mode',
+          car_id: 'demo-car-mpv',
+          vehicle_name: 'Demo Family MPV',
+          is_sample: false,
+          raw_imu_archived: true,
+          mount_confirmed: true,
+          mount_confirmation_source: 'manual',
+          mount_placement: 'console_rigid',
+          sensors_enabled: { gps: true, mic: false },
+          passenger_rating: 'queasy',
+          passenger_recall: { timing: 'around', from: 135, to: 135, reporter: 'passenger', seat: 'rear', activity: 'screen' },
+          summary: { calm_pct: 28, p50_score: 54.0, gaps_logged: 0 },
+          archived_events: [
+            { type: 'surge', label: 'Surge', t: 48, value: 2.1, unit: 'm/s²', mmss: '00:48' },
+            { type: 'surge', label: 'Surge', t: 96, value: 2.4, unit: 'm/s²', mmss: '01:36' }
+          ],
+          archived_fingerprint: swayFp,
+          archived_garage: swayFp
+        },
+        timeline: mkTl(160, (t) => ({ q: t < 40 ? 24 : 52 + (t % 15), fast: 28, slow: 58, spd: 26 }))
+      },
+      {
+        journey: {
+          journey_id: 'demo-rough-road',
+          started_at_iso: '2026-01-01T17:20:00Z',
+          duration_s: 105,
+          mode: 'car',
+          source: 'demo_mode',
+          car_id: 'demo-car-mpv',
+          vehicle_name: 'Demo Family MPV',
+          is_sample: false,
+          raw_imu_archived: true,
+          mount_confirmed: true,
+          mount_confirmation_source: 'manual',
+          mount_placement: 'console_rigid',
+          sensors_enabled: { gps: true, mic: false },
+          summary: { calm_pct: 44, p50_score: 36.2, gaps_logged: 0 },
+          archived_events: [
+            { type: 'bump', label: 'Vertical bump', t: 22, value: 3.1, unit: 'm/s²', mmss: '00:22' },
+            { type: 'bump', label: 'Vertical bump', t: 49, value: 3.5, unit: 'm/s²', mmss: '00:49' },
+            { type: 'bump', label: 'Vertical bump', t: 71, value: 2.9, unit: 'm/s²', mmss: '01:11' },
+            { type: 'bump', label: 'Vertical bump', t: 88, value: 3.2, unit: 'm/s²', mmss: '01:28' }
+          ],
+          archived_fingerprint: roughFp,
+          archived_garage: roughFp
+        },
+        timeline: mkTl(105, (t) => ({ q: t % 2 === 0 ? 38 : 26, fast: 26, slow: 26, spd: 44 }))
+      },
+      {
+        journey: {
+          journey_id: 'demo-loose-short',
+          started_at_iso: '2026-01-01T16:40:00Z',
+          duration_s: 35,
+          mode: 'car',
+          source: 'demo_mode',
+          vehicle_name: 'Loose Mount Clip (Demo)',
+          is_sample: true,
+          raw_imu_archived: true,
+          mount_confirmed: false,
+          mount_confirmation_source: 'default',
+          mount_placement: 'handheld',
+          sensors_enabled: { gps: false, mic: false },
+          summary: { calm_pct: 49, p50_score: 31.5, gaps_logged: 0 },
+          archived_events: [{ type: 'surge', label: 'Surge', t: 18, value: 2.3, unit: 'm/s²', mmss: '00:18' }],
+          archived_fingerprint: {
+            available: true, metric_version: 2, target_fs_hz: 60, mount_placement: 'handheld',
+            mount_stability: { likely_handheld: true, note: 'Phone movement or loose mount detected — motion readings may be inflated.' },
+            psd: {}, body_compliance: null, quality: { grade: 'Fair', mean_hz: 58, frame_drop_pct: 3.0 }
+          }
+        },
+        timeline: mkTl(35, (t) => ({ q: t % 2 === 0 ? 34 : 26, fast: 34, slow: 22, spd: null }))
+      }
+    ];
+    for (const d of demos) {
+      if (!existing.has(d.journey.journey_id)) {
+        await saveJourney(normalizeJourneyFeedback(d.journey), d.timeline);
+      }
+    }
+  } catch {
+    // Non-fatal demo helper
+  }
+}
+
 $('btnArchiveImu')?.addEventListener('click', async () => {
   if (!activeReviewId || !lastReviewData) return;
   const ok = window.confirm(rideText('Strip raw 60 Hz IMU chunks to free ~95% of this ride\'s storage? Keeps 1 Hz timeline, GPS map, verdict, and Ride Isolation summary.'));
@@ -6564,6 +6774,7 @@ function applyExperience() {
   $('transitTitle').textContent = selectedMode === 'bus' ? 'Which bus?' : 'Which train?';
   $('chkMount').closest('label').hidden = !car;
   $('btnSetupGarage').classList.toggle('hidden', !car);
+  if (currentView === 'review') syncReviewAccordionDefaults();
 }
 
 async function setExperience(patch) {
@@ -6575,6 +6786,8 @@ $('showTips').onchange = e => setExperience({showTips:e.target.checked});
 $('rememberTab').onchange = e => setExperience({rememberTab:e.target.checked});
 $('experienceDetail').onchange = e => setExperience({detail:e.target.value});
 $('motionFocus').onchange = e => setExperience({motionFocus:e.target.checked});
+$('labCompare').onclick = () => openCompareView();
+$('labReturnToTrip').onclick = () => history.back();
 $('labSegments').onclick = async () => {
   showView('segments');
   await renderSegmentsView();
@@ -6739,7 +6952,16 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
   }
   applyExperience();
   updatePreflight();
+  const demoActive = isDemoMode();
+  $('demoBanner')?.classList.toggle('hidden', !demoActive);
+  $('btnExitDemo')?.addEventListener('click', () => exitDemoMode());
+  const demoBtn = $('btnToggleDemo');
+  if (demoBtn) {
+    demoBtn.textContent = demoActive ? 'Exit Demo Mode' : 'Enter Demo Mode (Sample Data)';
+    demoBtn.addEventListener('click', () => demoActive ? exitDemoMode() : enterDemoMode('#journeys'));
+  }
   await seedSampleJourneyIfFirstInstall();
+  await seedIsolatedDemoData();
   await checkInterruptedRidesAndOrphans();
   await refreshStorageInfo();
   await renderSavedList();

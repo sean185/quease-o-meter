@@ -399,6 +399,7 @@ h2 {
 
 .muted { color: var(--muted); }
 .text-calm { color: var(--calm); }
+.text-watch { color: var(--watch); }
 .text-rough { color: var(--rough); }
 
 /* Flex & Grid Helpers */
@@ -765,7 +766,8 @@ h2 {
   user-select: none;
 }
 
-.placement-check input {
+.placement-check input,
+.toggle-row input {
   position: absolute;
   opacity: 0;
   width: 1px;
@@ -774,19 +776,56 @@ h2 {
   pointer-events: none;
 }
 
-.placement-check:has(input:focus-visible) .tile-switch {
+.placement-check:has(input:focus-visible) .tile-switch,
+.toggle-row:has(input:focus-visible) .tile-switch {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.placement-check:has(input:checked) .tile-switch {
+.placement-check:has(input:checked) .tile-switch,
+.toggle-row:has(input:checked) .tile-switch {
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.placement-check:has(input:checked) .tile-switch::after {
+.placement-check:has(input:checked) .tile-switch::after,
+.toggle-row:has(input:checked) .tile-switch::after {
   transform: translateX(14px);
   background: var(--on-accent);
+}
+
+.toggle-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.beta-panel .toggle-row {
+  display: flex;
+}
+
+.toggle-row .tile-switch {
+  flex-shrink: 0;
+}
+
+.toggle-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toggle-row-boxed {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
 }
 
 /* Sensor Cards (Whole-Tile On/Off Toggles) */
@@ -3207,18 +3246,56 @@ h2 {
 .beta-panel .check-inline {display:flex;align-items:center;min-height:44px}
 .beta-panel :is(button,select,input:not([type=checkbox])),#skipRecall,#labSegments,#previewVehicle,.car-chip,.stat-bar-tap {min-height:44px}
 .beta-panel small {font-size:14px;line-height:1.4}
-#tripSummary {margin:14px 0}
-#tripSummary button {text-align:left;justify-content:space-between;white-space:normal}
-#tripSummary small {margin-top:-7px}
+#tripSummary {margin:14px 0;display:grid;gap:12px}
+#tripSummary .trip-banner {border-radius:var(--r-md);padding:14px;border:1px solid var(--border);background:var(--surface-2);display:grid;gap:8px}
+#tripSummary .trip-banner.verdict-calm {border-color:var(--calm-border);background:var(--calm-soft)}
+#tripSummary .trip-banner.verdict-watch {border-color:var(--watch-border);background:var(--watch-soft)}
+#tripSummary .trip-banner.verdict-rough {border-color:var(--rough-border);background:var(--rough-soft)}
+#tripSummary .trip-banner-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#tripSummary .trip-banner-title {margin:0;font-size:17px;line-height:1.25}
+#tripSummary .trip-pattern {margin:0;font-size:14.5px;line-height:1.45;color:var(--fg)}
+#tripSummary .trip-banner p {margin:0;font-size:14px;line-height:1.45}
+#tripSummary .trip-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
+#tripSummary .trip-ev-meta {font-size:13px;color:var(--muted);font-weight:500}
+#tripSummary .trip-actions button {min-height:44px;padding:8px 12px;width:auto}
+#tripSummary .trip-kpi-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#tripSummary .trip-attr-card {border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);padding:12px 14px;display:grid;gap:10px}
+#tripSummary .trip-attr-head {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#tripSummary .trip-attr-note {font-size:13px;color:var(--muted);margin:0;line-height:1.4}
+#tripSummary .trip-data {display:grid;gap:8px}
+#tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;gap:4px 10px;width:100%;min-height:44px;padding:8px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+#tripSummary .trip-row:last-child {border-bottom:0;padding-bottom:2px}
+#tripSummary .trip-row-label {font-weight:600;font-size:14px}
+#tripSummary .trip-row .mono {font-size:17px;font-weight:700}
+#tripSummary .trip-track {grid-column:1/-1;height:6px;border-radius:999px;background:var(--surface-3,rgba(127,127,127,.2));overflow:hidden}
+#tripSummary .trip-track i {display:block;height:100%;border-radius:999px;background:var(--accent)}
+#tripSummary .trip-track.tone-calm i {background:var(--calm)}
+#tripSummary .trip-track.tone-watch i {background:var(--watch)}
+#tripSummary .trip-track.tone-rough i {background:var(--rough)}
+#tripSummary .trip-row small {grid-column:1/-1;font-size:12.5px;color:var(--muted);font-weight:400;margin:0;line-height:1.35}
+#tripSummary .trip-pooled-btn {min-height:44px;width:100%;justify-content:space-between;display:flex;align-items:center}
+
+.lab-nav-stack {display:grid;gap:10px}
+.lab-nav-btn {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-2);color:var(--fg);text-align:left;cursor:pointer}
+.lab-nav-btn:hover {border-color:var(--accent)}
+.lab-nav-btn:disabled {opacity:.65;cursor:not-allowed}
+.lab-nav-btn > span:first-child {display:grid;gap:2px}
+.lab-nav-btn strong {font-size:15px}
+.lab-nav-btn small {margin:0;font-size:13px;line-height:1.35}
+.lab-nav-arrow {font-size:18px;color:var(--muted);flex-shrink:0}
+#labReturnToTrip {width:auto;justify-self:start;min-height:44px}
+#revVibBox #reviewSpectrum {margin-top:10px}
+.demo-banner {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;background:var(--watch-soft);border-bottom:1px solid var(--watch-border);color:var(--fg);font-size:13px;line-height:1.35}
+.demo-banner button {flex-shrink:0;min-height:36px;padding:6px 12px}
 #vehiclePreview {width:min(94vw,440px);max-height:94dvh;padding:0;border:0;border-radius:18px;background:var(--surface)}
 #vehiclePreview::backdrop {background:#0009}
 #vehicleCanvas {width:100%;max-height:50dvh;object-fit:contain;border-radius:12px}
 #garCardName,.car-chip {overflow-wrap:anywhere;white-space:normal;max-width:100%}
-#garCardLoadout,.feedback-first #tripSummary,.loading-trip :is(#revVerdictCard,.kpi-grid,.review-2col,#btnShareRideCard),
+#garCardLoadout,.feedback-first #tripSummary,.loading-trip :is(.review-2col,#btnShareRideCard),
 #view-garage:not(.linked-car) #returnToTrip,
 #view-garage.linked-car > :not(#returnToTrip,#garStatCard),
-.casual :is(#reviewSpectrum,#revFpBox,#labSpectrum,#btnOpenCalibrate,.acc-box:has(#revDriverStyle),.acc-box:has(#revVibList),#view-review .kpi-grid,#revVerdictCard),
-.motion-off :is(.motion-only,#ratingGroup,#recallBox,#hudFeelRow,.hud-mtile:has(#valBuild),#labCalibBox,details:has(#labQScaleList),.card:has(#setSensitivity),span:has(> #pbLoad),span:has(> #fsLoad),.tl-legend span:nth-child(2),#revVerdictCard),
+.casual #btnOpenCalibrate,
+.motion-off :is(.motion-only,#ratingGroup,#recallBox,#hudFeelRow,.hud-mtile:has(#valBuild),#labCalibBox,details:has(#labQScaleList),.card:has(#setSensitivity),span:has(> #pbLoad),span:has(> #fsLoad),.tl-legend span:nth-child(2)),
 .placement-check[hidden],#sendVehicle[hidden] {display:none!important}
 .motion-off .hud-metric-tiles {grid-template-columns:1fr 1fr}
 #garStatCard {min-width:0}
@@ -3248,10 +3325,6 @@ h2 {
 #garageRecord {min-height:50px}
 #garCarChips:empty {display:none}
 #tripSummary button {font-weight:600}
-#tripSummary .trip-data {display:grid;gap:8px}
-#tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left}
-#tripSummary .trip-row small {grid-column:1/-1;font-weight:400;margin:0}
-#tripSummary .trip-row .mono {font-size:18px}
 
 #view-garage.transit:not(.linked-car) > :not(.row-between,#ridesModes,#transitHome),
 #view-garage.transit #btnAddCar {display:none!important}

@@ -8,14 +8,59 @@
  */
 
 const DB_NAME = 'queaseometer_db';
+const DEMO_DB_NAME = 'queaseometer_demo_db';
+const DEMO_FLAG = 'qom_demo_mode';
 const DB_VERSION = 2;
 
 let dbPromise = null;
 
+export function isDemoMode() {
+  try {
+    if (typeof window === 'undefined') return false;
+    if (new URLSearchParams(window.location.search).get('demo') === '1') {
+      sessionStorage.setItem(DEMO_FLAG, '1');
+      return true;
+    }
+    return sessionStorage.getItem(DEMO_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function enterDemoMode(hash = '#journeys') {
+  try { sessionStorage.setItem(DEMO_FLAG, '1'); } catch {}
+  const url = new URL(window.location.href);
+  url.searchParams.delete('demo');
+  url.hash = hash;
+  window.location.href = url.toString();
+  window.location.reload();
+}
+
+export async function exitDemoMode() {
+  try {
+    if (dbPromise) {
+      const db = await dbPromise;
+      db.close();
+      dbPromise = null;
+    }
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(DEMO_DB_NAME);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  } catch {}
+  try { sessionStorage.removeItem(DEMO_FLAG); } catch {}
+  const url = new URL(window.location.href);
+  url.searchParams.delete('demo');
+  url.hash = '#garage';
+  window.location.href = url.toString();
+  window.location.reload();
+}
+
 export function openDb() {
   if (dbPromise) return dbPromise;
+  const activeName = isDemoMode() ? DEMO_DB_NAME : DB_NAME;
   dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(activeName, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('journeys')) {

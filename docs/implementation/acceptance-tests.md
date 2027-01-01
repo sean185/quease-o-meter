@@ -18,19 +18,19 @@ See [local results](#local-results) for partial verification. Use synthetic fixt
 
 ## Journey Review and Lab migration
 
-Planned checks for [P13](../decisions.md#p13). These are pending and separate from the dev14 results.
+Local trial checks for [P13](../decisions.md#p13), [P14](../decisions.md#p14), and [P15](../decisions.md#p15) in `v100-dev23`.
 
-- [ ] Stop a recording or reopen it from Journeys. Inspect its highlights, timeline and detailed measurements without selecting the journey again.
-- [ ] Make the distribution, vibration bands, spectrogram, noise by speed and optional sensitivity replay available in Review. Remove duplicate single-journey panels from Lab once coverage is verified.
-- [ ] Open Lab directly to cross-journey tools. Check matched road segments and passenger history with motion focus enabled. Explain missing comparable evidence when there are too few suitable journeys.
-- [ ] Keep reported symptoms distinct from measured motion. Treat unrated trips as unknown and avoid causal claims from comparisons.
-- [ ] Open methodology from a score and return to the same journey. Verify mobile chart legibility, offline access and existing segment links.
+- [x] Stop a recording or reopen it from Journeys. Inspect its highlights, timeline and detailed measurements without selecting the journey again.
+- [x] Make the distribution, vibration bands, spectrogram, noise by speed and optional sensitivity replay available in Review. Remove duplicate single-journey panels from Lab once coverage is verified.
+- [x] Open Lab directly to cross-journey tools. Check matched road segments and passenger history with motion focus enabled. Explain missing comparable evidence when there are too few suitable journeys.
+- [x] Keep reported symptoms distinct from measured motion. Treat unrated trips as unknown and avoid causal claims from comparisons.
+- [x] Open methodology from a score and return to the same journey. Verify mobile chart legibility, offline access and existing segment links.
 
 ## Local results
 
-Lab checks cover missing Q readings, band boundaries, keyboard inspection of the sample distribution, opening the vibration explorer and navigating to road segments. Check phone-width layouts in both themes and confirm the reference curve stays under How it works.
+Lab checks cover missing Q readings, band boundaries, keyboard inspection of the sample distribution in Review, opening the vibration explorer in place, contextual methodology return, and navigating to Compare and road segments from Lab. Check phone-width layouts in both themes and confirm the reference curve stays under How it works.
 
-**v100-dev14 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 48 tests and Python discovery passed 11.
+**v100-dev23 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 48 tests and Python discovery passed 11.
 
 | Cases | Verified locally | Still open |
 |---|---|---|

@@ -68,6 +68,11 @@
       </div>
     </header>
 
+    <div id="demoBanner" class="demo-banner hidden" role="status">
+      <span><strong>Demo mode</strong> · Sample data only (real data untouched)</span>
+      <button type="button" id="btnExitDemo" class="btn-mini">Exit Demo</button>
+    </div>
+
     <div id="recoveryBanner" class="app-banner app-banner-warn hidden" role="status" aria-live="polite">
       <span id="recoveryText">Interrupted ride found</span>
       <div class="row-tight">
@@ -496,34 +501,7 @@
           </div>
         </div>
 
-        <div class="beta-panel" id="tripSummary" aria-live="polite"></div>
-        <div id="revVerdictCard" class="verdict-card verdict-calm">
-          <div class="row-between" style="flex-wrap:wrap;">
-            <strong id="revVerdictHeadline" class="verdict-headline">Analyzing your ride…</strong>
-            <span id="revVerdictBadge" class="pill">--</span>
-          </div>
-          <div id="revVerdictFactor" class="verdict-factor hidden"></div>
-          <ul id="revVerdictBullets" class="verdict-list"></ul>
-        </div>
-
-        <div class="kpi-grid kpi-grid-4">
-          <div class="kpi">
-            <div id="revDur" class="kpi-val mono">00:00</div>
-            <div class="kpi-lbl">Duration</div>
-          </div>
-          <button type="button" class="kpi kpi-tap" data-score-info="calm" aria-label="Explain Calm Time score">
-            <div id="revCalm" class="kpi-val mono text-calm">0%</div>
-            <div class="kpi-lbl">Calm <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
-          </button>
-          <button type="button" class="kpi kpi-tap" data-score-info="p50q" aria-label="Explain P50 Q Score">
-            <div id="revP50" class="kpi-val mono">0</div>
-            <div class="kpi-lbl">P50 Q Score <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
-          </button>
-          <button type="button" class="kpi kpi-tap" data-score-info="isolation" aria-label="Explain Ride Refinement score">
-            <div id="revRideIso" class="kpi-val mono">--</div>
-            <div class="kpi-lbl">Ride Refinement <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></div>
-          </button>
-        </div>
+        <div class="trip-hero" id="tripSummary" aria-live="polite"></div>
 
         <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
 
@@ -645,10 +623,9 @@
         </div>
       </div>
 
-      <details class="acc-box" id="reviewSpectrum"></details>
-      <!-- Expandable Deep Analytics Accordions (scales cleanly for future metrics) -->
+      <!-- Expandable Single-Journey Analytics Accordions (consolidated from Review + Lab per P13) -->
       <div class="review-2col">
-        <details class="acc-box" open>
+        <details class="acc-box" id="revEventsBox" open>
           <summary class="acc-summary">
             <span>Detected Events</span>
             <span class="acc-summary-right">
@@ -663,7 +640,53 @@
           </div>
         </details>
 
-        <details class="acc-box">
+        <details class="acc-box" id="revDistBox">
+          <summary class="acc-summary">
+            <span>How often was the ride calm?</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="acc-body">
+            <div id="revHistogram"></div>
+          </div>
+        </details>
+
+        <details class="acc-box" id="revVibBox">
+          <summary class="acc-summary">
+            <span>Vertical vibration by frequency</span>
+            <span class="acc-summary-right">
+              <span id="revFftMeta" class="pill pill-muted mono">--</span>
+              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </summary>
+          <div class="acc-body">
+            <div id="revVibList" class="vib-list">
+              <div class="sub">Loading FFT…</div>
+            </div>
+            <details class="acc-box" id="reviewSpectrum"></details>
+          </div>
+        </details>
+
+        <details class="acc-box motion-only" id="revReplayBox">
+          <summary class="acc-summary">
+            <span>Sensitivity replay</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="acc-body">
+            <div id="passengerReplay" class="calib-list"></div>
+          </div>
+        </details>
+
+        <details class="acc-box" id="revNoiseBox">
+          <summary class="acc-summary">
+            <span>Cabin noise by speed</span>
+            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <div class="acc-body">
+            <div id="revNoise" class="sub"></div>
+          </div>
+        </details>
+
+        <details class="acc-box" id="revAuditBox">
           <summary class="acc-summary">
             <span>Recording Audit &amp; Driver Style</span>
             <span class="acc-summary-right">
@@ -695,21 +718,6 @@
             <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle">--</span></div>
             <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta">--</span></div>
             <p id="revFpNote" class="sub hidden" style="margin:0;"></p>
-          </div>
-        </details>
-
-        <details class="acc-box">
-          <summary class="acc-summary">
-            <span>Vibration FFT Bands (vertical)</span>
-            <span class="acc-summary-right">
-              <span id="revFftMeta" class="pill pill-muted mono">--</span>
-              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-            </span>
-          </summary>
-          <div class="acc-body">
-            <div id="revVibList" class="vib-list">
-              <div class="sub">Loading FFT…</div>
-            </div>
           </div>
         </details>
       </div>
@@ -809,33 +817,23 @@
 
     <!-- STATE 6: LAB & METHODOLOGY -->
     <section id="view-lab" class="view view-flat hidden">
-      <h1>Lab</h1>
-      <div class="lab-heading">
-        <label for="labJourneySel">This journey</label>
-        <button id="labReview" type="button">Review journey →</button>
-      </div>
-      <select id="labJourneySel" class="pb-select"></select>
-      <div class="audit-box">
-        <div class="audit-title">How often was the ride calm?</div>
-        <div id="labHistogram"></div>
-      </div>
-      <div class="audit-box motion-only">
-        <div class="audit-title">Sensitivity replay</div>
-        <div id="passengerReplay" class="calib-list"></div>
-      </div>
-      <div class="audit-box">
-        <div class="audit-title">Vertical vibration by frequency</div>
-        <div id="labVibMeta" class="chart-meta"></div>
-        <div id="labVibList"></div>
-        <details class="acc-box" id="labSpectrum"></details>
-      </div>
-      <div class="audit-box">
-        <div class="audit-title">Cabin noise by speed</div>
-        <div id="labNoise" class="sub"></div>
+      <button type="button" id="labReturnToTrip" class="btn-secondary hidden">← Back to journey</button>
+      <div>
+        <h1>Lab</h1>
+        <p class="sub optional-tip" style="margin:4px 0 0;">Compare journeys, investigate matched roads, and check how scores are measured.</p>
       </div>
       <h2>Across journeys</h2>
-      <button id="labSegments" class="btn-secondary" type="button">Compare road segments <span aria-hidden="true">→</span></button>
-      <div class="audit-box" id="labCalibBox">
+      <div class="lab-nav-stack">
+        <button id="labCompare" class="lab-nav-btn" type="button">
+          <span><strong>Compare two journeys</strong><small id="labCompareSub" class="sub">Overlay QScore, vibration, and ride metrics side by side</small></span>
+          <span class="lab-nav-arrow" aria-hidden="true">→</span>
+        </button>
+        <button id="labSegments" class="lab-nav-btn" type="button">
+          <span><strong>Compare road segments</strong><small id="labSegmentsSub" class="sub">Auto-discovered recurring corridors (~60 m cells)</small></span>
+          <span class="lab-nav-arrow" aria-hidden="true">→</span>
+        </button>
+      </div>
+      <div class="audit-box motion-only" id="labCalibBox">
         <div class="chart-hdr">
           <div class="audit-title">Passenger history</div>
           <span id="labCalibBadge" class="chart-meta">Collecting feedback</span>
@@ -1150,12 +1148,24 @@
 
       <div class="beta-panel">
         <h2>Ride experience</h2>
-        <label class="check-inline"><input type="checkbox" id="showTips"> Show tips and explanations</label>
+        <label class="toggle-row">
+          <span>Show tips and explanations</span>
+          <span class="tile-switch" aria-hidden="true"></span>
+          <input type="checkbox" id="showTips" />
+        </label>
         <button class="btn-secondary" data-guide="overall">Explore ride measurements in Lab →</button>
-        <label class="check-inline"><input type="checkbox" id="rememberTab"> Reopen my last tab instead of Rides</label>
+        <label class="toggle-row">
+          <span>Reopen my last tab instead of Rides</span>
+          <span class="tile-switch" aria-hidden="true"></span>
+          <input type="checkbox" id="rememberTab" />
+        </label>
         <label>Detail level<select id="experienceDetail" class="text-input"><option value="casual">Casual</option><option value="advanced">Advanced</option></select></label>
         <p class="sub optional-tip">Advanced adds sensor diagnostics and frequency charts. Both use the same measurements.</p>
-        <label class="check-inline"><input type="checkbox" id="motionFocus"> Investigate motion sickness</label>
+        <label class="toggle-row">
+          <span>Investigate motion sickness</span>
+          <span class="tile-switch" aria-hidden="true"></span>
+          <input type="checkbox" id="motionFocus" />
+        </label>
         <p class="sub optional-tip">Show passenger tags, symptom timing and motion before discomfort.</p>
       </div>
       <div class="section-kicker">Vehicle &amp; Device</div>
@@ -1189,9 +1199,10 @@
 
       <div class="section-kicker">Preferences</div>
       <div class="card">
-        <label class="check-inline" style="min-height:44px">
-          <input type="checkbox" id="setExperimental" aria-describedby="experimentalHint" />
+        <label class="toggle-row">
           <span>Experimental mode</span>
+          <span class="tile-switch" aria-hidden="true"></span>
+          <input type="checkbox" id="setExperimental" aria-describedby="experimentalHint" />
         </label>
         <p class="sub" id="experimentalHint">Opt in to future Longitudinal Smoothness previews on this device. Still in offline testing. Car scores stay the same either way.</p>
       </div>
@@ -1301,11 +1312,12 @@
           <span class="field-hint">How quickly the modeled exposure fades as the ride becomes calmer.</span>
         </label>
 
-        <label class="sensor-item">
-          <div>
-            <div class="sensor-title">Driver Style (Horizontal Jerk)</div>
-            <div class="sensor-sub">Show Gentle → Aggressive driving-input rating in Review</div>
-          </div>
+        <label class="toggle-row toggle-row-boxed">
+          <span class="toggle-row-text">
+            <span class="sensor-title">Driver Style (Horizontal Jerk)</span>
+            <span class="sensor-sub">Show Gentle → Aggressive driving-input rating in Review</span>
+          </span>
+          <span class="tile-switch" aria-hidden="true"></span>
           <input type="checkbox" id="setDriverStyle" checked />
         </label>
 
@@ -1359,6 +1371,8 @@
           </span>
         </summary>
         <div class="acc-body">
+          <button type="button" id="btnToggleDemo" class="btn-secondary">Enter Demo Mode (Sample Data)</button>
+          <p class="sub" style="margin:0;">Opens an isolated sample sandbox across Rides, Review, Lab, and Compare. Your real journeys stay untouched.</p>
           <button type="button" id="btnPersist" class="btn-secondary">Persist Storage</button>
           <div class="danger-zone">
             <button type="button" id="btnClearAll" class="btn-secondary btn-danger">Clear All Data</button>
