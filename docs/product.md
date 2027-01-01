@@ -8,7 +8,7 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 
 | Decision | Current intent | Delivery |
 |---|---|---|
-| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. The local beta trials optional presentation under P07. |
+| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. The local v100 trial offers optional motion focus under P07. |
 | [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. The anonymous vehicle export is in local review. |
 | [P03](decisions.md#p03) · Consistent scores | Everyone gets the same standard vehicle scores. Experimental mode is reserved for Longitudinal Smoothness. | Standard scoring shipped in v98. The longitudinal pilot remains offline. |
 
@@ -50,7 +50,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 - Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
 - Use Rides, Record, Journeys, Lab and Settings per [P09](decisions.md#p09). Start in Rides unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
 - [P11](decisions.md#p11) makes Rides a collection of illustrated vehicle profiles and expandable transit histories. Record owns setup and sensor choices. Generic artwork is illustrative. Local photos stay off the anonymous export.
-- [P13](decisions.md#p13), [P14](decisions.md#p14), and [P15](decisions.md#p15) are in local trial (`v100-dev23`). Journey Review answers what happened on one trip, including a flat, zero-duplication verdict hero banner, 3-tile KPI strip, aligned trip attribute bars, and all single-journey measurement accordions (collapsed by default in Casual, key charts expanded in Advanced). Rides summarizes a vehicle across trips. Lab opens directly to cross-journey tools (`Compare two journeys`, `Compare road segments`, `Passenger history`) and methodology with a contextual return to the originating journey. Settings → On-Device Storage offers an isolated Demo Mode (`queaseometer_demo_db`) with a persistent exit banner so sample exploration never touches real recordings. All binary options in Settings use the same pill-switch toggle UI as the Record tab.
+- [P13](decisions.md#p13), [P14](decisions.md#p14), and [P15](decisions.md#p15) are in local trial (`v100-dev23`). Journey Review answers what happened on one trip, including a motion headline and verdict, 3-tile KPI strip, aligned trip attribute bars, and all single-journey measurement accordions (collapsed by default in Casual, key charts expanded in Advanced). Rides summarizes a vehicle across trips. Lab opens directly to cross-journey tools (`Compare two journeys`, `Compare road segments`, `Passenger history`) and methodology with a contextual return to the originating journey. Settings → On-Device Storage offers an isolated Demo Mode (`queaseometer_demo_db`) with a persistent exit banner so sample exploration never touches real recordings. All binary options in Settings use the same pill-switch toggle UI as the Record tab.
 - Show tips and explanations starts on and is independent of Casual, Advanced and motion focus. Optional hints can be hidden. The Lab methodology guide and score links stay available. Label genuine passenger feedback as reported. A Watch motion band never counts as feedback.
 - Rides offers Car, Bus and MRT. Bus service is separate from brand, model, generation and optional fleet number. MRT line is separate from model and generation. Transit details are optional, editable per journey and local only. Review individual journeys without pooled car ratings.
 - [P10](decisions.md#p10) prefills Bus and MRT independently from the latest completed local ride. Select an earlier entry or start blank. Check the suggested vehicle each time. Fleet numbers never carry forward.
@@ -58,6 +58,51 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 - Optional Brand and Model combine into a display name unless a nickname is supplied. Preserve existing labels. Link new named car recordings by local car ID. Match older labels only when unique.
 - Ask for optional five-point comfort after recording. Store one local response and its reporter separately from symptom recall. A skip leaves comfort unknown. Show trip measurements after answering or skipping. For approximate discomfort timing, offer replay from up to two minutes before the earliest reported time.
 - The Rides car preview renders a local anonymous PNG from scores, evidence status and eligible ride count. Sharing or downloading requires a second action. The single-ride sharing flow is separate.
+
+## Next iteration — What stood out on this ride?
+
+**Direction accepted under [P16](decisions.md#p16). Proposed behaviour for local testing after dev23.** The first screen should give a passenger something specific to tell the driver. A driver should be able to recognise the moment, judge its effect on the ride and explain what they were trying to do. A family shopping for a car should know which question a second drive could answer.
+
+### The first ten seconds
+
+Preserve the initial optional feedback prompt before showing the result. When reopening a saved ride, start at the result and offer a compact Edit feedback action. Keep the existing headline and verdict prominent. Replace repeated information within those elements before adding anything new.
+
+1. **How was the ride overall?** Give one plain-language judgement about recorded motion, with one supporting number. Use “of readings” unless valid elapsed time is actually measured. Reserve Calm, Watch and Rough bands for individual Q readings. Keep a passenger’s own rating visible as a separate report.
+2. **What made this trip distinctive?** Choose one supported contrast, exception or recurring pattern. Prefer moments someone can recognise. If the strongest two moments were brief, say so even on a mostly quiet journey. A quiet trip needs no manufactured drama.
+3. **Show me.** One tap seeks to just before the relevant moment, highlights the interval on the existing timeline and synchronises the route when available. For repeated events, allow stepping through them. Returning restores the same journey and position. If only aggregate evidence exists, open the relevant measurement instead.
+4. **What can I learn next?** Offer at most one relevant next step. For example, compare a repeated stretch in Lab, open eligible trips for this car in Rides or confirm the mount on the next trip. Omit a next step when none is useful.
+
+### Example verdicts
+
+Illustrative copy only. Time, count, rank and direction require matching evidence in the recording.
+
+| Situation | First impression | Tap through |
+|---|---|---|
+| Two deliberately brisk accelerations, confirmed by the driver and supported by aligned data | **Mostly calm, with two strong bursts.** Both of the biggest changes in speed came during the acceleration tests you marked. | Replay both tests |
+| Same motion without alignment or driver context | **Two moments broke up a calm ride.** The strongest changes in motion came near the start and on the return stretch. | Show both moments |
+| Strong acceleration with a smooth release, if validated | **A strong start, a gentle finish.** Speed rose quickly, then acceleration eased off gradually. | Inspect the speed and acceleration traces |
+| Smooth body movement alongside sharp bumps | **Composed through bends, bumpy in places.** The phone recorded little tilt during the measured bends and three sharp vertical impacts. | Review the impacts |
+| Motion focus with a reported time | **The ride was mostly calm.** A cluster of motion occurred in the two minutes before the reported discomfort. | Replay that stretch |
+| Quiet ride with sufficient coverage | **A consistently calm ride.** Motion stayed in the calm range for 94% of readings, with no pronounced peaks detected. | Inspect the distribution |
+| Unreliable mount or sparse data | **Too little reliable motion data to judge this ride.** Explain the specific missing evidence and how to improve the next recording. | Check recording details |
+
+### How to earn a verdict
+
+- **Evidence first.** Generate findings locally from the selected recording. Each candidate carries the measurement, units, valid coverage, method, supporting intervals and limitations. Exclude gaps and known phone interference. Suppress unsupported direction, attribution or comparisons. Missing events from an unavailable detector are unknown. Use saved evidence for archived rides.
+- **Choose one lead.** With motion focus and a reported time, prioritise the preceding stretch if usable. Otherwise prefer a well-supported exception to the overall pattern, then a repeated pattern, then a simple description. Rank like events within their type. Never rank Q, jerk and acceleration by their raw numbers. Do not claim “most” across types without a validated basis.
+- **Strength and smoothness are different.** A strong acceleration may build and release progressively. Abruptness requires evidence about change over time. Require validated alignment for directional claims, appropriate speed evidence for speeding up or slowing down, and separate vertical and horizontal evidence for combined claims. Model buildup alone cannot establish sway, frequency, symptoms or cause.
+- **Intent belongs to the person.** After stopping, allow optional local context on a selected interval, such as “Testing acceleration”, “Normal driving”, “Avoiding an obstacle” or “Unsure”. Identify who supplied it. Never infer driver intent, fault, skill or pedal action. Keep driver context separate from passenger comfort. A deliberate manoeuvre still counts in the recorded ride. Editing or clearing context must leave scores and raw readings unchanged.
+- **Keep scope honest.** One journey describes one ride. Cross-trip conclusions require comparable evidence in Lab. Rides owns pooled vehicle characteristics. Keep standard scoring fixed. Longitudinal Smoothness remains experimental. No new annotations in shared cards or default exports.
+- **One result for both audiences.** Casual and Advanced use the same finding. Advanced can show the calculations, competing explanations and coverage. Optional tips never hide uncertainty. Motion focus off keeps symptom prompts and interpretations out of the result.
+
+### Delivery order
+
+| Step | Work | Exit condition |
+|---|---|---|
+| 1 · Replay and copy | Audit the dev23 verdict rules against quiet, intense, mixed, interrupted and unsupported recordings. Include the M6 and Sealion 7 locally if available. Use the driver's account as context, never as sensor ground truth. | A short list of before and after examples with evidence and counterexamples for each rule. No change to scoring. |
+| 2 · First screen | Implement the supported headline, takeaway and replay action. Compact saved feedback. Keep deeper analysis available below. | Pass the [verdict cases](implementation/acceptance-tests.md#journey-discovery) on mobile and offline. |
+| 3 · Driver context | Trial optional post-trip interval labels and compare interpretation with and without the label. Defer strength versus smoothness copy until the underlying measurements pass replay checks. | The same physical motion has the same score in both cases. Users can tell observation from explanation. |
+| 4 · Learning test | Ask five unfamiliar testers to read one result for ten seconds, describe what stood out, then locate the evidence without help. Include a calm ride and one with an exception. | Proposed usability target of four out of five finding the correct evidence. Revise any wording that leads users to infer blame, nausea prediction or a vehicle defect. Keep only voluntary notes locally. This checks comprehension, not scientific validity. |
 
 ## Open product choices
 

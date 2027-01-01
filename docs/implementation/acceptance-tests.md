@@ -30,7 +30,7 @@ Local trial checks for [P13](../decisions.md#p13), [P14](../decisions.md#p14), a
 
 Lab checks cover missing Q readings, band boundaries, keyboard inspection of the sample distribution in Review, opening the vibration explorer in place, contextual methodology return, and navigating to Compare and road segments from Lab. Check phone-width layouts in both themes and confirm the reference curve stays under How it works.
 
-**v100-dev23 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The Node suite passed 48 tests and Python discovery passed 11.
+**v100-dev23 · Windows desktop Chrome 159 · synthetic data**. Run `python -B tests/browser_upgrade.py` and `python -B tests/browser_beta.py` from the repository root with Chrome and Playwright installed. Both use disposable browser profiles and loopback. The upgrade test requires v99 commit `c0c108f`. The dev23 serial Node rerun passed 49 tests, including the timing check that missed its budget on earlier runs. Python discovery passed 11. The table below records earlier browser checks. Repeat both browser suites before release.
 
 | Cases | Verified locally | Still open |
 |---|---|---|
@@ -45,6 +45,17 @@ Lab checks cover missing Q readings, band boundaries, keyboard inspection of the
 - **WP03** — Removed M6 fallbacks in initial labels, Garage normalization, setup, review selector, recording save, profile save and import. Samples stay separate. Existing labels remain intact because the former default cannot be distinguished from a chosen M6. Imports discard foreign car IDs. Same-name ambiguity requires explicit selection. Local IDs survive renames. Legacy unlinked labels can need retagging after a rename.
 - **WP08** — Review uses the native or resampled trip fingerprint from the worker or main-thread fallback. A saved compatible trip fingerprint takes precedence over its 40 Hz archive alternative. Garage recomputes at 40 Hz or uses compatible archives for up to 20 matched rides. Small differences between the two surfaces are possible. Both use version 2 and the existing formulas. Candidate bends and sample counts differ. Missing moving bands never borrow pooled values.
 - **Limits** — Legacy mount flags can have been preselected. New recordings require explicit confirmation for vehicle eligibility. Handheld, unconfirmed, interrupted and simulator recordings cannot qualify for the new vehicle card. Handling trims events separately from spectral buzz exclusion. Phone movement can still affect estimates. No symptom prediction or new clinical validation.
+
+## Journey discovery
+
+Proposed checks for [P16](../decisions.md#p16). These are pending and separate from dev23 results.
+
+- [ ] Compare two synthetic rides with the same 80% calm share. Give one a mild remainder and the other two pronounced peaks. Only the latter highlights the peaks. Replay lands before each event and works without GPS.
+- [ ] Replay the same manoeuvre with and without confirmed alignment and driver context. Without alignment, omit direction. Without a driver label, omit intent. Clear the label, reload offline and verify unchanged scores and no context in default exports.
+- [ ] Test a calm Q distribution with high vertical vibration, model buildup without frequency evidence, missing readings, archived data, a loose phone and unavailable event detection. Reject unsupported claims of steady axes, sway, causes or absent events.
+- [ ] With motion focus on, test a reported time, uncertain interval and insufficient preceding coverage. Show the report separately and never infer causation. Turn focus off and check no symptom interpretation remains.
+- [ ] Confirm blind feedback on completion, compact editing on revisit, the same finding in Casual and Advanced, accessible evidence with tips off and correct return from replay.
+- [ ] Record comprehension outcomes against the proposed five-person test in the PRD. Keep device and measurement validation separate.
 
 ## Release evidence
 

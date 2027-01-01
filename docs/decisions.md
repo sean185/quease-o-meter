@@ -211,3 +211,11 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Unified toggle controls · Accepted & local trial (`v100-dev23`).** All binary on/off options in Settings must use the same pill-switch toggle UI (`.toggle-row` + `.tile-switch`) established on the Record tab rather than raw browser checkboxes, keeping a consistent design language, ≥44 px touch targets, and keyboard focus rings across the app.
 
 **Check** — Inspect Settings (`Show tips`, `Reopen last tab`, `Investigate motion sickness`, `Experimental mode`, `Driver Style`) in Dark and Light modes at mobile and desktop widths; verify each toggles its underlying checkbox state cleanly via tap and keyboard.
+
+### P16
+
+**Make Journey Review rewarding · Accepted direction, design proposed.** The owner wants a verdict people can remember, including how a deliberate manoeuvre felt to passengers. Preserve the dev23 emphasis on an immediate takeaway. The [next iteration](product.md#next-iteration--what-stood-out-on-this-ride) proposes one specific finding that the user can inspect. Separate measured motion, passenger feedback and driver-supplied intent. Test the copy against real examples before changing the app.
+
+**Delivery** — The owner dropped the separate hosted beta or preview channel. Continue local work under [P06](#p06). Demo Mode remains an in-app feature. A local checkpoint does not authorise publication.
+
+**Check** — Use [journey discovery cases](implementation/acceptance-tests.md#journey-discovery). Keep scoring stable and record unsupported interpretations as gaps.
