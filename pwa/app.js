@@ -171,7 +171,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev26', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev27', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -756,6 +756,7 @@ function showView(name, { push = true, journeyId = null } = {}) {
 }
 
 window.addEventListener('popstate', async (ev) => {
+  if ($('journeyActions').open) $('journeyActions').close();
   if (pbState.fsOpen) {
     closeFsTimeline();
     return;
@@ -2324,6 +2325,12 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   const maxT = Math.max(durationS || 1, timeline[timeline.length - 1].t || 1, minT + 1);
   const spanT = Math.max(1, maxT - minT);
   const xOf = (t) => pad.l + ((t - minT) / spanT) * pw;
+  if (c.dataset.range !== [W,minT,spanT].join()) {
+    c.dataset.range = [W,minT,spanT].join();
+    // Use the exact plot transform, including zoom and axis padding.
+    c.eventX = xOf;
+    scheduleLinks();
+  }
   const yScore = (s) => pad.t + ph - (Math.max(0, Math.min(100, s)) / 100) * ph;
   const ySpd = (k) => pad.t + ph - (Math.max(0, Math.min(110, k)) / 110) * ph;
   const yMic = (db) => pad.t + ph - ((Math.max(-70, Math.min(-10, db)) + 70) / 60) * ph;
@@ -2670,10 +2677,11 @@ function renderPlaybackFrame() {
     }
   }
 
-  if ($('tripTimeline').hidden) return;
+  $('routeTime').textContent = formatMmss(tNow);
   focusEvent(tNow);
-  const fix = findLocNearTime(cleanLoc, tNow);
   renderReviewTimeline(timeline, journey?.annotations, events, totalT, tNow, handlingWindows || []);
+  if ($('tripRoute').hidden) return;
+  const fix = findLocNearTime(cleanLoc, tNow);
   const blind = $('view-review').classList.contains('feedback-first');
   renderReviewMap(loc, blind ? [] : timeline, blind ? [] : events, infra, $('revMapProvider').value, fix, { cleanLoc, fit: mapFit });
 }
@@ -2731,6 +2739,42 @@ let railEvents = [];
 let focusedEvent = -1;
 const eventRails = [$('revEvents'), $('fsEvents')];
 
+let linksFrame;
+function scheduleLinks() {
+  if (linksFrame) return;
+  linksFrame = requestAnimationFrame(() => {
+    linksFrame = null;
+    for (const prefix of ['rev','fs']) {
+      const svg = $(prefix + 'Links');
+      if (!svg.clientWidth) continue;
+      const canvas = $(prefix + 'TimelineCanvas');
+      const rail = $(prefix + 'Events');
+      const left = svg.getBoundingClientRect().left;
+      const origin = canvas.getBoundingClientRect().left - left;
+      const width = svg.clientWidth;
+      const height = svg.clientHeight;
+      svg.replaceChildren();
+      if (!canvas.eventX || !lastReviewData?.timeline.length) continue;
+      for (const button of rail.children) {
+        const rect = button.getBoundingClientRect();
+        const x = origin + canvas.eventX(railEvents[button.dataset.index].t);
+        const end = rect.left - left + rect.width / 2;
+        if (x < 0 || x > width || end < 0 || end > width) continue;
+        const path = document.createElementNS(svg.namespaceURI,'path');
+        const mid = height / 2;
+        path.setAttribute('d', 'M'+x+',0 C'+x+','+mid+' '+end+','+mid+' '+end+','+height);
+        if (button.classList.contains('ev-active')) path.classList.add('nearest');
+        svg.append(path);
+      }
+    }
+  });
+}
+const linkObserver = new ResizeObserver(scheduleLinks);
+for (const el of [...eventRails, $('revTlViewport'), $('fsTlViewport')]) {
+  linkObserver.observe(el);
+  el.addEventListener('scroll', scheduleLinks, {passive:true});
+}
+
 function selectEvent(index) {
   const event = railEvents[index];
   if (!event || !lastReviewData?.timeline.length) return;
@@ -2758,6 +2802,7 @@ function focusEvent(t, force = false) {
     if (Math.abs(e.t - t) < Math.abs(railEvents[nearest].t - t)) nearest = i;
   });
   if (!force && nearest === focusedEvent) return;
+  scheduleLinks();
   focusedEvent = nearest;
   for (const rail of eventRails) {
     rail.querySelector('.ev-active')?.classList.remove('ev-active');
@@ -2777,6 +2822,7 @@ for (const rail of eventRails) {
 }
 
 function renderReviewEvents(events) {
+  scheduleLinks();
   railEvents = events.filter(e => Number.isFinite(e.t)).sort((a,b) => a.t - b.t);
   focusedEvent = -1;
   $('eventCount').textContent = railEvents.length === 1 ? '1 event' : railEvents.length + ' events';
@@ -2917,7 +2963,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   $('view-review').classList.toggle('public-transport',journey.mode !== 'car');
   $('revModePill').textContent = journey.mode === 'train' ? 'MRT' : journey.mode.toUpperCase();
   showTransitReview(journey);
-  showReviewMode('tripTimeline');
+  showReviewMode('tripRoute');
   drawReviewHistogram(timeline);
   drawReviewNoiseChart(timeline);
   showPassengerReplay(journey, timeline);
@@ -3132,16 +3178,12 @@ function showReviewMode(id) {
   for (const button of $('reviewModes').children) {
     button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === id));
   }
-  $('tripTimeline').hidden = id !== 'tripTimeline';
+  $('tripRoute').hidden = id !== 'tripRoute';
   $('tripAnalysis').hidden = id !== 'tripAnalysis';
   motionReplay.show(id === 'motionReplay');
   if (id !== 'tripAnalysis') $('reviewSpectrum').open = false;
-  if (id === 'tripAnalysis') stopPlayback();
-  if (lastReviewData) {
-    if (id === 'tripAnalysis') drawReviewNoiseChart(lastReviewData.timeline);
-    renderPlaybackFrame();
-    if (id === 'tripTimeline') focusEvent(pbState.time, true);
-  }
+
+  if (lastReviewData) renderPlaybackFrame();
 }
 
 function renderReviewVerdict(verdict) {
@@ -5207,7 +5249,14 @@ $('btnExportZip').addEventListener('click', () => exportActiveReviewZip({
   includeMic: $('expChkMic') ? $('expChkMic').checked : true,
   includeAnnotations: $('expChkAnn') ? $('expChkAnn').checked : true
 }));
-$('btnShareRideCard')?.addEventListener('click', () => shareActiveReviewCard());
+const actions = $('journeyActions');
+$('journeyMore').onclick = () => actions.showModal();
+$('closeActions').onclick = () => actions.close();
+actions.onclose = resetDeleteArm;
+$('btnShareRideCard').onclick = () => {
+  actions.close();
+  shareActiveReviewCard();
+};
 $('btnBackHome')?.addEventListener('click', () => { showView('journeys'); renderSavedList(); });
 $('btnSetupGarage').onclick = () => openCarPicker(false);
 $('btnSettingsGarage')?.addEventListener('click', () => openGarageView(true));
@@ -5941,7 +5990,7 @@ window.addEventListener('resize', () => {
     wasWide = wide;
     if (!wide && rotatedTimeline && pbState.fsOpen) $('btnCloseFs').click();
     if (wide && innerHeight <= 550 && chartInView && currentView === 'review' &&
-        !pbState.fsOpen && $('revTlViewport').offsetWidth && !document.querySelector('[role="dialog"]:not(.hidden):not([hidden])')) {
+        !pbState.fsOpen && !actions.open && $('revTlViewport').offsetWidth && !document.querySelector('[role="dialog"]:not(.hidden):not([hidden])')) {
       rotatedTimeline = true;
       openFsTimeline();
     }
@@ -6512,6 +6561,7 @@ $('btnDeleteRide').addEventListener('click', async () => {
     return;
   }
   resetDeleteArm();
+  actions.close();
   await deleteJourney(activeReviewId);
   activeReviewId = null;
   showView('journeys');
@@ -6800,7 +6850,7 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
   const freed = await stripRawImuForJourney(id, patch);
   if (id !== activeReviewId) return;
   motionReplay.reset({...lastReviewData.journey, raw_imu_archived:true});
-  showReviewMode('tripTimeline');
+  showReviewMode('tripRoute');
   reviewSpectrum.set([id],['Journey']);
   $('btnArchiveImu')?.classList.add('hidden');
   const msg = $('exportMsg');
@@ -6915,7 +6965,6 @@ function refreshTripSummary() {
     seek(t) {
       stopPlayback();
       seekPlaybackToTime(t);
-      showReviewMode('tripTimeline');
       $('revTlViewport').scrollIntoView({block:'center'});
     },
     garage:car ? () => {

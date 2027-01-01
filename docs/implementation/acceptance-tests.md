@@ -73,3 +73,5 @@ Run `node --test tests/*.mjs`, Python discovery and the repository pre-commit ga
 ### Review navigation
 
 P18 · v100-dev26 local trial. Select an event and verify the same time in landscape and 3D replay. Rotate back to restore the inline timeline. Confirm manual expansion remains available, Analysis exposes the charts, archived trips retain event navigation and feedback-first hides all three controls.
+
+P19 · v100-dev27 local trial. Confirm dotted lines follow visible cards during swipes and landscape expansion. Check that changing between Route, 3D replay and Analysis leaves the timeline visible. Verify the header menu groups share, export, archive and delete and closing it clears pending delete confirmation.

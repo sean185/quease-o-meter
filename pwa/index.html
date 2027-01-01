@@ -495,8 +495,8 @@
           </div>
           <div class="row-tight">
             <span id="revModePill" class="pill">Car</span>
-            <button type="button" id="btnShareRideCard" class="icon-btn" title="Share Ride Card (PNG)" aria-label="Share Ride Card (PNG)">
-              <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+            <button type="button" id="journeyMore" class="icon-btn" title="Share and manage journey" aria-label="Share and manage journey" aria-haspopup="dialog" aria-controls="journeyActions">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
             </button>
           </div>
         </div>
@@ -562,18 +562,6 @@
         </div>
       </div>
 
-      <div id="reviewModes" role="group" aria-label="Explore this journey">
-        <button aria-controls="tripTimeline" aria-pressed="true">Timeline</button>
-        <button aria-controls="motionReplay" aria-pressed="false">
-          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>
-          3D replay
-        </button>
-        <button aria-controls="tripAnalysis" aria-pressed="false">Analysis</button>
-      </div>
-      <section id="motionReplay" class="acc-box" aria-label="3D motion replay" hidden>
-        <div class="replay-content"></div>
-      </section>
-
       <div class="review-split" id="tripTimeline">
         <div class="card">
           <div class="row-between" style="flex-wrap:nowrap;">
@@ -594,6 +582,7 @@
           <div id="revTlViewport" class="tl-viewport">
             <canvas id="revTimelineCanvas" class="tl-canvas" role="slider" aria-label="Scrub multi-metric journey timeline"></canvas>
           </div>
+          <svg id="revLinks" class="event-links" aria-hidden="true"></svg>
           <div id="revEvents" class="event-rail" role="group" aria-label="Jump to an event"></div>
           <div class="tl-legend">
             <span style="color:var(--calm)">● QScore</span>
@@ -615,130 +604,144 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="row-between" style="flex-wrap:wrap;">
-            <div class="audit-title">Route</div>
-            <div id="revMapToolbar" class="pb-btn-group">
-              <button type="button" id="pbFollowBtn" class="btn-mini active-pill">Follow</button>
-              <button type="button" id="pbFitBtn" class="btn-mini">Fit</button>
-              <button type="button" id="pbZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
-              <button type="button" id="pbZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
-              <select id="revMapProvider" class="pb-select" aria-label="Map tiles">
-                <option value="onemap" selected>OneMap</option>
-                <option value="offline">Offline</option>
-                <option value="osm">OSM</option>
-                <option value="carto">Carto</option>
-              </select>
-            </div>
+        <div class="review-context">
+          <div id="reviewModes" role="group" aria-label="Explore this journey">
+            <button aria-controls="tripRoute" aria-pressed="true">Route</button>
+            <button aria-controls="motionReplay" aria-pressed="false">
+              <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>
+              3D replay
+            </button>
+            <button aria-controls="tripAnalysis" aria-pressed="false">Analysis</button>
           </div>
-          <canvas id="revMapCanvas" width="640" height="360" class="map-canvas"></canvas>
-          <div id="revMapNote" class="sub" style="margin:0;">Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.</div>
+          <section id="motionReplay" class="acc-box" aria-label="3D motion replay" hidden>
+            <div class="replay-content"></div>
+          </section>
+
+          <div class="card" id="tripRoute">
+            <div class="row-between" style="flex-wrap:wrap;">
+              <div class="audit-title">Route <span id="routeTime" class="mono sub"></span></div>
+              <div id="revMapToolbar" class="pb-btn-group">
+                <button type="button" id="pbFollowBtn" class="btn-mini active-pill">Follow</button>
+                <button type="button" id="pbFitBtn" class="btn-mini">Fit</button>
+                <button type="button" id="pbZoomIn" class="btn-mini" aria-label="Zoom in">+</button>
+                <button type="button" id="pbZoomOut" class="btn-mini" aria-label="Zoom out">−</button>
+                <select id="revMapProvider" class="pb-select" aria-label="Map tiles">
+                  <option value="onemap" selected>OneMap</option>
+                  <option value="offline">Offline</option>
+                  <option value="osm">OSM</option>
+                  <option value="carto">Carto</option>
+                </select>
+              </div>
+            </div>
+            <canvas id="revMapCanvas" width="640" height="360" class="map-canvas"></canvas>
+            <div id="revMapNote" class="sub" style="margin:0;">Offline vector canvas — zero tile requests. Yellow dots: road humps · Cyan squares: strips.</div>
+          </div>
+
+          <!-- Single-journey measurements -->
+          <div class="review-2col" id="tripAnalysis" hidden>
+            <section class="acc-box" id="revDistBox">
+              <div class="acc-summary">
+                <span>How often was the ride calm?</span>
+              </div>
+              <div class="acc-body">
+                <div id="revHistogram"></div>
+              </div>
+            </section>
+
+            <section class="acc-box" id="revVibBox">
+              <div class="acc-summary">
+                <span>Vertical vibration by frequency</span>
+                <span class="acc-summary-right">
+                  <span id="revFftMeta" class="pill pill-muted mono">--</span>
+                </span>
+              </div>
+              <div class="acc-body">
+                <div id="revVibList" class="vib-list">
+                  <div class="sub">Loading FFT…</div>
+                </div>
+                <details class="acc-box" id="reviewSpectrum"></details>
+              </div>
+            </section>
+
+            <section class="acc-box motion-only" id="revReplayBox">
+              <div class="acc-summary">
+                <span>Sensitivity replay</span>
+              </div>
+              <div class="acc-body">
+                <div id="passengerReplay" class="calib-list"></div>
+              </div>
+            </section>
+
+            <section class="acc-box" id="revNoiseBox">
+              <div class="acc-summary">
+                <span>Cabin noise by speed</span>
+              </div>
+              <div class="acc-body">
+                <div id="revNoise" class="sub"></div>
+              </div>
+            </section>
+
+            <section class="acc-box" id="revAuditBox">
+              <div class="acc-summary">
+                <span>Recording Audit &amp; Driver Style</span>
+                <span class="acc-summary-right">
+                  <span id="revDriverStyle" class="pill">--</span>
+                </span>
+              </div>
+              <div class="acc-body">
+                <div class="row-between audit-row"><span>Horizontal jerk (P50 / P95)</span><span id="revDriverJerk" class="mono">--</span></div>
+                <div class="row-between audit-row"><span>Loadout Epoch</span><span id="revEpoch">--</span></div>
+                <div class="row-between audit-row"><span>IMU rate / max gap</span><span id="revImuStat" class="mono">--</span></div>
+                <div class="row-between audit-row"><span>GPS coverage</span><span id="revGpsStat">--</span></div>
+                <div class="row-between audit-row"><span>Mic (dBFS proxy)</span><span id="revMicStat">--</span></div>
+                <div class="row-between audit-row"><span>Markers / Gaps</span><span id="revMarksStat">--</span></div>
+              </div>
+            </section>
+
+            <section class="acc-box" id="revFpBox">
+              <div class="acc-summary">
+                <span id="revFpTitle">Car Fingerprint (proxy)</span>
+              </div>
+              <div class="acc-body">
+                <div><span id="revFpQuality" class="pill pill-muted">--</span></div>
+                <div id="revFpTraits" class="trait-chips"></div>
+                <div class="row-between audit-row"><span>Cornering · experimental</span><span id="revFpRoll">--</span></div>
+                <div class="row-between audit-row"><span>Primary ride (1–2 / 2–4 · Hwy)</span><span id="revFpRide">--</span></div>
+                <div class="row-between audit-row"><span>Expressway 10–20 Hz RMS</span><span id="revFpHwy">--</span></div>
+                <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle">--</span></div>
+                <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta">--</span></div>
+                <p id="revFpNote" class="sub hidden" style="margin:0;"></p>
+              </div>
+            </section>
+          </div>
+
         </div>
       </div>
-
-      <!-- Single-journey measurements -->
-      <div class="review-2col" id="tripAnalysis" hidden>
-        <section class="acc-box" id="revDistBox">
-          <div class="acc-summary">
-            <span>How often was the ride calm?</span>
+      <dialog id="journeyActions" class="dialog-card" aria-labelledby="actionsTitle">
+        <div class="row-between">
+          <strong id="actionsTitle">Journey actions</strong>
+          <button class="icon-btn" id="closeActions" aria-label="Close journey actions">✕</button>
+        </div>
+        <button type="button" id="btnShareRideCard" class="btn-primary">Share ride card (PNG)</button>
+        <strong>Export recording</strong>
+        <div class="export-checks">
+          <div class="export-checks-row">
+            <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks &amp; feedback</span></label>
           </div>
-          <div class="acc-body">
-            <div id="revHistogram"></div>
-          </div>
-        </section>
-
-        <section class="acc-box" id="revVibBox">
-          <div class="acc-summary">
-            <span>Vertical vibration by frequency</span>
-            <span class="acc-summary-right">
-              <span id="revFftMeta" class="pill pill-muted mono">--</span>
-            </span>
-          </div>
-          <div class="acc-body">
-            <div id="revVibList" class="vib-list">
-              <div class="sub">Loading FFT…</div>
-            </div>
-            <details class="acc-box" id="reviewSpectrum"></details>
-          </div>
-        </section>
-
-        <section class="acc-box motion-only" id="revReplayBox">
-          <div class="acc-summary">
-            <span>Sensitivity replay</span>
-          </div>
-          <div class="acc-body">
-            <div id="passengerReplay" class="calib-list"></div>
-          </div>
-        </section>
-
-        <section class="acc-box" id="revNoiseBox">
-          <div class="acc-summary">
-            <span>Cabin noise by speed</span>
-          </div>
-          <div class="acc-body">
-            <div id="revNoise" class="sub"></div>
-          </div>
-        </section>
-
-        <section class="acc-box" id="revAuditBox">
-          <div class="acc-summary">
-            <span>Recording Audit &amp; Driver Style</span>
-            <span class="acc-summary-right">
-              <span id="revDriverStyle" class="pill">--</span>
-            </span>
-          </div>
-          <div class="acc-body">
-            <div class="row-between audit-row"><span>Horizontal jerk (P50 / P95)</span><span id="revDriverJerk" class="mono">--</span></div>
-            <div class="row-between audit-row"><span>Loadout Epoch</span><span id="revEpoch">--</span></div>
-            <div class="row-between audit-row"><span>IMU rate / max gap</span><span id="revImuStat" class="mono">--</span></div>
-            <div class="row-between audit-row"><span>GPS coverage</span><span id="revGpsStat">--</span></div>
-            <div class="row-between audit-row"><span>Mic (dBFS proxy)</span><span id="revMicStat">--</span></div>
-            <div class="row-between audit-row"><span>Markers / Gaps</span><span id="revMarksStat">--</span></div>
-          </div>
-        </section>
-
-        <section class="acc-box" id="revFpBox">
-          <div class="acc-summary">
-            <span id="revFpTitle">Car Fingerprint (proxy)</span>
-          </div>
-          <div class="acc-body">
-            <div><span id="revFpQuality" class="pill pill-muted">--</span></div>
-            <div id="revFpTraits" class="trait-chips"></div>
-            <div class="row-between audit-row"><span>Cornering · experimental</span><span id="revFpRoll">--</span></div>
-            <div class="row-between audit-row"><span>Primary ride (1–2 / 2–4 · Hwy)</span><span id="revFpRide">--</span></div>
-            <div class="row-between audit-row"><span>Expressway 10–20 Hz RMS</span><span id="revFpHwy">--</span></div>
-            <div class="row-between audit-row"><span>Stopped idle 10–20 Hz RMS</span><span id="revFpIdle">--</span></div>
-            <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta">--</span></div>
-            <p id="revFpNote" class="sub hidden" style="margin:0;"></p>
-          </div>
-        </section>
-      </div>
-
-      <details class="acc-box">
-        <summary class="acc-summary">
-          <span>Export &amp; Manage</span>
-          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-        </summary>
-        <div class="acc-body">
-          <div class="export-checks">
-            <div class="export-checks-row">
-              <label class="check-inline"><input type="checkbox" id="expChkImu" checked /><span>IMU</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkMic" checked /><span>Mic dBFS</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkAnn" checked /><span>Marks &amp; feedback</span></label>
-            </div>
-            <div class="export-checks-row">
-              <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
-              <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" checked /><span>GPS Coords</span></label>
-            </div>
-          </div>
-          <button type="button" id="btnExportZip" class="btn-primary">Export Custom ZIP</button>
-          <p id="exportMsg" class="sub text-calm hidden"></p>
-          <div class="danger-zone">
-            <button type="button" id="btnArchiveImu" class="btn-secondary">Archive Raw IMU (Free Space)</button>
-            <button type="button" id="btnDeleteRide" class="btn-secondary btn-danger">Delete Journey</button>
+          <div class="export-checks-row">
+            <label class="check-inline"><input type="checkbox" id="expChkGpsSpeed" checked /><span>GPS Speed</span></label>
+            <label class="check-inline"><input type="checkbox" id="expChkGpsCoords" checked /><span>GPS Coords</span></label>
           </div>
         </div>
-      </details>
+        <button type="button" id="btnExportZip" class="btn-secondary">Export Custom ZIP</button>
+        <p id="exportMsg" class="sub text-calm hidden"></p>
+        <div class="danger-zone">
+          <button type="button" id="btnArchiveImu" class="btn-secondary">Archive Raw IMU (Free Space)</button>
+          <button type="button" id="btnDeleteRide" class="btn-secondary btn-danger">Delete Journey</button>
+        </div>
+      </dialog>
     </section>
 
     <!-- STATE 4: COMPARE TWO RIDES -->
@@ -1431,6 +1434,7 @@
     <div id="fsTlViewport" class="fs-viewport">
       <canvas id="fsTimelineCanvas" class="fs-canvas"></canvas>
     </div>
+    <svg id="fsLinks" class="event-links" aria-hidden="true"></svg>
     <div id="fsEvents" class="event-rail" role="group" aria-label="Jump to an event"></div>
     <div class="fs-strip">
       <span>Q <strong id="fsQ" class="mono">--</strong></span>

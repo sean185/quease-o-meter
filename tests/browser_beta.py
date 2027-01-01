@@ -116,11 +116,19 @@ def check(browser, url):
     sample.click()
     page.wait_for_selector('#view-review:not(.loading-trip)')
     page.wait_for_selector('#revEvents button')
+    page.wait_for_selector('#revLinks path', state='attached')
+    assert page.locator('#revEvents').evaluate("el=>getComputedStyle(el).scrollbarWidth==='none'")
+    click('#journeyMore')
+    for action in ['btnShareRideCard','btnArchiveImu','btnDeleteRide','btnExportZip']:
+        assert page.is_visible('#journeyActions #' + action)
+    click('#closeActions')
+    assert not page.is_visible('#btnDeleteRide')
     click('#revEvents button:first-child')
     page.locator('#revTlViewport').evaluate("el=>el.scrollIntoView({block:'center'})")
     page.wait_for_function("document.querySelector('#revTlViewport').getBoundingClientRect().top < 500")
     page.set_viewport_size({'width':844,'height':390})
     page.wait_for_selector('#fsEvents button')
+    page.wait_for_selector('#fsLinks path', state='attached')
     assert page.is_visible('#btnCloseFs')
     assert page.locator('#fsTimelineCanvas').bounding_box()['width'] > 700
     page.set_viewport_size({'width':390,'height':844})
@@ -129,6 +137,7 @@ def check(browser, url):
     replay = page.locator('#motionReplay')
     click('#reviewModes [aria-controls="motionReplay"]')
     replay.locator('#play').wait_for()
+    assert page.is_visible('#revTimelineCanvas')
     assert page.inner_text('#pbTimeRead') == event_time
     assert replay.locator('#seat').input_value() == 'rear'
     assert replay.locator('#steering').input_value() == '1'
@@ -271,7 +280,7 @@ def check(browser, url):
     page.wait_for_selector('#view-review:not(.loading-trip)')
     click('#reviewModes [aria-controls="motionReplay"]')
     replay.locator('#status').filter(has_text='archived').wait_for()
-    click('#reviewModes [aria-controls="tripTimeline"]')
+    click('#reviewModes [aria-controls="tripRoute"]')
     assert page.input_value('#comfortValue') == '5'
     assert page.is_visible('[data-rate=queasy].active')
     click('#clearComfort')

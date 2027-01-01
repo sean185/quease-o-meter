@@ -232,3 +232,7 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 ### P18
 
 **Journey Review navigation · Local trial, v100-dev26.** Supersedes the accordion layout in P13 and the replay placement in P17. Keep the verdict above three mutually exclusive views. Start on Timeline with chronological event buttons under the plot, adapted from Studio’s nearest-event bar. Keep the same time in 3D replay. Analysis groups the measurements and leaves the heavier spectrum optional. This avoids showing the same events twice and keeps replay discoverable. Expand on phone rotation only when the timeline is in view. Restore the inline chart on return to portrait if rotation opened it. Keep manual expansion independent.
+
+### P19
+
+**Shared timeline and journey actions · Local trial, v100-dev27.** Revises P18. Keep one timeline above the selected view on phones and alongside it on wide screens. Default to Route, with 3D replay and Analysis using the same playback clock. Only time-resolved measurements follow the cursor. Distribution and ride totals remain journey-wide. Restore Studio’s dotted event links in both sizes. Keep horizontal swipe and keyboard navigation without the visible scrollbar. Put sharing, export and storage actions together in the journey header so they stay separate from interpretation.
