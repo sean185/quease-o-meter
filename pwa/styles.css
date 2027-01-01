@@ -3433,3 +3433,71 @@ h2 {
 
 #motionReplay .replay-content {padding:0 12px 10px;min-width:0}
 .feedback-first #motionReplay {display:none!important}
+
+
+#reviewModes {
+  display:grid;
+  grid-template-columns:1fr 1.18fr 1fr;
+  border:1px solid var(--border);
+  background:var(--card);
+  border-radius:var(--r-md);
+  padding:4px;
+}
+#reviewModes button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  padding:2px;
+  cursor:pointer;
+  min-height:44px;
+  font:600 13px system-ui,sans-serif;
+  color:var(--fg);
+  border:1px solid transparent;
+  border-radius:var(--r-sm);
+  background:transparent;
+}
+#reviewModes svg {color:var(--accent)}
+#reviewModes button[aria-pressed=true], .event-rail .ev-active {
+  background:var(--accent-soft);
+  border-color:var(--accent);
+}
+.feedback-first #reviewModes, #view-review [hidden] {display:none!important}
+#tripAnalysis section > .acc-summary {cursor:default}
+#tripTimeline, #tripTimeline > *, #tripAnalysis > * {min-width:0}
+#motionReplay .replay-content {padding-top:12px}
+.event-rail {
+  position:relative;
+  display:flex;
+  overflow-x:auto;
+  gap:6px;
+  color:var(--muted);
+  font-size:12px;
+  scrollbar-width:thin;
+  overscroll-behavior-inline:contain;
+}
+.event-rail .ev-item {
+  flex:0 0 auto;
+  width:auto;
+  justify-content:flex-start;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:3px;
+  padding:6px 9px;
+  color:var(--fg);
+  white-space:nowrap;
+}
+.event-rail button:focus-visible {outline-offset:-3px}
+.fs-modal {overflow:auto}
+@media (orientation:landscape) and (max-height:550px) {
+  .fs-modal {
+    padding:4px max(10px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+    gap:5px;
+  }
+  .fs-viewport {min-height:112px}
+  .fs-strip {grid-template-columns:repeat(6,1fr)}
+  .fs-bar .btn-mini {min-height:44px}
+  .fs-modal .event-rail {flex-shrink:0}
+}
+
+#tripTimeline .pb-transport .btn-mini {padding-inline:4px}

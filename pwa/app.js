@@ -171,7 +171,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev25', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev26', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -2295,7 +2295,7 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   const zFactor = computeTimelineZoom(spanT0, isFs);
   const baseW = Math.max(280, (vp.clientWidth || 320) - 2);
   const W = Math.round(baseW * zFactor);
-  const H = isFs ? Math.max(210, (vp.clientHeight || 260) - 2) : 124;
+  const H = isFs ? Math.max(110, (vp.clientHeight || 260) - 2) : 124;
   const dpr = window.devicePixelRatio || 1;
   const targetW = Math.round(W * dpr);
   const targetH = Math.round(H * dpr);
@@ -2570,7 +2570,7 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     mainCtx.beginPath(); mainCtx.arc(px, py, 5, 0, Math.PI * 2); mainCtx.fill(); mainCtx.stroke();
 
     // Auto-scroll zoomed viewport gently during active playback
-    if (pbState.playing && zFactor > 1) {
+    if (zFactor > 1 && (pbState.playing || px < vp.scrollLeft || px > vp.scrollLeft + vp.clientWidth)) {
       const targetScroll = Math.max(0, px - vp.clientWidth * 0.5);
       if (Math.abs(vp.scrollLeft - targetScroll) > vp.clientWidth * 0.35) {
         vp.scrollLeft = targetScroll;
@@ -2591,6 +2591,7 @@ function openFsTimeline() {
   if (!lastReviewData) return;
   pbState.fsOpen = true;
   $('tlFsModal').classList.remove('hidden');
+  focusEvent(pbState.time, true);
   if (window.history?.pushState) {
     window.history.pushState({ view: 'review', journeyId: activeReviewId, fs: true }, '', '#review-fs');
   }
@@ -2598,6 +2599,7 @@ function openFsTimeline() {
 }
 
 function closeFsTimeline() {
+  rotatedTimeline = false;
   pbState.fsOpen = false;
   $('tlFsModal').classList.add('hidden');
 }
@@ -2668,6 +2670,8 @@ function renderPlaybackFrame() {
     }
   }
 
+  if ($('tripTimeline').hidden) return;
+  focusEvent(tNow);
   const fix = findLocNearTime(cleanLoc, tNow);
   renderReviewTimeline(timeline, journey?.annotations, events, totalT, tNow, handlingWindows || []);
   const blind = $('view-review').classList.contains('feedback-first');
@@ -2723,39 +2727,82 @@ function seekPlaybackToTime(targetT, ticking = false) {
   renderPlaybackFrame();
 }
 
+let railEvents = [];
+let focusedEvent = -1;
+const eventRails = [$('revEvents'), $('fsEvents')];
+
+function selectEvent(index) {
+  const event = railEvents[index];
+  if (!event || !lastReviewData?.timeline.length) return;
+  focusedEvent = index;
+  seekPlaybackToTime(event.t);
+  focusEvent(pbState.time, true);
+}
+
 function jumpPlaybackEvent(dir) {
-  if (!lastReviewData || !lastReviewData.events.length || !lastReviewData.timeline.length) return;
-  const curT = pbState.time;
-  const evs = lastReviewData.events;
-  let targetEv = null;
-  if (dir > 0) targetEv = evs.find((e) => e.t > curT + 1.0) || evs[0];
-  else targetEv = [...evs].reverse().find((e) => e.t < curT - 1.0) || evs[evs.length - 1];
-  if (!targetEv) return;
-  seekPlaybackToTime(targetEv.t);
+  const n = railEvents.length;
+  if (!n) return;
+  const t = pbState.time;
+  if (railEvents[focusedEvent]?.t === t) {
+    selectEvent((focusedEvent + dir + n) % n);
+    return;
+  }
+  const next = dir > 0 ? railEvents.findIndex(e => e.t > t) : railEvents.findLastIndex(e => e.t < t);
+  selectEvent(next < 0 ? (dir > 0 ? 0 : n - 1) : next);
+}
+
+function focusEvent(t, force = false) {
+  if (!railEvents.length) return;
+  let nearest = Math.max(0, focusedEvent);
+  railEvents.forEach((e, i) => {
+    if (Math.abs(e.t - t) < Math.abs(railEvents[nearest].t - t)) nearest = i;
+  });
+  if (!force && nearest === focusedEvent) return;
+  focusedEvent = nearest;
+  for (const rail of eventRails) {
+    rail.querySelector('.ev-active')?.classList.remove('ev-active');
+    const button = rail.children[nearest];
+    button.classList.add('ev-active');
+    if (rail.clientWidth) rail.scrollLeft = button.offsetLeft + (button.offsetWidth - rail.clientWidth) / 2;
+  }
+}
+
+for (const rail of eventRails) {
+  rail.addEventListener('click', ev => {
+    const button = ev.target.closest('button');
+    if (!button) return;
+    stopPlayback();
+    selectEvent(Number(button.dataset.index));
+  });
 }
 
 function renderReviewEvents(events) {
-  $('revEvCount').textContent = String(events.length);
-  const box = $('revEventsList');
-  if (!events.length) {
-    box.innerHTML = '<div class="sub">No notable bumps, surges, or Watch/Rough peaks detected.</div>';
-    return;
+  railEvents = events.filter(e => Number.isFinite(e.t)).sort((a,b) => a.t - b.t);
+  focusedEvent = -1;
+  $('eventCount').textContent = railEvents.length === 1 ? '1 event' : railEvents.length + ' events';
+  for (const id of ['pbPrevEv','pbNextEv','fsPrevEv','fsNextEv']) $(id).disabled = !railEvents.length;
+  for (const rail of eventRails) {
+    rail.replaceChildren();
+    if (!railEvents.length) rail.textContent = 'No detected events';
+    railEvents.forEach((e, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.index = i;
+      button.className = 'ev-item ev-item-tap';
+      const label = document.createElement('span');
+      label.className = 'ev-tag ' + (e.type === 'qpeak' ? (e.value >= 60 ? 'qrough' : 'qwatch') : e.type);
+      label.textContent = e.label;
+      const info = document.createElement('span');
+      info.className = 'mono';
+      info.textContent = (e.mmss || formatMmss(e.t)) + ' · ' + e.value + ' ' + e.unit;
+      button.append(label, info);
+      if (e.infra && e.infra !== 'no_gps') {
+        button.append(e.infra.replaceAll('_',' ') + (e.infra_dist_m == null ? '' : ' ' + e.infra_dist_m + 'm'));
+      }
+      rail.append(button);
+    });
   }
-  box.innerHTML = events.map((e) => {
-    const infraTag = e.infra && e.infra !== 'no_gps'
-      ? `<span class="infra-pill ${e.infra}">${e.infra.replace('_', ' ')}${e.infra_dist_m !== null && e.infra_dist_m !== undefined ? ` ${e.infra_dist_m}m` : ''}</span>`
-      : '';
-    const tagCls = e.type === 'qpeak' ? (e.value >= 60 ? 'qrough' : 'qwatch') : e.type;
-    return `
-    <button type="button" class="ev-item ev-item-tap" data-ev-t="${e.t}" aria-label="Jump to ${escapeHtml(e.label)} at ${e.mmss}">
-      <div class="row-tight" style="flex-wrap:wrap;">
-        <span class="mono muted">${e.mmss}</span>
-        <span class="ev-tag ${tagCls}">${e.label}</span>
-        ${infraTag}
-      </div>
-      <span class="mono"><strong>${e.value}</strong> ${e.unit}</span>
-    </button>`;
-  }).join('');
+  focusEvent(pbState.time, true);
 }
 
 function renderVibrationBands(vib, meta = $('revFftMeta'), box = $('revVibList')) {
@@ -2857,6 +2904,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     journey.archived_fingerprint = {available:false, reason:'Legacy archive · raw data needed to recalculate scores.'};
     journey.archived_ride_iso = journey.archived_verdict = null;
   }
+  renderReviewEvents([]);
   motionReplay.reset(journey);
   reviewSpectrum.set([journeyId],['Journey']);
   setRecall(journey);
@@ -2869,7 +2917,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   $('view-review').classList.toggle('public-transport',journey.mode !== 'car');
   $('revModePill').textContent = journey.mode === 'train' ? 'MRT' : journey.mode.toUpperCase();
   showTransitReview(journey);
-  syncReviewAccordionDefaults();
+  showReviewMode('tripTimeline');
   drawReviewHistogram(timeline);
   drawReviewNoiseChart(timeline);
   showPassengerReplay(journey, timeline);
@@ -3075,17 +3123,25 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   renderVibrationBands(vib);
 }
 
-function syncReviewAccordionDefaults() {
-  const isAdv = experience?.detail === 'advanced';
-  const setOpen = (id, val) => { const el = $(id); if (el) el.open = val; };
-  setOpen('revEventsBox', true);
-  setOpen('revDistBox', isAdv);
-  setOpen('revVibBox', isAdv);
-  setOpen('revReplayBox', isAdv);
-  setOpen('revNoiseBox', false);
-  setOpen('revAuditBox', false);
-  setOpen('revFpBox', false);
-  setOpen('reviewSpectrum', false);
+$('reviewModes').addEventListener('click', ev => {
+  const button = ev.target.closest('button');
+  if (button) showReviewMode(button.getAttribute('aria-controls'));
+});
+
+function showReviewMode(id) {
+  for (const button of $('reviewModes').children) {
+    button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === id));
+  }
+  $('tripTimeline').hidden = id !== 'tripTimeline';
+  $('tripAnalysis').hidden = id !== 'tripAnalysis';
+  motionReplay.show(id === 'motionReplay');
+  if (id !== 'tripAnalysis') $('reviewSpectrum').open = false;
+  if (id === 'tripAnalysis') stopPlayback();
+  if (lastReviewData) {
+    if (id === 'tripAnalysis') drawReviewNoiseChart(lastReviewData.timeline);
+    renderPlaybackFrame();
+    if (id === 'tripTimeline') focusEvent(pbState.time, true);
+  }
 }
 
 function renderReviewVerdict(verdict) {
@@ -5496,7 +5552,7 @@ $('btnRevNext')?.addEventListener('click', () => stepReviewJourney(1));
       tracking = false;
       return;
     }
-    if (ev.target.closest('#motionReplay, .tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
+    if (ev.target.closest('#motionReplay, .event-rail, .tl-viewport, .map-canvas, input, select, textarea, button, summary')) {
       tracking = false;
       return;
     }
@@ -5775,17 +5831,6 @@ $('cmpSelB').addEventListener('change', renderCompare);
 $('pbPlayBtn').addEventListener('click', togglePlayback);
 $('pbBack10').addEventListener('click', () => { seekPlaybackToTime(pbState.time - 10); });
 
-$('revEventsList')?.addEventListener('click', (ev) => {
-  const row = ev.target.closest('.ev-item-tap');
-  if (!row) return;
-  const t = Number(row.dataset.evT);
-  if (!Number.isFinite(t)) return;
-  stopPlayback();
-  seekPlaybackToTime(t);
-  $('revEventsList').querySelectorAll('.ev-item-tap.ev-active').forEach((el) => el.classList.remove('ev-active'));
-  row.classList.add('ev-active');
-  $('revTlViewport')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
 $('pbFwd10').addEventListener('click', () => {
   if (!lastReviewData) return;
   seekPlaybackToTime(pbState.time + 10);
@@ -5882,6 +5927,30 @@ $('btnTrimToggle').addEventListener('click', () => {
   renderPlaybackFrame();
 });
 
+// Expand only when a phone turns while the chart is in view.
+let chartInView = false;
+let rotatedTimeline = false;
+new IntersectionObserver(([entry]) => {
+  chartInView = entry.intersectionRatio >= 0.5;
+}, {threshold: 0.5}).observe($('revTlViewport'));
+const landscape = matchMedia('(orientation: landscape)');
+let wasWide = landscape.matches;
+window.addEventListener('resize', () => {
+  const wide = landscape.matches;
+  if (wide !== wasWide) {
+    wasWide = wide;
+    if (!wide && rotatedTimeline && pbState.fsOpen) $('btnCloseFs').click();
+    if (wide && innerHeight <= 550 && chartInView && currentView === 'review' &&
+        !pbState.fsOpen && $('revTlViewport').offsetWidth && !document.querySelector('[role="dialog"]:not(.hidden):not([hidden])')) {
+      rotatedTimeline = true;
+      openFsTimeline();
+    }
+  }
+  if (currentView === 'review' && lastReviewData) {
+    renderPlaybackFrame();
+    focusEvent(pbState.time, true);
+  }
+});
 $('btnTlExpand').addEventListener('click', openFsTimeline);
 $('btnCloseFs').addEventListener('click', () => {
   if (pbState.fsOpen && window.history.state?.fs) window.history.back();
@@ -6731,6 +6800,7 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
   const freed = await stripRawImuForJourney(id, patch);
   if (id !== activeReviewId) return;
   motionReplay.reset({...lastReviewData.journey, raw_imu_archived:true});
+  showReviewMode('tripTimeline');
   reviewSpectrum.set([id],['Journey']);
   $('btnArchiveImu')?.classList.add('hidden');
   const msg = $('exportMsg');
@@ -6783,7 +6853,7 @@ function applyExperience() {
   $('transitTitle').textContent = selectedMode === 'bus' ? 'Which bus?' : 'Which train?';
   $('chkMount').closest('label').hidden = !car;
   $('btnSetupGarage').classList.toggle('hidden', !car);
-  if (currentView === 'review') syncReviewAccordionDefaults();
+  if (currentView === 'review') renderPlaybackFrame();
 }
 
 async function setExperience(patch) {
@@ -6845,6 +6915,7 @@ function refreshTripSummary() {
     seek(t) {
       stopPlayback();
       seekPlaybackToTime(t);
+      showReviewMode('tripTimeline');
       $('revTlViewport').scrollIntoView({block:'center'});
     },
     garage:car ? () => {

@@ -131,7 +131,7 @@ export function createReplay(host,worker,controls){
    return track
   }
   function scene(){
-   if(!clip||!host.open)return;
+   if(!clip||host.hidden)return;
    const [c,w,h]=ctx('world'),s=Math.min(w/6.25,h/(5.05+Math.sin(elevation)*1.6)),sin=Math.sin(theta),cos=Math.cos(theta),gain=+$('gain').value
    const motionAt=t=>clip.axes.map((a,i)=>mask[i]&&(i<3||clip.angularValid[Math.round(t)])?sample(a,t):0)
    const values=motionAt(pos)
@@ -374,7 +374,7 @@ export function createReplay(host,worker,controls){
   }
 
   function draw(){
-    if(!data||!host.open||!host.clientWidth)return;
+    if(!data||host.hidden||!host.clientWidth)return;
     const segment=data.segments.find(s=>time>=s.t-.025&&time<s.t+s.raw.length/HZ);
     $('clock').textContent=clock(time)+' / '+clock(duration);
     $('scrub').value=time;
@@ -440,11 +440,12 @@ export function createReplay(host,worker,controls){
     clearLoop();
     $('panel').hidden=true;
     $('status').textContent='';
-    host.open=false;
+    host.hidden=true;
     if($('mixer').matches(':popover-open'))$('mixer').hidePopover();
   }
-  host.ontoggle=async()=>{
-    if(!host.open){
+  async function show(visible){
+    host.hidden=!visible;
+    if(host.hidden){
       clearLoop();
       if($('mixer').matches(':popover-open'))$('mixer').hidePopover();
       return;
@@ -478,16 +479,16 @@ export function createReplay(host,worker,controls){
         (data.mounted?'':'Mount unconfirmed. ')+(journey.is_sample?'Sample recording.':'');
       $('mode').selectedIndex=journey.mode==='car'?0:1;
       $('seats').hidden=journey.mode!=='car';
-      if(host.open && +controls.rate.value>1)controls.speed(1);
+      if(!host.hidden && +controls.rate.value>1)controls.speed(1);
       $('rate').value=controls.rate.value;
       setMask([1,1,1,1,1,1]);
       applyPreset(0);
     }catch(err){
-      if(request===key)$('status').textContent=err.message+' Use the timeline below.';
+      if(request===key)$('status').textContent=err.message+' Switch to Timeline.';
     }finally{if(request===key)request=null}
   };
   return {
-    reset,
+    reset, show,
     follow(t,total){
       duration=total;
       $('scrub').max=total;

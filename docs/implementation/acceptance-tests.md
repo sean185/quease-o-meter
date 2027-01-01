@@ -68,3 +68,8 @@ Proposed checks for [P16](../decisions.md#p16). These are pending and separate f
 ## Release evidence
 
 Run `node --test tests/*.mjs`, Python discovery and the repository pre-commit gate from [AGENTS.md](../../AGENTS.md). Check keyboard focus, 44 px touch targets and WCAG AA contrast. Exercise Chrome on Android and Safari on iPhone where available. Mark untested devices explicitly. Confirm actual phone mount and sensor behaviour separately. Neither fixture parity nor a small pilot establishes symptom prediction.
+
+
+### Review navigation
+
+P18 · v100-dev26 local trial. Select an event and verify the same time in landscape and 3D replay. Rotate back to restore the inline timeline. Confirm manual expansion remains available, Analysis exposes the charts, archived trips retain event navigation and feedback-first hides all three controls.

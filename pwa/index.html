@@ -562,17 +562,22 @@
         </div>
       </div>
 
-      <details id="motionReplay" class="acc-box">
-        <summary class="acc-summary">3D motion replay
-          <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-        </summary>
+      <div id="reviewModes" role="group" aria-label="Explore this journey">
+        <button aria-controls="tripTimeline" aria-pressed="true">Timeline</button>
+        <button aria-controls="motionReplay" aria-pressed="false">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2 22 7v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></svg>
+          3D replay
+        </button>
+        <button aria-controls="tripAnalysis" aria-pressed="false">Analysis</button>
+      </div>
+      <section id="motionReplay" class="acc-box" aria-label="3D motion replay" hidden>
         <div class="replay-content"></div>
-      </details>
+      </section>
 
-      <div class="review-split">
+      <div class="review-split" id="tripTimeline">
         <div class="card">
           <div class="row-between" style="flex-wrap:nowrap;">
-            <div class="audit-title">Timeline</div>
+            <div class="audit-title" id="eventCount">Timeline</div>
             <div class="row-tight">
               <span id="pbTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
               <button type="button" id="btnTlExpand" class="icon-btn" title="Fullscreen wide timeline scrubber" aria-label="Expand timeline fullscreen">
@@ -581,14 +586,15 @@
             </div>
           </div>
           <div class="pb-transport">
-            <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event">‹ Ev</button>
+            <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event" aria-label="Previous event">‹ Prev</button>
             <button type="button" id="pbPlayBtn" class="btn-mini pb-play">▶ Play</button>
-            <button type="button" id="pbNextEv" class="btn-mini" title="Next event">Ev ›</button>
+            <button type="button" id="pbNextEv" class="btn-mini" title="Next event" aria-label="Next event">Next ›</button>
             <button type="button" id="btnTlOptions" class="btn-mini" aria-haspopup="dialog" aria-controls="tlOptionsModal">Options</button>
           </div>
           <div id="revTlViewport" class="tl-viewport">
             <canvas id="revTimelineCanvas" class="tl-canvas" role="slider" aria-label="Scrub multi-metric journey timeline"></canvas>
           </div>
+          <div id="revEvents" class="event-rail" role="group" aria-label="Jump to an event"></div>
           <div class="tl-legend">
             <span style="color:var(--calm)">● QScore</span>
             <span style="color:var(--rough)">--- Buildup %</span>
@@ -611,7 +617,7 @@
 
         <div class="card">
           <div class="row-between" style="flex-wrap:wrap;">
-            <div class="audit-title">Route Path &amp; Live Playhead</div>
+            <div class="audit-title">Route</div>
             <div id="revMapToolbar" class="pb-btn-group">
               <button type="button" id="pbFollowBtn" class="btn-mini active-pill">Follow</button>
               <button type="button" id="pbFitBtn" class="btn-mini">Fit</button>
@@ -630,77 +636,57 @@
         </div>
       </div>
 
-      <!-- Expandable Single-Journey Analytics Accordions (consolidated from Review + Lab per P13) -->
-      <div class="review-2col">
-        <details class="acc-box" id="revEventsBox" open>
-          <summary class="acc-summary">
-            <span>Detected Events</span>
-            <span class="acc-summary-right">
-              <span id="revEvCount" class="count-badge mono">0</span>
-              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-            </span>
-          </summary>
-          <div class="acc-body">
-            <div id="revEventsList" class="ev-list">
-              <div class="sub">No notable bumps or surges detected.</div>
-            </div>
-          </div>
-        </details>
-
-        <details class="acc-box" id="revDistBox">
-          <summary class="acc-summary">
+      <!-- Single-journey measurements -->
+      <div class="review-2col" id="tripAnalysis" hidden>
+        <section class="acc-box" id="revDistBox">
+          <div class="acc-summary">
             <span>How often was the ride calm?</span>
-            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          </summary>
+          </div>
           <div class="acc-body">
             <div id="revHistogram"></div>
           </div>
-        </details>
+        </section>
 
-        <details class="acc-box" id="revVibBox">
-          <summary class="acc-summary">
+        <section class="acc-box" id="revVibBox">
+          <div class="acc-summary">
             <span>Vertical vibration by frequency</span>
             <span class="acc-summary-right">
               <span id="revFftMeta" class="pill pill-muted mono">--</span>
-              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </span>
-          </summary>
+          </div>
           <div class="acc-body">
             <div id="revVibList" class="vib-list">
               <div class="sub">Loading FFT…</div>
             </div>
             <details class="acc-box" id="reviewSpectrum"></details>
           </div>
-        </details>
+        </section>
 
-        <details class="acc-box motion-only" id="revReplayBox">
-          <summary class="acc-summary">
+        <section class="acc-box motion-only" id="revReplayBox">
+          <div class="acc-summary">
             <span>Sensitivity replay</span>
-            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          </summary>
+          </div>
           <div class="acc-body">
             <div id="passengerReplay" class="calib-list"></div>
           </div>
-        </details>
+        </section>
 
-        <details class="acc-box" id="revNoiseBox">
-          <summary class="acc-summary">
+        <section class="acc-box" id="revNoiseBox">
+          <div class="acc-summary">
             <span>Cabin noise by speed</span>
-            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          </summary>
+          </div>
           <div class="acc-body">
             <div id="revNoise" class="sub"></div>
           </div>
-        </details>
+        </section>
 
-        <details class="acc-box" id="revAuditBox">
-          <summary class="acc-summary">
+        <section class="acc-box" id="revAuditBox">
+          <div class="acc-summary">
             <span>Recording Audit &amp; Driver Style</span>
             <span class="acc-summary-right">
               <span id="revDriverStyle" class="pill">--</span>
-              <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </span>
-          </summary>
+          </div>
           <div class="acc-body">
             <div class="row-between audit-row"><span>Horizontal jerk (P50 / P95)</span><span id="revDriverJerk" class="mono">--</span></div>
             <div class="row-between audit-row"><span>Loadout Epoch</span><span id="revEpoch">--</span></div>
@@ -709,13 +695,12 @@
             <div class="row-between audit-row"><span>Mic (dBFS proxy)</span><span id="revMicStat">--</span></div>
             <div class="row-between audit-row"><span>Markers / Gaps</span><span id="revMarksStat">--</span></div>
           </div>
-        </details>
+        </section>
 
-        <details class="acc-box" id="revFpBox">
-          <summary class="acc-summary">
+        <section class="acc-box" id="revFpBox">
+          <div class="acc-summary">
             <span id="revFpTitle">Car Fingerprint (proxy)</span>
-            <svg class="acc-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          </summary>
+          </div>
           <div class="acc-body">
             <div><span id="revFpQuality" class="pill pill-muted">--</span></div>
             <div id="revFpTraits" class="trait-chips"></div>
@@ -726,7 +711,7 @@
             <div class="row-between audit-row"><span>Placement · Sensor step</span><span id="revFpMeta">--</span></div>
             <p id="revFpNote" class="sub hidden" style="margin:0;"></p>
           </div>
-        </details>
+        </section>
       </div>
 
       <details class="acc-box">
@@ -1435,8 +1420,8 @@
         <button type="button" id="fsBack10" class="btn-mini">−10s</button>
         <button type="button" id="fsPlayBtn" class="btn-mini pb-play">▶ Play</button>
         <button type="button" id="fsFwd10" class="btn-mini">+10s</button>
-        <button type="button" id="fsPrevEv" class="btn-mini">‹ Ev</button>
-        <button type="button" id="fsNextEv" class="btn-mini">Ev ›</button>
+        <button type="button" id="fsPrevEv" class="btn-mini" aria-label="Previous event">‹ Prev</button>
+        <button type="button" id="fsNextEv" class="btn-mini" aria-label="Next event">Next ›</button>
       </div>
       <div class="row-tight">
         <span id="fsTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
@@ -1446,6 +1431,7 @@
     <div id="fsTlViewport" class="fs-viewport">
       <canvas id="fsTimelineCanvas" class="fs-canvas"></canvas>
     </div>
+    <div id="fsEvents" class="event-rail" role="group" aria-label="Jump to an event"></div>
     <div class="fs-strip">
       <span>Q <strong id="fsQ" class="mono">--</strong></span>
       <span>Jerk <strong id="fsJerk" class="mono">--</strong></span>

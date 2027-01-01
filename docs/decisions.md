@@ -227,3 +227,8 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Interpretation** — The car displays scaled acceleration and rotation rates. Its angle does not measure body roll. Project against gravity, check forward direction across journey halves and fall back to phone-relative axes when alignment is insufficient. Label older rotation data without sensor type. Use the recorded sensor API to interpret gyro ordering on new rides and retain it with IMU exports. The optional grid uses valid GPS speed and estimated rotation. Start with grid motion off when reduced motion is requested.
 
 **Scope** — Keep vertical frequency controls in a single Z channel. The matched-road settling experiment stays in the local prototype pending stronger evidence. Leave comfort scores unchanged. See [replay verification](implementation/acceptance-tests.md#motion-replay).
+
+
+### P18
+
+**Journey Review navigation · Local trial, v100-dev26.** Supersedes the accordion layout in P13 and the replay placement in P17. Keep the verdict above three mutually exclusive views. Start on Timeline with chronological event buttons under the plot, adapted from Studio’s nearest-event bar. Keep the same time in 3D replay. Analysis groups the measurements and leaves the heavier spectrum optional. This avoids showing the same events twice and keeps replay discoverable. Expand on phone rotation only when the timeline is in view. Restore the inline chart on return to portrait if rotation opened it. Keep manual expansion independent.
