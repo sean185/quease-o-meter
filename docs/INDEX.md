@@ -5,14 +5,15 @@ Central map of the `quease-o-meter` knowledge base. Plain Markdown, relative lin
 ## Project Status
 
 - **Stage:** Local-first PWA (`pwa/`) + offline Python replay & analysis suite (`src/queaseometer/`)
-- **Primary goal:** A live nausea-o-meter tested by sensor replay and independent passenger reports. Start with the [motion sickness requirements and acceptance tests](research/metrics.md#motion-sickness-requirements).
+- **Product direction:** Ride comfort and vehicle comparison, with optional [motion sickness investigation](research/metrics.md#motion-sickness-requirements). Start with the [current product spec](product.md). Follow its decision links for the rationale.
 - **Standardization:** OneMap Strava-style road segments + public LTA DataMall road context
 
 ## Core Documents
 
 | Document | Status | Contents |
 |---|---|---|
-| [decisions.md](decisions.md) | Working | Chronological log of prototype, methodology, and architecture decisions |
+| [product.md](product.md) | Current | Accepted direction, vehicle card design, shipped scope and open choices |
+| [decisions.md](decisions.md) | History | Decision rationale and supersession links. Earlier entries may describe retired behaviour. |
 | [methodology-and-caveats.md](methodology-and-caveats.md) | Working | Honest limits (`dBFS(A)` vs `dBA`, speech masking, GPS glitches, dropped checks) for users & agents |
 | [comfort-branches.md](comfort-branches.md) | Working | Condensed branches of possibilities for car comfort & motion-sickness improvement |
 | [research/metrics.md](research/metrics.md) | Working | Frequency bands, streaming IIR vs. FFT split, calibratable windows, ISO 2631 / VDV / MSDV / dBFS caveats |

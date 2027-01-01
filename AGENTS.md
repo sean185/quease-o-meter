@@ -4,8 +4,8 @@ Orientation for AI agents working in `quease-o-meter` (`Quease-o-meter`, Python 
 
 ## Purpose
 
-Quease-o-meter is a local-first ride comfort & motion-sickness analysis project focused on a **BYD M6** in Singapore:
-- **Primary goal:** A **live nausea-o-meter** validated offline by replaying Sensor Logger recordings.
+Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD M6 in Singapore is a reference vehicle. Motion sickness remains a dedicated research focus with optional passenger participation. Read the [product spec](docs/product.md) for the intended experience and what has actually shipped.
+- **Vehicle card:** Preserve the [driving-game selection concept](docs/product.md#vehicle-stat-card) and give measured ride attributes priority over catalogue specs.
 - **Standardization:** **OneMap** Strava-style road segments (using velocity-based polyline snapping) enriched with **LTA DataMall** context layers.
 
 ## Hard Rules
@@ -32,15 +32,14 @@ Quease-o-meter is a local-first ride comfort & motion-sickness analysis project 
    - **Timestamps & durations:** Default journey timestamps to decreasing significance (`YYYY/MM/DD HH:mm:ss`, 24-hour) and durations to explicit minute/second units without hours (`19m 05s` / `17s`), configurable in Settings.
    - **Single navigation surface & SW versioning:** Keep one unified 5-tab nav (`Record`, `Journeys`, `Segments`, `Lab`, `Settings`; Garage inside Settings + Record shortcut; Disclosure inside Lab). Bump `APP_VERSION` in `pwa/sw.js` on every PWA edit so clients refresh cached assets cleanly.
 
-## Source-of-Truth Hierarchy
+## Product knowledge maintenance
 
-For measurement changes, first check the [motion sickness requirements](docs/research/metrics.md#motion-sickness-requirements) and [methodology limits](docs/methodology-and-caveats.md). Distinguish proposals from shipped behaviour.
-
-1. [docs/INDEX.md](docs/INDEX.md) — Entry point & document status table.
-2. [docs/decisions.md](docs/decisions.md) — Architectural and methodology decisions with rationale.
-3. [docs/comfort-branches.md](docs/comfort-branches.md) — Condensed branches of possibilities for car comfort improvement.
-4. [docs/experiments/sensor-logger.md](docs/experiments/sensor-logger.md) — Audited native Sensor Logger dump facts & validation results.
-5. [docs/experiments/pwa-capture.md](docs/experiments/pwa-capture.md) — Audited local-first PWA (`pwa/`) capture findings & cross-car fingerprints.
+1. **Start with [the index](docs/INDEX.md) and [current product spec](docs/product.md).** Follow the relevant decision links. For UI work, check the intended experience and rationale as well as screenshots or code. If context is missing, search historical labels, code comments and Git history before concluding a choice was never made.
+2. **Use the right source.** The product spec owns current intent. [Decisions](docs/decisions.md) preserve why it changed. [Metrics](docs/research/metrics.md) and [limits](docs/methodology-and-caveats.md) own measurement requirements. Check code, tests and release history for shipped behaviour. [PWA](docs/experiments/pwa-capture.md) and [native](docs/experiments/sensor-logger.md) logs own trial evidence. [Comfort branches](docs/comfort-branches.md) are possibilities.
+3. **Record a durable choice in the same change**, including owner corrections and design goals discussed without implementation. Update the current spec in place and append the next stable P-number to the log for a new product decision. Capture the choice, rationale, constraints, source, acceptance check and links. Use a release or commit when known. Record precise design intent even when the feature name stays the same. Keep routine fixes and trial details out of the product register.
+4. **Separate acceptance, delivery and evidence.** Only explicit choices become accepted. Keep assistant suggestions proposed. Label partial delivery and verify before marking shipped. Keep scientific status separate. A feature can ship while its predictive validity remains unconfirmed.
+5. **Retire stale guidance.** For a reversal, add a new decision pointing back and mark the prior entry superseded with a link forward. Preserve historical rationale and results. Replace conflicting current instructions, remove resolved open questions and update relevant README, index, requirements and agent guidance. Avoid duplicate specs or chat handoff files.
+6. **Before finishing**, search for old names, weights and conflicting defaults. Verify relative links, section anchors and the affected implementation. Report what changed, what remains proposed and any unresolved contradictions. Do not change the live app solely to reconcile documents.
 
 ## Verification Gate & Blind Spots
 
@@ -50,5 +49,5 @@ For measurement changes, first check the [motion sickness requirements](docs/res
 ## Session-End Latch
 
 1. Run `.git/hooks/pre-commit` (and tests when code changed) and confirm green.
-2. Append new decisions to [docs/decisions.md](docs/decisions.md) and dump/trial findings to [docs/experiments/sensor-logger.md](docs/experiments/sensor-logger.md) with epistemic status (`verified | working | research | unconfirmed`).
+2. Apply the product knowledge checks above. Record new trial findings only in the matching PWA or native log with evidence status (`verified | working | research | unconfirmed`).
 3. Promote any discovered parsing, axis, or measurement bug into both a test under `tests/` and a 1-line Hard Rule above.

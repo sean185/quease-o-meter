@@ -6,8 +6,9 @@ Local-first ride-comfort, smoothness, and motion-sickness analyzer built in Sing
 
 ## Goals
 
-1. **Live Nausea-o-Meter (primary):** Real-time comfort / nausea-risk gauge across **car, bus, and train** modes using streaming IIR filters + dual EMAs (`fast` jerk/lurch + `slow` `0.1–0.5 Hz` sway), validated offline against Sensor Logger recordings.
-2. **Repeatable Road Segments:** Snap journeys onto reusable corridors (with public LTA DataMall road-hump & speed-strip context in Singapore) for standardized before/after setup comparisons (driving style, regen, tyre pressure, tyres, suspension, soundproofing).
+1. **Ride comfort and vehicle comparison.** Understand individual journeys and compare measured vehicle attributes. The [product spec](docs/product.md) covers current decisions, delivery status and open choices.
+2. **Motion sickness investigation.** The live meter estimates motion exposure. Optional passenger feedback supports offline investigation of whether it matches real experiences.
+3. **Repeatable Road Segments:** Snap journeys onto reusable corridors (with public LTA DataMall road-hump & speed-strip context in Singapore) for standardized before/after setup comparisons (driving style, regen, tyre pressure, tyres, suspension, soundproofing).
 
 ## Where to Start
 

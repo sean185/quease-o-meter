@@ -2,7 +2,9 @@
 
 User-facing and engineering guide explaining **what Quease-o-meter measures**, **what it cannot claim**, and **which approaches we deliberately dropped** when real data showed they weren't reliable.
 
-## Reading the v96 scores
+## Reading the scores
+
+See [current standard scoring](research/metrics.md#standard-scoring-and-experimental-mode-v98) for weights and [product intent](product.md#vehicle-stat-card) for how the card communicates evidence.
 
 **Verified in code.** Overall Chassis Comfort excludes idle vibration and sound. Missing moving components redistribute their weight. Ride Refinement integrates contiguous vertical power including 8–10 Hz before steady-window aggregation. The shared grid uses [2,19.2) Hz. Legacy summaries lack this information. Cornering counts candidate bends separately from 0.1-second samples. Its experimental score still uses qualifying ticks and cannot establish sustained lean angle. Mixed or incomplete evidence limits classification. See the [release requirements](research/metrics.md#v96-release).
 

@@ -4,7 +4,7 @@ Working measurement specification combining [ISO 2631-1](https://www.iso.org/sta
 
 ## Motion sickness requirements
 
-**Working plan, based on v95 (`162d1d3`).** The primary question is whether the live meter gives useful warning before a passenger starts feeling queasy. Chassis scores describe possible contributors. A higher chassis score alone cannot establish lower sickness risk. The v96 release implements descriptive tools. Warning validation remains research.
+**Research track within the [ride comfort product](../product.md).** The passenger validation question is whether the live meter gives useful warning before a passenger starts feeling queasy. Chassis scores describe possible contributors. A higher chassis score alone cannot establish lower sickness risk. The v96 release implements descriptive tools. Warning validation remains research.
 
 ### P0 — Passenger evidence and replay
 
@@ -19,7 +19,9 @@ Working measurement specification combining [ISO 2631-1](https://www.iso.org/sta
 
 **Acceptance.** Synthetic fixtures cover Fine, skipped, already symptomatic, delayed tap, repeated taps, unknown onset, gaps and a future spike that must not change an earlier warning. Report counts, fraction of timed events warned, median warning lead, false alerts per explicitly Fine passenger-hour and uncertainty by journey. Hold out complete trips and, when possible, passengers. Compare at equal false-alert burden. With no usable positive events or controls, report insufficient evidence. Keep the existing meter experimental until improvement repeats on held-out rides. Q thresholds and buildup percentages are model settings, with no established individual probability interpretation.
 
-### P0 — Chassis measurement corrections
+### Historical chassis corrections (v95 to v96)
+
+The original CH-3 weight freeze applied to v96 only. [Standard scoring from v98](#standard-scoring-and-experimental-mode-v98) supersedes it.
 
 | ID | Before at v95 | Proposed change and acceptance test |
 |---|---|---|
@@ -31,7 +33,7 @@ Working measurement specification combining [ISO 2631-1](https://www.iso.org/sta
 
 ### v96 release
 
-**Implemented.** CH-1 through CH-3 ship together with the offline tools below. Keep the live meter, profiles and v95 moving weights unchanged. Mark Cornering experimental everywhere, including Compare and generated verdicts. Remove claims of measured flatness, driver independence and physiological Q thresholds. Replace low-speed event counts with accurate sample or duration labels. Keep the 40 Hz comparison ceiling explicit (19.2 Hz). Separate legacy fingerprints when replay is unavailable.
+**Historical release requirements.** CH-1 through CH-3 shipped together with the offline tools below. Keep the live meter, profiles and v95 moving weights unchanged. Mark Cornering experimental everywhere, including Compare and generated verdicts. Remove claims of measured flatness, driver independence and physiological Q thresholds. Replace low-speed event counts with accurate sample or duration labels. Keep the 40 Hz comparison ceiling explicit (19.2 Hz). Separate legacy fingerprints when replay is unavailable.
 
 **Release checks.** Run the two formerly pending synthetic tests in [the PWA suite](../../tests/test_pwa_modules.mjs). Add boundary, alternating-band, turn segmentation, missing-speed, partial-card and legacy-cache cases. Replay the [baseline cohorts](../experiments/pwa-capture.md#v95-offline-preview) under identical settings and explain deviations. Verify offline upgrade and bump the service worker version. Keep experimental grouping parameters adjustable. Do not substitute a new arbitrary readiness threshold.
 
