@@ -2,7 +2,7 @@
 
 [Product intent](../product.md) · [Package register](work-packages.md) · [Acceptance cases](acceptance-tests.md)
 
-**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Avoid manual workflow dispatch during development. This plan adds no live functionality.
+**Baseline** — v99 (`c0c108f`), product register `3188fe1`. Work on local `develop`. Only a reviewed integration goes to `main`, which deploys [GitHub Pages](../../.github/workflows/pages.yml). Keep all branches local. No push, remote PR, main merge or deployment until the owner reviews the candidate and explicitly approves publication. See [P06](../decisions.md#p06). This plan adds no live functionality.
 
 ## Decisions and review
 

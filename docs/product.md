@@ -45,7 +45,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 
 ## Beta planning
 
-[P04](decisions.md#p04) establishes phased implementation. The [roadmap](implementation/roadmap.md) specifies review gates for the proposals below. Track assignment and delivery in the [work packages](implementation/work-packages.md).
+[P04](decisions.md#p04) establishes phased implementation. [P06](decisions.md#p06) keeps v100 local until explicit release approval. The [roadmap](implementation/roadmap.md) specifies review gates for the proposals below. Track assignment and delivery in the [work packages](implementation/work-packages.md).
 
 ## Open product choices
 

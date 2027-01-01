@@ -139,3 +139,9 @@ The card should make choosing between cars feel tangible. Price, dimensions and 
 **Queasiness questions first · Accepted.** Reviewing the v100 mockup, the owner clarified that helping people investigate queasiness is foundational. This narrows [P02](#p02) to subtle vehicle-selection cues. Keep the accessible comfort entry point in [P01](#p01). Passenger reporting remains optional. No changes to the score formula.
 
 **Check** — A tester can find motion before reported discomfort, recognise uncertainty and distinguish a journey from a pooled vehicle profile. An unrated ride remains useful. See the [product foundation](product.md#foundation). Separate brand and model inputs are under consideration.
+
+### P06
+
+**Local v100 development · Accepted.** The owner wants to evaluate the major update before deciding whether to push. Keep development, commits and review on local branches. Do not push any branch, merge into main, open remote PRs or run a deployment until explicitly approved. This supersedes earlier push requests for previous releases.
+
+**Check** — Serve only the PWA directory on loopback with `python -m http.server 8100 --bind 127.0.0.1 --directory pwa`. Use a separate test profile for upgrade fixtures. Review the [acceptance results](implementation/acceptance-tests.md) and outstanding physical-device limitations before the release decision.

@@ -43,7 +43,7 @@ Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD
 
 ## v100 coordination
 
-Check the [roadmap](docs/implementation/roadmap.md), [package ownership](docs/implementation/work-packages.md) and [acceptance cases](docs/implementation/acceptance-tests.md) before beta work. Use develop for integration. Keep main deployable. Treat pending design gates as proposals. The coordinator updates package status and integrates shared files. Do not publish a partial beta.
+Check the [roadmap](docs/implementation/roadmap.md), [package ownership](docs/implementation/work-packages.md) and [acceptance cases](docs/implementation/acceptance-tests.md) before beta work. Use develop for integration. Keep main deployable. Treat pending design gates as proposals. The coordinator updates package status and integrates shared files. Keep all v100 development, commits and testing local until the owner explicitly approves publishing. Do not push any branch, open a remote PR, merge into main or trigger Pages before that decision.
 
 ## Verification Gate & Blind Spots
 
