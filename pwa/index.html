@@ -30,8 +30,8 @@
         <img src="./icon-192.png" alt="Quease-o-meter" width="32" height="32" decoding="async" class="brand-icon" />
       </div>
       <button type="button" class="rail-btn active" data-rail="garage">
-        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12M7 21V11h10v10M7 15h10M7 19h10"/></svg>
-        <span>Garage</span>
+        <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h8a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h8"/></svg>
+        <span>Rides</span>
       </button>
       <button type="button" class="rail-btn" data-rail="setup">
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
@@ -94,10 +94,15 @@
         </button>
         <button type="button" class="mode-btn" data-mode="train">
           <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14M9 17l-2 4M15 17l2 4M8 20h8"/><circle cx="9" cy="13.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="13.5" r="1" fill="currentColor" stroke="none"/></svg>
-          <span>Train</span>
+          <span>MRT</span>
         </button>
       </div>
 
+      <div id="transitSetup" class="beta-panel hidden">
+        <strong id="transitTitle"></strong>
+        <div id="transitFields" class="transit-fields"></div>
+        <p class="sub">Optional · Leave unknown details blank. You can add them after the journey. Saved only on this device.</p>
+      </div>
       <p id="setupWarning" role="alert" class="hidden"></p>
       <button type="button" id="btnSetupGarage" class="nav-row-btn" aria-haspopup="dialog">
         <span class="row-tight" style="min-width:0; gap:12px;">
@@ -518,6 +523,14 @@
 
         <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
 
+        <details id="transitReview" class="acc-box hidden">
+          <summary class="acc-summary" id="transitName"></summary>
+          <div class="acc-body">
+            <div id="editTransitFields" class="transit-fields"></div>
+            <button id="saveTransit" class="btn-secondary">Save ride details</button>
+            <small id="transitStatus" role="status"></small>
+          </div>
+        </details>
         <div class="feedback-box">
           <div class="row-between">
             <div class="audit-title">How comfortable was the ride?</div>
@@ -906,12 +919,19 @@
     <section id="view-garage" class="view hidden">
       <div class="row-between" style="flex-wrap:wrap; gap:8px;">
         <div>
-          <h1>Garage</h1>
+          <h1>Rides</h1>
           <p class="sub">Ride comfort from your recorded journeys.</p>
         </div>
         <button type="button" id="btnAddCar" class="btn-mini">+ Add Car</button>
       </div>
 
+      <div id="ridesModes" class="mode-grid" role="group" aria-label="Ride type"></div>
+      <div id="transitHome" class="beta-panel hidden">
+        <h2 id="transitHeading"></h2>
+        <p class="sub" id="transitHint"></p>
+        <button id="recordTransit" class="btn-primary"></button>
+        <div id="recentTransit"></div>
+      </div>
       <button id="returnToTrip" class="btn-secondary">← Return to journey</button>
       <div id="garCarChips" class="car-chips"></div>
       <div id="garDiscoveredRow" class="car-chips hidden"></div>
@@ -1055,7 +1075,7 @@
 
       <div class="beta-panel">
         <h2>Ride experience</h2>
-        <label class="check-inline"><input type="checkbox" id="rememberTab"> Reopen my last tab instead of Garage</label>
+        <label class="check-inline"><input type="checkbox" id="rememberTab"> Reopen my last tab instead of Rides</label>
         <label>Detail level<select id="experienceDetail" class="text-input"><option value="casual">Casual</option><option value="advanced">Advanced</option></select></label>
         <p class="sub">Advanced adds sensor diagnostics and frequency charts. Both use the same measurements.</p>
         <label class="check-inline"><input type="checkbox" id="motionFocus"> Investigate motion sickness</label>
@@ -1069,7 +1089,7 @@
               <svg class="nav-ico" viewBox="0 0 24 24"><path d="M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11"/><rect x="3" y="11" width="18" height="6.5" rx="1.8"/><path d="M6 17.5V20M18 17.5V20"/><circle cx="7" cy="14.2" r="1" fill="currentColor" stroke="none"/><circle cx="17" cy="14.2" r="1" fill="currentColor" stroke="none"/></svg>
             </span>
             <span class="nav-row-text">
-              <span class="nav-row-title">Vehicle &amp; Garage</span>
+              <span class="nav-row-title">Manage rides</span>
               <span id="settingsGarageLabel" class="nav-row-sub">Choose a vehicle</span>
             </span>
           </span>
@@ -1096,7 +1116,7 @@
           <input type="checkbox" id="setExperimental" aria-describedby="experimentalHint" />
           <span>Experimental mode</span>
         </label>
-        <p class="sub" id="experimentalHint">Opt in to future Longitudinal Smoothness previews on this device. Still in offline testing. Garage scores stay the same either way.</p>
+        <p class="sub" id="experimentalHint">Opt in to future Longitudinal Smoothness previews on this device. Still in offline testing. Car scores stay the same either way.</p>
       </div>
 
       <div class="card">
@@ -1274,8 +1294,8 @@
 
   <nav id="bottomNav" class="bottom-nav" aria-label="Main navigation">
     <button type="button" class="nav-btn active" data-nav="garage">
-      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12M7 21V11h10v10M7 15h10M7 19h10"/></svg>
-      <span>Garage</span>
+      <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h8a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h8"/></svg>
+      <span>Rides</span>
     </button>
     <button type="button" class="nav-btn" data-nav="setup">
       <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
@@ -1457,7 +1477,7 @@
       <button class="btn-secondary" id="pickerAdd">+ Add another vehicle</button>
       <div id="pickerFields"></div>
       <button class="btn-secondary" id="pickerSkip">Continue without a vehicle</button>
-      <button class="btn-secondary" id="pickerGarage">Manage Garage →</button>
+      <button class="btn-secondary" id="pickerGarage">Manage rides →</button>
       <button class="btn-mini" id="pickerClose">Cancel</button>
     </div>
   </dialog>

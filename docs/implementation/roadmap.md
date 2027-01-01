@@ -11,7 +11,7 @@
 | Review | Local behaviour | Packages |
 |---|---|---|
 | A · Experience | Casual for a clean install. Preserve full detail and current sickness visibility on existing installs. Motion sickness is independently selectable, initially off for new users. Experimental mode remains independent. | 01, 02, 04, 05 |
-| B · Navigation | Garage, Record, Journeys, Lab, Settings per [P08](../decisions.md#p08). Keep Segments links working. Offer a vehicle picker on Record and optional last-tab restoration. | 09 |
+| B · Navigation | Rides, Record, Journeys, Lab, Settings per [P09](../decisions.md#p09). Keep Segments links working. Offer a vehicle picker on Record and optional last-tab restoration. | 09 |
 | C · Feedback | Optional five-point comfort response, distinct from symptom recall. One reporter per journey for this release. | 06 |
 | D · Vehicle | Review a restrained revision of the initial game-inspired concept, evidence treatment and safe sharing preview below. | 10, 11 |
 | E · Journey | Approve the summary, missing evidence states and link to the pooled card below. | 07 |
@@ -20,7 +20,7 @@ Approval of a screen does not approve a new scoring formula. Record choices in t
 
 ## Screen contracts for review
 
-### Garage and vehicle card
+### Rides and vehicle card
 
 1. Keep imagery secondary to the measurements. Switch vehicles by display name. Update identity, illustration or local photo, eligible count, evidence label and scores together. Never show the previous vehicle while loading. Keep the layout stable across cars.
 2. Show the pooled Overall score with qualification in the same view. Align three equal-length 0–100 tracks. Tap an attribute for what it feels like, how measured and sample coverage. Keep stationary measures in details. Suppress comparisons across incompatible evidence.

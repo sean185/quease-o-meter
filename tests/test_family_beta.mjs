@@ -1,3 +1,4 @@
+import { transitDetails, transitLabel } from '../pwa/transit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comfortFeedback, resolveExperience, visibility } from '../pwa/experience.js';
@@ -68,4 +69,20 @@ test('T05 recall uses earliest bound and excludes later events, flags gaps', () 
   assert.equal(sparse.replay.q120,null);
   assert.deepEqual(sparse.replay.profiles,[]);
   assert.equal(journeySummary({...data,journey:{mode:'train'}},true).from,null);
+});
+
+test('Transit service, model and generation stay separate and local', async () => {
+  const transit = transitDetails('bus',{service:' 190 ',brand:'A',model:'B',generation:'2',fleet:'CANARY',line:'unused'});
+  assert.equal(transit.service,'190');
+  assert.equal(transit.line,undefined);
+  assert.equal(transitDetails('train',{service:'190'}),null);
+  assert.equal(transitDetails('car',transit),null);
+  assert.equal(transitLabel({mode:'bus',transit:{service:'190'}}),'Bus 190');
+  const j = {mode:'bus',transit,journey_id:'test',started_at_iso:'2020-01-01T00:00:00Z'};
+  assert.notEqual(transitLabel(j),transitLabel({...j,transit:{...transit,generation:'3'}}));
+  const zip = buildSensorLoggerZip(j,{accel:Array.from({length:12},(_,t)=>({t,x:1,y:2,z:3})),gravity:[],gyro:[],loc:[],mic:[]});
+  const parsed = await parseJourneyZip(await zip.arrayBuffer());
+  for (const exported of [parsed,buildPrivacySafeSummary(j,null,null)]) {
+    assert.ok(!JSON.stringify(exported).includes('CANARY'));
+  }
 });

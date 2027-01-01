@@ -36,7 +36,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 | Identity | Recognisable vehicle name and an optional local image with a polished fallback. Keep the same visual structure across cars. |
 | Overall comfort | One prominent score with visible evidence status. A single test drive must look provisional even if all attributes have values. |
 | Attributes | Align Body Composure, Cornering and Ride Refinement in a consistent order. Pair each numeric value with a common 0–100 bar. Higher means more composed, steadier through bends or less vibration respectively. |
-| Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Garage. Stationary measures stay separate. |
+| Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Rides. Stationary measures stay separate. |
 | Sharing | A shared vehicle card should stand alone. Preview it at chat size. Omit routes, timestamps, identifiers and passenger details. The local beta always omits photos and vehicle identity. |
 
 **Proposed comparison** — Let someone switch between two cars while the attribute rows stay aligned. Highlight the largest supported trade-off with a short caption. For example, “More settled in bends, more vibration on rough roads.” Only compare like evidence. When confidence is low, explain what additional recording would help. No inferred winners, rarity tiers or points for driving harder.
@@ -48,11 +48,12 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 [P07](decisions.md#p07) approves [A–E](implementation/roadmap.md) for local review. [P06](decisions.md#p06) requires separate approval to publish. See the [delivery register](implementation/work-packages.md).
 
 - Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
-- Use Garage, Record, Journeys, Lab and Settings per [P08](decisions.md#p08). Start in Garage unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
-- Garage introduces the three measures and allows setup or skipping. Returning users see the selected vehicle, recording shortcut, available evidence and recent journeys. Edit contains loadouts and profile details. Record offers a vehicle picker with a one-ride skip that preserves the last saved car.
+- Use Rides, Record, Journeys, Lab and Settings per [P09](decisions.md#p09). Start in Rides unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
+- Rides offers Car, Bus and MRT. Bus service is separate from brand, model, generation and optional fleet number. MRT line is separate from model and generation. Transit details are optional, editable per journey and local only. Review individual journeys without pooled car ratings.
+- The Car view introduces the three measures and allows setup or skipping. Returning users see the selected vehicle, recording shortcut, available evidence and recent journeys. Edit contains loadouts and profile details. Record offers a vehicle picker with a one-ride skip that preserves the last saved car.
 - Optional Brand and Model combine into a display name unless a nickname is supplied. Preserve existing labels. Link new named car recordings by local car ID. Match older labels only when unique.
 - Ask for optional five-point comfort after recording. Store one local response and its reporter separately from symptom recall. A skip leaves comfort unknown. Show trip measurements after answering or skipping. For approximate discomfort timing, offer replay from up to two minutes before the earliest reported time.
-- The Garage preview renders a local anonymous PNG from scores, evidence status and eligible ride count. Sharing or downloading requires a second action. The single-ride sharing flow is separate.
+- The Rides car preview renders a local anonymous PNG from scores, evidence status and eligible ride count. Sharing or downloading requires a second action. The single-ride sharing flow is separate.
 
 ## Open product choices
 

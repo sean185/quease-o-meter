@@ -156,6 +156,14 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 
 ### P08
 
-**Garage first · Accepted locally.** The owner found vehicle selection confusing and agreed to begin with Garage. Start with the car, then Record, Journeys, Lab and Settings. Show first-time brand/model entry, a skip action and what will be measured. Keep the recording button and recent journeys prominent on return. Put setup details inside Edit. The Record picker changes vehicles without opening profile management.
+**Garage first · Accepted locally.** [P09](#p09) supersedes the tab name and adds public transport. The owner found vehicle selection confusing and agreed to begin with Garage. Start with the car, then Record, Journeys, Lab and Settings. Show first-time brand/model entry, a skip action and what will be measured. Keep the recording button and recent journeys prominent on return. Put setup details inside Edit. The Record picker changes vehicles without opening profile management.
 
 **Check** — Respect explicit routes. Restore Garage on a normal launch unless the user opts into last-tab restoration. Remember the selected vehicle, keep a skipped recording unassigned and preserve the recording car when viewing another car from Review. See [browser coverage](implementation/acceptance-tests.md#local-results). Publication remains subject to [P06](#p06).
+
+### P09
+
+**Rides · Accepted locally.** The owner chose Rides because journeys include buses and MRT. A bus service may be operated with different models and generations. Keep Journeys for chronological history. Preserve the existing garage route and train storage key.
+
+**Local implementation** — Offer optional service, brand, model, generation and fleet number on bus journeys. Offer optional line, model and generation for MRT. Allow correction in Review. Never infer a vehicle from its route or pool public transport as car evidence. Leave optional transit fields out of exports.
+
+**Check** — Distinguish two bus generations on the same service. Recording without details remains possible. A subsequent ride starts blank. See [product spec](product.md#local-family-beta).

@@ -3271,3 +3271,19 @@ h2 {
 #tripSummary .trip-row {display:grid;grid-template-columns:1fr auto;width:100%;padding:10px 0;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left}
 #tripSummary .trip-row small {grid-column:1/-1;font-weight:400;margin:0}
 #tripSummary .trip-row .mono {font-size:18px}
+
+#view-garage.transit:not(.linked-car) > :not(.row-between,#ridesModes,#transitHome),
+#view-garage.transit #btnAddCar {display:none!important}
+.transit-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.transit-fields label {display:grid;gap:6px;min-width:0;font-size:14px}
+.transit-fields input {width:100%;min-width:0;min-height:44px}
+.transit-fields label:first-child {grid-column:1/-1}
+#recentTransit {display:grid;gap:10px}
+#recentTransit:empty {display:none}
+#recentTransit button,#transitName {overflow-wrap:anywhere;white-space:normal;min-height:44px;height:auto;text-align:left}
+#recentTransit button {display:grid;gap:4px;justify-items:start;justify-content:start}
+#saveTransit {min-height:44px}
+#view-review label[hidden] {display:none!important}
+
+.public-transport :is(#revFpBox,[data-score-info="isolation"]) {display:none!important}
+.journey-chips-row .journey-mode-tag {max-width:100%;overflow-wrap:anywhere;white-space:normal;flex-shrink:1}
