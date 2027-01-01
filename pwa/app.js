@@ -3,7 +3,9 @@ import { normalizeJourneyFeedback } from './storage.js';
 import { transitFields, transitLabel, transitMemory } from './transit.js';
 import { loadExperience, visibility, comfortFeedback } from './experience.js';
 import { matchLocalCar } from './vehicle-match.js';
-import { renderJourneySummary } from './journey-summary.js';
+import { qSegments } from './discovery.js';
+import { setupAvatar } from './avatar.js';
+import { renderJourneySummary, rideCardFinding } from './journey-summary.js';
 import { shareFields } from './share-fields.js';
 import { drawVehicle } from './vehicle-png.js';
 import { explorer } from './spectrum-view.js';
@@ -171,7 +173,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev32', { type: 'module' });
+    appWorker = new Worker('./worker.js?v100-dev33', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -758,6 +760,7 @@ function showView(name, { push = true, journeyId = null } = {}) {
 window.addEventListener('popstate', async (ev) => {
   if ($('rideRating').open) $('rideRating').close();
   if ($('journeyActions').open) $('journeyActions').close();
+  if ($('photoEditor').open) $('photoEditor').close();
   if (pbState.fsOpen) {
     closeFsTimeline();
     return;
@@ -2466,38 +2469,41 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
     ctx.globalAlpha = 1;
   }
 
-  // 6. Primary QScore line + area gradient fill
+  // Draw each continuous series independently so gaps stay blank.
   ctx.strokeStyle = cssVar('--calm');
   ctx.lineWidth = 2.1;
-  ctx.beginPath();
-  timeline.forEach((p, i) => {
-    const x = xOf(p.t), y = yScore(p.nausea_proxy ?? 0);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
   const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
   grad.addColorStop(0, currentTheme === 'light' ? 'rgba(5, 150, 105, 0.20)' : 'rgba(52, 211, 153, 0.24)');
   grad.addColorStop(1, 'rgba(52, 211, 153, 0.0)');
   ctx.fillStyle = grad;
-  ctx.lineTo(xOf(timeline[timeline.length - 1].t), pad.t + ph);
-  ctx.lineTo(xOf(timeline[0].t), pad.t + ph);
-  ctx.closePath();
-  ctx.fill();
+  for (const segment of qSegments(timeline)) {
+    ctx.beginPath();
+    ctx.moveTo(xOf(segment[0].t), yScore(segment[0].nausea_proxy));
+    for (const p of segment) ctx.lineTo(xOf(p.t),yScore(p.nausea_proxy));
+    ctx.stroke();
+    ctx.lineTo(xOf(segment.at(-1).t), pad.t + ph);
+    ctx.lineTo(xOf(segment[0].t), pad.t + ph);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // 7. P50 reference dashed line
-  const p50 = lastReviewData?.journey?.summary?.p50_score ?? 0;
-  const yp50 = yScore(p50);
-  ctx.save();
-  ctx.strokeStyle = cssVar('--fg');
-  ctx.globalAlpha = 0.5;
-  ctx.lineWidth = 1.1;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath(); ctx.moveTo(pad.l, yp50); ctx.lineTo(W - pad.r, yp50); ctx.stroke();
-  ctx.fillStyle = cssVar('--fg');
-  ctx.font = 'bold 9px ui-monospace, monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(`P50 ${p50}`, pad.l + 4, Math.max(pad.t + 9, yp50 - 3));
-  ctx.restore();
+  const median = percentile(timeline.map(p=>p.nausea_proxy).filter(Number.isFinite),50);
+  if (median != null) {
+    const p50 = Number(median.toFixed(1));
+    const yp50 = yScore(p50);
+    ctx.save();
+    ctx.strokeStyle = cssVar('--fg');
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(pad.l, yp50); ctx.lineTo(W - pad.r, yp50); ctx.stroke();
+    ctx.fillStyle = cssVar('--fg');
+    ctx.font = 'bold 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`P50 ${p50}`, pad.l + 4, Math.max(pad.t + 9, yp50 - 3));
+    ctx.restore();
+  }
 
   // 8. Dashed cumulative Buildup % curve (recomputed with active sensitivity)
   if (experience?.motionFocus) {
@@ -2564,18 +2570,32 @@ function drawTimelineOnCanvas(c, vp, timeline, annotations, events, durationS, p
   // Blit cached static timeline layer in 1 drawImage call
   mainCtx.drawImage(cached.off, 0, 0, W, H);
 
+  if (highlight) {
+    mainCtx.save();
+    mainCtx.fillStyle = cssVar('--accent');
+    for (const moment of highlight.moments) {
+      const selected = moment === highlight.moments[highlight.index];
+      const x = xOf(moment.start), width = Math.max(4, xOf(moment.end)-x);
+      mainCtx.globalAlpha = selected ? 0.23 : 0.09;
+      mainCtx.fillRect(x, pad.t, width, ph);
+      mainCtx.globalAlpha = selected ? 1 : 0.45;
+      mainCtx.fillRect(x, pad.t, width, 4);
+    }
+    mainCtx.restore();
+  }
+
   // 10. Live playhead line + dot on QScore curve
   if (playheadT !== null && Number.isFinite(playheadT)) {
     const px = xOf(playheadT);
     const curPt = timeline[pbState.idx] || timeline[0];
-    const py = yScore(curPt.nausea_proxy ?? 0);
+    const py = Math.abs(curPt.t-playheadT) <= 1.6 && Number.isFinite(curPt.nausea_proxy) ? yScore(curPt.nausea_proxy) : null;
     mainCtx.strokeStyle = cssVar('--fg');
     mainCtx.lineWidth = 1.8;
     mainCtx.beginPath(); mainCtx.moveTo(px, pad.t); mainCtx.lineTo(px, pad.t + ph); mainCtx.stroke();
     mainCtx.fillStyle = cssVar('--accent');
     mainCtx.strokeStyle = cssVar('--bg');
     mainCtx.lineWidth = 2;
-    mainCtx.beginPath(); mainCtx.arc(px, py, 5, 0, Math.PI * 2); mainCtx.fill(); mainCtx.stroke();
+    if (py != null) { mainCtx.beginPath(); mainCtx.arc(px, py, 5, 0, Math.PI * 2); mainCtx.fill(); mainCtx.stroke(); }
 
     // Auto-scroll zoomed viewport gently during active playback
     if (zFactor > 1 && (pbState.playing || px < vp.scrollLeft || px > vp.scrollLeft + vp.clientWidth)) {
@@ -2659,9 +2679,9 @@ function renderPlaybackFrame() {
   if ($('fsTimeRead')) $('fsTimeRead').textContent = timeTxt;
 
   if (pt) {
-    const q = pt.nausea_proxy ?? 0;
-    const col = qScoreColor(q);
-    const qTxt = `${q.toFixed(0)}`;
+    const q = Math.abs(pt.t-tNow) <= 1.6 ? pt.nausea_proxy : null;
+    const col = Number.isFinite(q) ? qScoreColor(q) : cssVar('--muted');
+    const qTxt = Number.isFinite(q) ? q.toFixed(0) : '—';
     const jTxt = pt.jerk_ema !== undefined ? pt.jerk_ema.toFixed(2) : `${pt.fast_score ?? '--'}`;
     const sTxt = pt.sway_rms !== undefined ? pt.sway_rms.toFixed(3) : `${pt.slow_score ?? '--'}`;
     const lTxt = `${Math.round(pbState.buildup[pbState.idx] ?? pt.puke_load_pct ?? 0)}%`;
@@ -2735,6 +2755,34 @@ function seekPlaybackToTime(targetT, ticking = false) {
   pbState.idx = lo;
   renderPlaybackFrame();
 }
+
+let highlight = null;
+function clearHighlight() {
+  highlight = null;
+  $('findingNav').hidden = true;
+}
+function stepHighlight(delta) {
+  if (!highlight) return;
+  stopPlayback();
+  const {moments} = highlight;
+  highlight.index = (highlight.index + delta + moments.length) % moments.length;
+  const {start,end,lead = 3} = moments[highlight.index];
+  $('findingNav').hidden = false;
+  $('findingPrev').hidden = $('findingNext').hidden = moments.length < 2;
+  $('findingTime').textContent = (moments.length > 1 ? (highlight.index+1) + '/' + moments.length + ' · ' : '')
+    + formatMmss(start) + (end > start ? '–' + formatMmss(end) : '');
+  seekPlaybackToTime(Math.max(0,start-lead));
+}
+$('findingPrev').onclick = () => stepHighlight(-1);
+$('findingNext').onclick = () => stepHighlight(1);
+$('findingBack').onclick = () => {
+  const target = highlight?.button;
+  stopPlayback();
+  clearHighlight();
+  renderPlaybackFrame();
+  target?.focus({preventScroll:true});
+  $('tripSummary').scrollIntoView({block:'center'});
+};
 
 let railEvents = [];
 let focusedEvent = -1;
@@ -2826,11 +2874,12 @@ function renderReviewEvents(events) {
   scheduleLinks();
   railEvents = events.filter(e => Number.isFinite(e.t)).sort((a,b) => a.t - b.t);
   focusedEvent = -1;
-  $('eventCount').textContent = railEvents.length === 1 ? '1 event' : railEvents.length + ' events';
+  $('eventCount').textContent = !railEvents.length ? '' : railEvents.length === 1 ? '1 event' : railEvents.length + ' events';
   for (const id of ['pbPrevEv','pbNextEv','fsPrevEv','fsNextEv']) $(id).disabled = !railEvents.length;
   for (const rail of eventRails) {
     rail.replaceChildren();
-    if (!railEvents.length) rail.textContent = 'No detected events';
+    rail.hidden = !railEvents.length;
+    rail.previousElementSibling.classList.toggle('hidden',!railEvents.length);
     railEvents.forEach((e, i) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -2952,6 +3001,9 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     journey.archived_fingerprint = {available:false, reason:'Legacy archive · raw data needed to recalculate scores.'};
     journey.archived_ride_iso = journey.archived_verdict = null;
   }
+  clearHighlight();
+  $('revDriverStyle').textContent = '—';
+  $('revDriverJerk').textContent = '—';
   renderReviewEvents([]);
   motionReplay.reset(journey);
   $('reviewSpectrum').open = false;
@@ -3041,7 +3093,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     journey, loc, cleanLoc, mapFit, timeline,
     events: journey.archived_events || [],
     allEvents: journey.archived_events || [],
-    infra, handlingWindows: [],
+    infra, handlingWindows: journey.archived_handling || [],
     fingerprint: journey.archived_fingerprint || null,
     verdict: journey.archived_verdict || null,
     rideIso: journey.archived_ride_iso || null
@@ -3153,7 +3205,9 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     trimBtn.classList.toggle('active-pill', pbState.showTrimmed);
   }
   if (driverStyleEnabled) {
-    $('revDriverStyle').textContent = ds.label;
+    $('revDriverStyle').textContent = ds.available
+      ? ({Gentle:'Low jerk', Balanced:'Moderate jerk', Brisk:'Elevated jerk', Aggressive:'High jerk'}[ds.label] || 'Measured')
+      : 'Insufficient data';
     $('revDriverJerk').textContent = ds.available ? `${ds.p50_jerk.toFixed(2)} / ${ds.p95_jerk.toFixed(2)} m/s³` : '--';
   } else {
     $('revDriverStyle').textContent = 'OFF';
@@ -3187,32 +3241,6 @@ function showReviewMode(id) {
   $('tripRoute').hidden = id !== 'tripRoute';
   motionReplay.show(id === 'motionReplay');
   if (lastReviewData) renderPlaybackFrame();
-}
-
-function renderReviewVerdict(verdict) {
-  const card = $('revVerdictCard');
-  if (!card || !verdict) return;
-  card.className = `verdict-card verdict-${verdict.tone || 'calm'}`;
-  $('revVerdictHeadline').textContent = verdict.headline;
-  const badge = $('revVerdictBadge');
-  badge.textContent = verdict.badge;
-  badge.className = `pill ${verdict.tone === 'rough' ? 'pill-rough' : verdict.tone === 'watch' ? 'pill-watch' : ''}`;
-  const factorEl = $('revVerdictFactor');
-  if (factorEl) {
-    if (verdict.key_factor) {
-      factorEl.innerHTML = `<strong>Key factor:</strong> ${escapeHtml(rideText(verdict.key_factor))}`;
-      factorEl.classList.remove('hidden');
-    } else {
-      factorEl.classList.add('hidden');
-    }
-  }
-  const ul = $('revVerdictBullets');
-  ul.innerHTML = '';
-  for (const b of verdict.bullets || []) {
-    const li = document.createElement('li');
-    li.textContent = rideText(b);
-    ul.appendChild(li);
-  }
 }
 
 function renderReviewFingerprint(fp) {
@@ -3990,6 +4018,8 @@ function populateGarageForm(car) {
   $('garTyreSize').value = car.tyre_size || '';
   $('garPressure').value = car.tyre_pressure_kpa ?? '';
   $('garLoad').value = car.load_note || '';
+  $('garAvatarBox').setAttribute('aria-label',car.avatar_data_url ? 'Adjust car photo' : 'Upload car photo');
+  $('garAvatarBox').classList.toggle('framed',!!car.avatar_crop);
   const img = $('garAvatarImg');
   const ph = $('garAvatarPlaceholder');
   const rmBtn = $('btnRemoveAvatar');
@@ -4025,7 +4055,8 @@ function collectionTile(mode, name, count, active, car = null) {
   btn.setAttribute('aria-pressed',String(active));
   if (car?.avatar_data_url) {
     const photo = document.createElement('img');
-    photo.src = car.avatar_data_url;
+    photo.src = car.avatar_tile || car.avatar_data_url;
+    photo.classList.toggle('framed',!!car.avatar_tile);
     photo.alt = '';
     btn.append(photo);
   } else {
@@ -4497,7 +4528,7 @@ function renderGarageHome(car, journeys) {
   $('btnAddCar').classList.toggle('hidden',empty);
   $('garageRecord').disabled = empty;
   $('garageRecord').classList.toggle('hidden',empty);
-  $('garageRecord').textContent = rides.length ? 'Record a journey' : 'Record your first journey';
+  $('garageRecord').querySelector('span').textContent = rides.length ? 'Record a journey' : 'Record your first journey';
   $('garageLearn').open = false;
   $('garStatCard').classList.toggle('hidden',empty);
   $('garageEdit').open = false;
@@ -4712,7 +4743,8 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 }
 
 async function renderRideShareCardBlob(data) {
-  const { journey, timeline, verdict, fingerprint, rideIso } = data;
+  const { journey, timeline, fingerprint, rideIso } = data;
+  const verdict = rideCardFinding(data);
   const W = 1080;
   const H = 1350;
   const canvas = document.createElement('canvas');
@@ -4774,7 +4806,7 @@ async function renderRideShareCardBlob(data) {
   // Verdict card
   y += 34;
   const headline = verdict?.headline || `${journey.summary?.calm_pct ?? 0}% calm ride`;
-  const bullets = (verdict?.bullets || []).slice(0, 2);
+  const bullets = [verdict.description];
   const vBoxH = 190;
   drawRoundedRect(ctx, pad, y, innerW, vBoxH, 24);
   ctx.fillStyle = 'rgba(15, 36, 61, 0.85)';
@@ -4787,18 +4819,9 @@ async function renderRideShareCardBlob(data) {
   ctx.font = '700 32px system-ui, -apple-system, sans-serif';
   ctx.fillText(headline.slice(0, 52), pad + 32, y + 52);
   let by = y + 92;
-  if (verdict?.key_factor) {
-    ctx.fillStyle = toneCol;
-    ctx.font = '700 23px system-ui, -apple-system, sans-serif';
-    const kfLines = wrapCanvasLines(ctx, `Key factor: ${rideText(verdict.key_factor)}`, innerW - 64).slice(0, 2);
-    for (const ln of kfLines) {
-      ctx.fillText(ln, pad + 32, by);
-      by += 30;
-    }
-  }
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '500 22px system-ui, -apple-system, sans-serif';
-  for (const b of bullets.slice(0, verdict?.key_factor ? 1 : 2)) {
+  for (const b of bullets) {
     const lines = wrapCanvasLines(ctx, `• ${rideText(b)}`, innerW - 64).slice(0, 2);
     for (const ln of lines) {
       ctx.fillText(ln, pad + 32, by);
@@ -4811,13 +4834,12 @@ async function renderRideShareCardBlob(data) {
   const gap = 24;
   const kpiW = (innerW - gap) / 2;
   const kpiH = 152;
-  const p50Val = journey.summary?.p50_score ?? 0;
-  const p50Desc = describeQScore(p50Val);
-  const isoText = rideIso?.available ? `${rideIso.score}/100` : '--';
-  const isoSub = rideIso?.available ? `${rideIso.label} · 2–${rideIso.upper_hz.toFixed(1)} Hz` : 'Vertical proxy';
+  const p50Val = verdict.median;
+  const isoText = verdict.eligible && rideIso?.available ? `${rideIso.score}/100` : '--';
+  const isoSub = verdict.eligible && rideIso?.available ? `${rideIso.label} · 2–${rideIso.upper_hz.toFixed(1)} Hz` : 'Vertical proxy';
   const kpis = [
-    { lbl: 'CALM TIME', val: `${journey.summary?.calm_pct ?? 0}%`, sub: 'Horizontal QScore < 30', col: '#34d399' },
-    { lbl: 'MEDIAN QSCORE (P50)', val: String(p50Val), sub: p50Desc.label, col: qScoreColor(p50Val) },
+    { lbl: 'CALM READINGS', val: verdict.calm == null ? '—' : verdict.calm + '%', sub: 'Horizontal QScore < 30', col: '#34d399' },
+    { lbl: 'MEDIAN QSCORE (P50)', val: p50Val == null ? '—' : p50Val.toFixed(1), sub: 'Horizontal motion', col: p50Val == null ? '#94a3b8' : qScoreColor(p50Val) },
     { lbl: 'RIDE REFINEMENT', val: isoText, sub: isoSub, col: '#38bdf8' },
     { lbl: 'DURATION', val: formatDuration(journey.duration_s), sub: `${journey.mode.toUpperCase()} · ${PLACEMENT_LABELS[journey.mount_placement]?.split(' ')[0] || 'Mount'}`, col: '#f8fafc' }
   ];
@@ -4881,10 +4903,12 @@ async function renderRideShareCardBlob(data) {
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#34d399';
     ctx.beginPath();
-    for (let i = 0; i < timeline.length; i++) {
-      const px = cx0 + ((timeline[i].t - minT) / spanT) * cw;
-      const py = cy0 + ch - (Math.max(0, Math.min(100, timeline[i].nausea_proxy ?? 0)) / 100) * ch;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    for (const segment of qSegments(timeline)) {
+      segment.forEach((point,i) => {
+        const px = cx0 + ((point.t - minT) / spanT) * cw;
+        const py = cy0 + ch - (Math.max(0, Math.min(100, point.nausea_proxy)) / 100) * ch;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
     }
     ctx.stroke();
   }
@@ -4903,10 +4927,11 @@ async function renderRideShareCardBlob(data) {
   ctx.font = '700 20px system-ui, -apple-system, sans-serif';
   ctx.fillText('CHASSIS & SUSPENSION HIGHLIGHTS (PROXY)', pad + 28, y + 40);
 
-  if (fingerprint?.available) {
+  if (verdict.eligible && fingerprint?.available) {
     const roll = fingerprint.body_compliance?.corner_roll_dps_per_ms2;
-    const hwy1020 = fingerprint.buckets?.highway?.rms_10_20 ?? fingerprint.buckets?.urban?.rms_10_20;
-    const traits = (fingerprint.traits || []).slice(0, 3).join('  ·  ') || 'Balanced chassis signature';
+    const hwy1020 = fingerprint.psd?.highway?.rms_10_20 ?? fingerprint.psd?.urban?.rms_10_20;
+    const traits = verdict.character ? verdict.character.label + (verdict.character.steady ? '' : ' · Tentative')
+      : 'Recorded vehicle motion';
     ctx.fillStyle = '#f8fafc';
     ctx.font = '700 26px system-ui, -apple-system, sans-serif';
     ctx.fillText(traits.slice(0, 62), pad + 28, y + 84);
@@ -5384,63 +5409,16 @@ $('newVehicle').onsubmit = async event => {
   }
 };
 
-async function handleAvatarUpload(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const imgUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = imgUrl;
-    });
-    const W = 480, H = 360;
-    const c = document.createElement('canvas');
-    c.width = W;
-    c.height = H;
-    const ctx = c.getContext('2d');
-    const srcRatio = img.width / img.height;
-    const dstRatio = W / H;
-    let sx = 0, sy = 0, sw = img.width, sh = img.height;
-    if (srcRatio > dstRatio) {
-      sw = img.height * dstRatio;
-      sx = (img.width - sw) / 2;
-    } else {
-      sh = img.width / dstRatio;
-      sy = (img.height - sh) / 2;
-    }
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-    const dataUrl = c.toDataURL('image/jpeg', 0.82);
-    if (!garageState) garageState = await getGarageState();
-    const car = getActiveCar();
-    if (car) {
-      car.avatar_data_url = dataUrl;
-      garageState = await saveGarageState(garageState);
-      populateGarageForm(getActiveCar());
-      renderGarageCarChips(await listJourneys());
-    }
-  } finally {
-    URL.revokeObjectURL(imgUrl);
-  }
+async function saveAvatar(carId, fields) {
+  if (getActiveCar()?.car_id !== carId) return;
+  const cars = garageState.cars.map(car => car.car_id === carId ? {...car,...fields} : car);
+  garageState = await saveGarageState({...garageState,cars});
+  populateGarageForm(getActiveCar());
+  renderGarageCarChips(await listJourneys());
 }
-
-$('btnUploadAvatar')?.addEventListener('click', () => $('garAvatarInput')?.click());
-$('garAvatarBox')?.addEventListener('click', () => $('garAvatarInput')?.click());
-$('garAvatarInput')?.addEventListener('change', async (ev) => {
-  const file = ev.target.files?.[0];
-  ev.target.value = '';
-  if (file) await handleAvatarUpload(file);
-});
-
-$('btnRemoveAvatar')?.addEventListener('click', async () => {
-  if (!garageState) garageState = await getGarageState();
-  const car = getActiveCar();
-  if (car) {
-    car.avatar_data_url = null;
-    garageState = await saveGarageState(garageState);
-    populateGarageForm(getActiveCar());
-    renderGarageCarChips(await listJourneys());
-  }
+setupAvatar(getActiveCar,saveAvatar);
+$('btnRemoveAvatar').onclick = () => saveAvatar(getActiveCar().car_id, {
+  avatar_source:null, avatar_crop:null, avatar_tile:null, avatar_data_url:null
 });
 
 $('btnDeleteCar')?.addEventListener('click', async () => {
@@ -6858,6 +6836,7 @@ $('btnArchiveImu')?.addEventListener('click', async () => {
     archived_verdict: lastReviewData.verdict || null,
     archived_fingerprint: lastReviewData.fingerprint || null,
     archived_ride_iso: lastReviewData.rideIso || null,
+    archived_handling: lastReviewData.handlingWindows || [],
     archived_events: lastReviewData.events || []
   };
   const freed = await stripRawImuForJourney(id, patch);
@@ -6974,6 +6953,7 @@ function refreshTripSummary() {
   if (!data || data.journey !== feedbackJourney) return;
   const car = matchLocalCar(data.journey,garageState.cars);
   $('view-review').classList.remove('loading-trip');
+  if (highlight) { clearHighlight(); renderPlaybackFrame(); }
   renderJourneySummary($('tripSummary'), data, {
     breakdown() {
       const chart = $('revDistBox');
@@ -6981,9 +6961,14 @@ function refreshTripSummary() {
       (chart.querySelector('.lab-bars') || $('explainCalm')).focus({preventScroll:true});
     },
     ...visibility(experience,data.journey.mode), format:formatDuration, explain:openScoreExplainer,
-    seek(t) {
-      stopPlayback();
-      seekPlaybackToTime(t);
+    audit() {
+      $('revAuditBox').scrollIntoView({block:'center'});
+      $('revAuditBox').focus({preventScroll:true});
+    },
+    showFinding(finding,button) {
+      highlight = {moments:finding.moments, index:0, button};
+      stepHighlight(0);
+      $('findingBack').focus({preventScroll:true});
       $('revTlViewport').scrollIntoView({block:'center'});
     },
     garage:car ? () => {

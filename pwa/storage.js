@@ -391,6 +391,9 @@ export function normalizeGarageState(raw) {
       tyre_size: c.tyre_size || '',
       tyre_pressure_kpa: c.tyre_pressure_kpa ?? null,
       load_note: c.load_note || '',
+      ...(c.avatar_source && c.avatar_crop && c.avatar_tile && c.avatar_data_url ? {
+        avatar_source:c.avatar_source, avatar_crop:c.avatar_crop, avatar_tile:c.avatar_tile
+      } : {}),
       avatar_data_url: c.avatar_data_url || null,
       loadouts,
       active_loadout_id: loadouts.some((l) => l.epoch_id === activeLo) ? activeLo : loadouts[0].epoch_id

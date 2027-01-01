@@ -56,9 +56,9 @@ P17 · v100-dev25 local checks. Run the Node replay tests and the family and upg
 
 ## Journey discovery
 
-Proposed checks for [P16](../decisions.md#p16). These are pending and separate from dev23 results.
+Checks for [P16](../decisions.md#p16). See local P22 evidence below. Unchecked rows still have outstanding requirements.
 
-- [ ] Compare two synthetic rides with the same 80% calm share. Give one a mild remainder and the other two pronounced peaks. Only the latter highlights the peaks. Replay lands before each event and works without GPS.
+- [x] Compare two synthetic rides with the same 80% calm share. Give one a mild remainder and the other two pronounced peaks. Only the latter highlights the peaks. Replay lands before each event and works without GPS.
 - [ ] Replay the same manoeuvre with and without confirmed alignment and driver context. Without alignment, omit direction. Without a driver label, omit intent. Clear the label, reload offline and verify unchanged scores and no context in default exports.
 - [ ] Test a calm Q distribution with high vertical vibration, model buildup without frequency evidence, missing readings, archived data, a loose phone and unavailable event detection. Reject unsupported claims of steady axes, sway, causes or absent events.
 - [ ] With motion focus on, test a reported time, uncertain interval and insufficient preceding coverage. Show the report separately and never infer causation. Turn focus off and check no symptom interpretation remains.
@@ -79,3 +79,6 @@ P19 · v100-dev27 local trial. Confirm dotted lines follow visible cards during 
 P20 · v100-dev28 local trial. Verify editable identity above the verdict, optional rating dialog, blind post-recording prompt and independent feedback clearing. On the sample, jump from the horizontal change to playback and from Calm to the focused distribution. Confirm Options opens fullscreen, Route and 3D replay share the same timeline, and the whole-ride charts remain accessible in either view.
 
 P21 · v100-dev31 local trial. Check the sample’s tentative body-float description, the six analysis icons and the replay jump. Test missing ratios, insufficient coverage, unconfirmed mounts, archive selection and fallback labels. Distinguishing Q readings in these tests does not validate detection of separate motion episodes.
+
+
+P22–23 · v100-dev33 local checks. Node fixtures cover matched calm shares, evidence exclusions, time comparisons, passenger intervals, missing readings, sharing independence and crop geometry. Chrome exercises an offline synthetic two-peak journey without GPS, three-second lead-in, stepping and summary return. Photo checks cover both preview outputs, saved framing after reload, reset and cancel. The recording icon remains beside the dynamic label. See the [audit](../experiments/pwa-capture.md#p16-journey-discovery-replay). Actual phone interaction, driver context and comprehension remain unverified.

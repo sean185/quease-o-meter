@@ -1,3 +1,4 @@
+import { discoverRide } from './discovery.js';
 import { passengerReplay } from './passenger.js';
 import { tripEvidence, rideCharacter } from './trip-evidence.js';
 
@@ -29,45 +30,6 @@ export function journeySummary(data, motion) {
   return { rows, replay, from, available, observed };
 }
 
-function buildMainPattern({ tone, finiteQ, timeline, fingerprint, driverStyle, rideIso, rows, advanced }) {
-  if (!finiteQ.length) return 'No usable motion timeline samples were recorded for this trip.';
-  if (fingerprint?.mount_stability?.likely_handheld) {
-    return fingerprint.mount_stability.note || 'Phone movement or loose mount detected — motion readings may be inflated.';
-  }
-
-  const p50Jerk = driverStyle?.available && Number.isFinite(driverStyle.p50_jerk) ? driverStyle.p50_jerk : null;
-  const jerkUnit = advanced && p50Jerk != null ? ` (median jerk ${p50Jerk.toFixed(2)} m/s³)` : '';
-
-  let sumFast = 0, sumSlow = 0, tlCnt = 0;
-  for (const p of timeline || []) {
-    if (Number.isFinite(p.fast_score) && Number.isFinite(p.slow_score)) {
-      sumFast += p.fast_score;
-      sumSlow += p.slow_score;
-      tlCnt++;
-    }
-  }
-  const meanFast = tlCnt ? sumFast / tlCnt : 0;
-  const meanSlow = tlCnt ? sumSlow / tlCnt : 0;
-  const isoRow = rows.find(r => r.id === 'isolation');
-
-  if (tone === 'watch' || tone === 'rough') {
-    if ((p50Jerk != null && p50Jerk >= 0.65) || (tlCnt > 0 && meanFast > meanSlow + 4)) {
-      const peak = timeline.reduce((best, point) =>
-        Number.isFinite(point.t) && Number.isFinite(point.jerk_ema) && point.jerk_ema > (best?.jerk_ema ?? 0)
-          ? point : best, null);
-      if (peak) return {peak:peak.t, jerk:peak.jerk_ema};
-      return `Sharp horizontal changes stood out${jerkUnit}.`;
-    }
-    if (isoRow?.score != null && isoRow.score < 55) {
-      const rmsUnit = advanced && rideIso?.rms_2_20 != null
-        ? ` (2–${(rideIso.upper_hz ?? 19.2).toFixed(1)} Hz ${rideIso.rms_2_20} m/s²)`
-        : '';
-      return `Vertical vibration stood out${rmsUnit}.`;
-    }
-  }
-  return null;
-}
-
 export function motionContrast(scores) {
   if (!scores.length) return '';
   const calm = scores.filter(q => q < 30).length;
@@ -81,9 +43,29 @@ export function motionContrast(scores) {
   return lead + ' ' + share(rough) + '% reached Rough.';
 }
 
+// Never pass passenger timing or notes to the image projection.
+export function rideCardFinding(data) {
+  const {journey,timeline,fingerprint} = data;
+  const finding = discoverRide(data);
+  const scores = timeline.map(p=>p.nausea_proxy).filter(Number.isFinite);
+  const calm = scores.length ? Math.round(100*scores.filter(q=>q<30).length/scores.length) : null;
+  const share = finding.calm ?? calm;
+  const limited = finding.kind === 'limited';
+  const badge = limited ? 'Limited data' : share >= 75 ? 'Calm motion' : share >= 55 ? 'Mostly calm'
+    : share >= 35 ? 'Mixed motion' : 'Motion-heavy';
+  const rows = tripEvidence(journey,fingerprint);
+  const character = limited ? null : rideCharacter(journey,fingerprint,rows);
+  return {badge, calm, median:medianOf(scores),
+    tone: limited ? 'watch' : share >= 55 ? 'calm' : share >= 35 ? 'watch' : 'rough',
+    headline:finding.title || badge,
+    description:finding.text || motionContrast(scores),
+    character, eligible:!limited && rows.some(row=>row.score != null)};
+}
+
 export function renderJourneySummary(box, data, options) {
-  const { format, motion, advanced, seek, explain, garage } = options;
-  const { rows, replay, from, available } = journeySummary(data, motion);
+  const { format, motion, advanced, explain, garage } = options;
+  const { rows, replay } = journeySummary(data, motion);
+  const finding = discoverRide(data, replay);
   box.replaceChildren();
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -96,56 +78,60 @@ export function renderJourneySummary(box, data, options) {
   const calmPct = finiteQ.length ? Math.round(finiteQ.filter(v => v < 30).length * 100 / finiteQ.length) : null;
   const p50 = finiteQ.length ? Number(medianOf(finiteQ).toFixed(1)) : null;
 
-  let tone = '';
-  let bandBadge = 'No data';
-  let headline = 'Incomplete motion data';
-  if (finiteQ.length) {
-    if (calmPct >= 75 && p50 < 30) {
-      tone = 'calm'; bandBadge = 'Calm band'; headline = `Calm motion`;
-    } else if (calmPct >= 55 && p50 < 45) {
-      tone = 'calm'; bandBadge = 'Calm band'; headline = `Mostly calm`;
-    } else if (calmPct >= 35) {
-      tone = 'watch'; bandBadge = 'Watch band'; headline = `Mixed motion`;
-    } else {
-      tone = 'rough'; bandBadge = 'Rough band'; headline = `Motion-heavy`;
-    }
-  }
-  const tags = [];
-  if (j.is_sample) tags.push('Sample');
-  if (Number.isFinite(j.duration_s) && j.duration_s > 0 && j.duration_s < 60) tags.push('Short sample');
-  const pillText = tags.length ? tags.join(' · ') : bandBadge;
-
-  // 1. Tight PRD-aligned Verdict Hero Banner (zero duplication with KPIs or attribute bars)
+  const limited = finding.kind === 'limited';
+  const share = finding.calm ?? calmPct;
+  const tone = limited || share == null ? '' : share >= 55 ? 'calm' : share >= 35 ? 'watch' : 'rough';
+  const overall = share >= 75 ? 'Calm motion' : share >= 55 ? 'Mostly calm' : share >= 35 ? 'Mixed motion' : 'Motion-heavy';
+  const headline = finding.title || overall;
   const banner = el('div', 'trip-banner' + (tone ? ' verdict-' + tone : ''));
   const head = el('div', 'trip-banner-head');
-  head.append(
-    el('h2', 'trip-banner-title', headline),
-    el('span', 'pill' + (tone === 'rough' ? ' pill-rough' : tone === 'watch' ? ' pill-watch' : tone ? '' : ' pill-muted'), pillText)
-  );
+  head.append(el('h2', 'trip-banner-title', headline));
+  if (j.is_sample || j.duration_s < 60) head.append(el('span','pill pill-muted', j.is_sample ? 'Sample' : 'Short sample'));
   banner.append(head);
 
-  const reliable = finiteQ.length && !data.fingerprint?.mount_stability?.likely_handheld;
-  if (reliable) banner.append(el('p', 'trip-pattern', motionContrast(finiteQ)));
-  const pattern = buildMainPattern({
-    tone, finiteQ,
-    timeline: data.timeline, fingerprint: data.fingerprint,
-    driverStyle: data.driverStyle, rideIso: data.rideIso,
-    rows, advanced
-  });
-  if (pattern?.peak != null) {
-    const peak = el('button', 'trip-pattern peak-jump', 'Sharpest horizontal change · ' + format(pattern.peak)
-      + (advanced ? ' · ' + pattern.jerk.toFixed(2) + ' m/s³' : '') + ' →');
-    peak.type = 'button';
-    peak.onclick = () => seek(pattern.peak);
-    banner.append(peak);
-  } else if (pattern) {
-    banner.append(el('p', 'trip-pattern', pattern));
+  const reliable = !limited && finding.kind !== 'missing' && finiteQ.length;
+  if (motion && replay?.end != null) {
+    const interval = j.passenger_recall?.timing === 'interval';
+    banner.append(el('strong', '', replay.source + ' · approximately ' + format(replay.end) +
+      (interval ? '–' + format(j.passenger_recall.to) + ' (using earliest time)' : '')));
+  }
+  if (reliable && finding.kind !== 'distribution') {
+    banner.append(el('p','trip-pattern', calmPct + '% of all recorded Q readings were calm.'));
+  }
+  if (finding.kind === 'distribution') banner.append(el('p','trip-pattern', finding.used === finding.total
+    ? motionContrast(finiteQ) : finding.calm + '% of usable readings were calm. The rest stayed below Rough.'));
+  if (finding.text) banner.append(el('p','trip-pattern',finding.text));
+  if (finding.used < finding.total) {
+    banner.append(el('small','sub', 'Highlight uses ' + finding.used + ' of ' + finding.total + ' readings after exclusions.'));
+  }
+  if (advanced && finding.detail) banner.append(el('small','sub',finding.detail));
+
+  if (finding.moments.length) {
+    const first = finding.moments[0];
+    const label = finding.kind === 'report' ? 'Replay from ' + format(first.start)
+      : finding.moments.length > 1 ? 'Review ' + finding.moments.length + ' stretches'
+      : 'Show at ' + format(first.start);
+    const btn = el('button','btn-secondary peak-jump',label + ' →');
+    btn.type = 'button';
+    btn.onclick = () => options.showFinding(finding,btn);
+    banner.append(btn);
+  } else if (limited || finding.kind === 'missing') {
+    const btn = el('button','btn-secondary','Check recording →');
+    btn.onclick = options.audit;
+    banner.append(btn);
+  } else {
+    const btn = el('button','btn-secondary','See motion breakdown →');
+    btn.onclick = options.breakdown;
+    banner.append(btn);
   }
 
-  if (reliable && motion && Array.isArray(data.buildup)) {
-    const peak = data.buildup.reduce((max, n) => Number.isFinite(n) ? Math.max(max, n) : max, 0);
-    if (peak >= 100) banner.append(el('p', 'trip-pattern', 'Modelled motion buildup peaked at '
-      + Math.round(peak) + '% of the reference level.'));
+  if (motion && finding.continuous && Array.isArray(data.buildup)) {
+    const peak = data.buildup.reduce((n,v) => Number.isFinite(v) ? Math.max(n,v) : n,0);
+    if (peak >= 100) banner.append(el('p','trip-pattern','Modelled buildup peaked at ' +
+      Math.round(peak) + '% of the reference level.'));
+  }
+  if (j.raw_imu_archived && !Array.isArray(j.archived_handling)) {
+    banner.append(el('small','sub','Archived timeline · phone handling could not be rechecked.'));
   }
   const character = reliable && rideCharacter(j, data.fingerprint, rows);
   if (character) {
@@ -157,22 +143,11 @@ export function renderJourneySummary(box, data, options) {
     banner.append(block);
   }
 
-  if (replay?.end != null) {
-    banner.append(el('strong', '', 'Before ' + replay.source + ' · approximately ' + format(replay.end) +
-      (j.passenger_recall?.timing === 'interval' ? '–' + format(j.passenger_recall.to) + ' (using earliest time)' : '')));
-    if (!available || !replay.profiles.length) banner.append(el('p', 'sub', 'Incomplete timeline. Motion may be missing.'));
-    else if (advanced) banner.append(el('p', 'sub', 'Mean motion proxy Q · 30s ' + (replay.q30 ?? '—') + ' · 2m ' + (replay.q120 ?? '—')));
+  const refinement = rows.find(row => row.id === 'isolation')?.score;
+  if (reliable && refinement != null && refinement < 55) {
+    banner.append(el('p','trip-pattern', (calmPct >= 75 ? 'Despite mostly calm horizontal motion, ' : '') +
+      'Ride Refinement scored ' + refinement + '/100 for vertical vibration.'));
   }
-
-  const actions = el('div', 'trip-actions');
-  if (replay?.end != null && available) {
-    const btn = el('button', 'btn-secondary', 'Replay from ' + format(from));
-    btn.type = 'button';
-    btn.onclick = () => seek(from);
-    actions.append(btn);
-  }
-
-  if (actions.childNodes.length) banner.append(actions);
   box.append(banner);
 
   // 2. 3-Tile KPI Strip (the numbers, each tappable for methodology)

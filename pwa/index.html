@@ -593,6 +593,12 @@
               <span id="pbTimeRead" class="mono sub" style="margin:0;">00:00 / 00:00</span>
             </div>
           </div>
+          <div id="findingNav" hidden>
+            <span id="findingTime" aria-live="polite"></span>
+            <button class="btn-mini" id="findingPrev" aria-label="Previous highlighted stretch">‹</button>
+            <button class="btn-mini" id="findingNext" aria-label="Next highlighted stretch">›</button>
+            <button class="btn-mini" id="findingBack">Summary ↑</button>
+          </div>
           <div class="pb-transport">
             <button type="button" id="pbPrevEv" class="btn-mini" title="Previous event" aria-label="Previous event">‹ Prev</button>
             <button type="button" id="pbPlayBtn" class="btn-mini pb-play">▶ Play</button>
@@ -705,9 +711,9 @@
               </div>
             </section>
 
-            <section class="acc-box" id="revAuditBox">
+            <section class="acc-box" id="revAuditBox" tabindex="-1">
               <div class="acc-summary">
-                <span><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-check"/></svg>Recording Audit &amp; Driver Style</span>
+                <span><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-check"/></svg>Recording audit</span>
                 <span class="acc-summary-right">
                   <span id="revDriverStyle" class="pill">--</span>
                 </span>
@@ -1069,7 +1075,7 @@
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
       </div>
 
-      <button class="btn-secondary" id="garageRecord" disabled>Record a journey</button>
+      <button class="btn-secondary" id="garageRecord" disabled><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-record"/></svg><span>Record a journey</span></button>
       <div id="garageRecent" class="beta-panel hidden"></div>
       <details id="garageLearn" class="acc-box optional-tip">
         <summary class="acc-summary"><span><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-book"/></svg>What will I learn?</span></summary>
@@ -1330,8 +1336,8 @@
 
         <label class="toggle-row toggle-row-boxed">
           <span class="toggle-row-text">
-            <span class="sensor-title">Driver Style (Horizontal Jerk)</span>
-            <span class="sensor-sub">Show Gentle → Aggressive driving-input rating in Review</span>
+            <span class="sensor-title">Horizontal jerk</span>
+            <span class="sensor-sub">Show the level of abrupt horizontal motion in the recording audit</span>
           </span>
           <span class="tile-switch" aria-hidden="true"></span>
           <input type="checkbox" id="setDriverStyle" checked />
@@ -1423,6 +1429,18 @@
   </nav>
 
   <!-- Fullscreen Wide Timeline Scrubber Modal -->
+  <dialog class="dialog-card" id="photoEditor" aria-labelledby="photoTitle">
+    <div class="row-between"><h2 id="photoTitle">Frame your ride</h2><button class="icon-btn" id="cancelPhoto" aria-label="Cancel photo changes">✕</button></div>
+    <span class="sub" id="photoHelp">Drag the photo or use arrow keys to adjust the frame.</span>
+    <canvas id="photoCard" width="1040" height="400" tabindex="0" aria-label="Ride card preview" aria-describedby="photoHelp"></canvas>
+    <div class="row-between"><label for="photoZoom">Zoom</label><output id="photoScale" for="photoZoom"></output></div>
+    <input type="range" id="photoZoom" min="1" max="4" step="0.05" value="1"/>
+    <div class="row-between"><span>Rides tile</span><canvas id="photoTile" width="300" height="135" aria-label="Tile preview"></canvas></div>
+    <p id="photoStatus" class="sub" role="status"></p>
+    <div class="row-2"><button id="replacePhoto" class="btn-secondary">Choose photo</button><button id="resetPhoto" class="btn-secondary">Reset frame</button></div>
+    <button id="savePhoto" class="btn-primary">Save photo</button>
+  </dialog>
+
   <dialog id="versionDialog" aria-labelledby="versionTitle">
     <div class="dialog-card">
       <div class="row-between">

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v100-dev32';
+const APP_VERSION = 'v100-dev33';
 const CACHE_NAME = `queaseometer-pwa-${APP_VERSION}`;
 const STATIC_DATA_CACHE = 'queaseometer-static-v1';
 const MAP_TILE_CACHE = 'queaseometer-tiles-v1';
@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './avatar.js',
   './app.js',
   './dsp.js',
   './analysis.js',
@@ -23,6 +24,7 @@ const CORE_ASSETS = [
   './passenger.js',
   './transit.js',
   './experience.js',
+  './discovery.js',
   './journey-summary.js',
   './vehicle-png.js',
   './trip-evidence.js',

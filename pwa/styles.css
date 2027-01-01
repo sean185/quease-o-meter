@@ -3644,3 +3644,24 @@ h1 .section-icon {width:21px;height:21px}
   .nav-ico-tile, .stat-avatar, #garStatCard .stat-avatar, #firstSetup .ride-art {border-radius:38%}
   .ride-tile, .beta-panel {border-radius:28px}
 }
+
+#findingNav {display:flex;align-items:center;gap:5px;flex-wrap:wrap;color:var(--accent);font-size:13px}
+#findingTime {margin-inline-end:auto;font-variant-numeric:tabular-nums}
+#findingNav button {min-width:44px;padding-inline:8px}
+#tripSummary .trip-banner .btn-secondary {width:auto;min-height:44px;justify-self:start}
+
+#photoEditor:not([open]) {display:none}
+#photoEditor {margin:auto;width:min(94vw,500px);color:var(--fg)}
+#photoEditor::backdrop {background:rgb(0 0 0 / 65%)}
+#photoCard,#photoTile {display:block;max-width:100%;height:auto;border-radius:12px}
+#photoCard {width:100%;cursor:grab;touch-action:none}
+#photoCard:active {cursor:grabbing}
+#photoTile {width:120px}
+#photoZoom {width:100%;min-height:44px;accent-color:var(--accent)}
+#photoEditor .sub {margin:0}
+#garStatCard #garAvatarBox.framed {aspect-ratio:13/5;height:auto;border-radius:18px}
+#garAvatarBox.framed img {width:100%;height:auto}
+.ride-tile img {object-fit:contain}
+.ride-tile img.framed {width:min(100%,106px);height:auto;align-self:center;justify-self:center}
+
+.event-rail[hidden] {display:none}

@@ -21,6 +21,18 @@ Local v100 uses a single coordinated integration on develop. P07 approves A–E 
 | WP13 | Smaller | Review | — | Synthetic upgrade fixtures and browser scenarios | T01–T09 |
 | WP14 | Reviewer | In progress | 01–13 | Integrate, audit and release | T01–T09 |
 
+## Journey discovery packages
+
+| ID | State | Scope | Evidence |
+|---|---|---|---|
+| WP15 | Review | Replay and verdict audit | [15 recordings](../experiments/pwa-capture.md#p16-journey-discovery-replay) |
+| WP16 | Review | Selection and suppression | discovery.js, test_discovery.mjs |
+| WP17 | Review | Runs, sustained motion and outer thirds | discovery.js |
+| WP18 | Review | Highlight and neutral shared copy | journey-summary.js |
+| WP19 | Review | Linked replay and interval navigation | app.js, browser_beta.py |
+| WP20 | Review | Pre-report comparison and coverage | discovery.js, test_discovery.mjs |
+| WP21–23 | Proposed | Driver context, vehicle research and learning pilot | [P16](../decisions.md#p16) |
+
 ## Package boundaries
 
 - **WP01** — Reuse `getPref/savePref` in storage.js. Resolve a versioned `{detail, motionFocus, onboardingComplete}` without destructive writes. Detect existing settings, Garage changes or journeys before sample/default creation. Handle corrupt values and preserve explicit false. Keep the existing experimental key separate.

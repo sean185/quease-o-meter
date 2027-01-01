@@ -124,6 +124,11 @@ def check(browser, url):
         assert page.is_visible('#journeyActions #' + action)
     assert page.locator('#journeyActions fieldset input').count() == 5
     assert page.is_visible('#journeyActions fieldset #btnExportZip')
+    page.evaluate("Object.defineProperty(navigator,'canShare',{value:()=>false,configurable:true})")
+    with page.expect_download() as ride_png:
+        click('#btnShareRideCard')
+    assert ride_png.value.path().read_bytes().startswith(b'\x89PNG')
+    click('#journeyMore')
     click('#closeActions')
     assert not page.is_visible('#btnDeleteRide')
     assert not page.is_visible('#rideRating')
@@ -134,6 +139,9 @@ def check(browser, url):
     assert 'Motion alone' not in page.inner_text('#tripSummary')
     click('#tripSummary .peak-jump')
     assert not page.inner_text('#pbTimeRead').startswith('00:00')
+    page.wait_for_selector('#findingNav')
+    click('#findingBack')
+    assert not page.is_visible('#findingNav')
     click('#btnTlOptions')
     click('#btnTlExpand')
     page.wait_for_selector('#tlFsModal:not(.hidden)')
@@ -241,6 +249,30 @@ def check(browser, url):
     page.wait_for_selector('#garageRecord')
     page.wait_for_selector('#garCarChips .active')
     assert page.inner_text('#garCarChips .active strong') == 'BYD M6'
+    assert page.locator('#garageRecord use').get_attribute('href') == '#ico-record'
+    photo = b'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="navy"/><circle cx="400" cy="300" r="120" fill="orange"/></svg>'
+    page.set_input_files('#garAvatarInput',{'name':'test.svg','mimeType':'image/svg+xml','buffer':photo})
+    page.wait_for_selector('#savePhoto:enabled')
+    before = page.locator('#photoTile').evaluate('c=>c.toDataURL()')
+    page.locator('#photoZoom').evaluate("el=>{el.value=2;el.dispatchEvent(new Event('input'))}")
+    page.locator('#photoCard').press('ArrowRight')
+    assert page.locator('#photoTile').evaluate('c=>c.toDataURL()') != before
+    click('#savePhoto')
+    page.wait_for_selector('#photoEditor',state='hidden')
+    page.reload()
+    page.wait_for_selector('#garAvatarBox.framed img')
+    assert page.locator('#garCarChips .active img.framed').count() == 1
+    click('#garAvatarBox')
+    page.wait_for_selector('#savePhoto:enabled')
+    assert page.input_value('#photoZoom') == '2'
+    click('#resetPhoto')
+    click('#cancelPhoto')
+    assert page.evaluate("""async () => {
+      const db = await import('./storage.js');
+      const g = await db.getGarageState();
+      const car = g.cars.find(c=>c.car_id===g.active_car_id);
+      return car.avatar_crop.zoom===2 && car.avatar_crop.x>.5 && car.avatar_source instanceof Blob;
+    }""")
     click('#garageRecord')
     click('#btnSetupGarage')
     click('#pickerList button:has-text("Land Rover")')
@@ -314,6 +346,25 @@ def check(browser, url):
       return !journey.comfort_feedback && journey.passenger_rating==='queasy'
         && (await db.getGarageState()).active_car_id==='one';
     }""")
+    click('#closeRating')
+    await_peaks = """async () => {
+      const db=await import('./storage.js');
+      await db.saveJourney({journey_id:'peaks',source:'test',started_at_iso:'2020-02-01T00:00:00Z',
+        mode:'car',vehicle_name:'Two peaks',duration_s:60,raw_imu_archived:true,archived_handling:[]},
+        Array.from({length:60},(_,t)=>({t,nausea_proxy:(t>=10&&t<16)||(t>=40&&t<46)?80:15})));
+    }"""
+    page.evaluate(await_peaks)
+    click('[data-nav=journeys]')
+    page.locator('.saved-item-content').filter(has_text='Two peaks').first.click()
+    click('#tripSummary .peak-jump')
+    assert '00:07' in page.inner_text('#pbTimeRead')
+    assert '1/2' in page.inner_text('#findingTime')
+    click('#findingNext')
+    assert '00:37' in page.inner_text('#pbTimeRead')
+    click('#findingPrev')
+    click('#findingBack')
+    assert '00:07' in page.inner_text('#pbTimeRead')
+    assert page.locator('#tripSummary .peak-jump').evaluate('el=>el===document.activeElement')
     assert not errors, errors
     print('PASS feedback, segments, Garage, linked ride, offline PNG, return and independent clear')
     page.context.close()

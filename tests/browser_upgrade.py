@@ -158,7 +158,7 @@ def check(browser, url):
         page.reload()
         page.wait_for_function("document.querySelector('#connPill').textContent.includes('Offline')")
         assert page.evaluate(snapshot) == before
-        page.evaluate("""async () => {for (const name of ['trip-evidence','share-fields','vehicle-match'])
+        page.evaluate("""async () => {for (const name of ['trip-evidence','share-fields','vehicle-match','avatar','discovery'])
             await import('./'+name+'.js')}""")
     assert not errors, errors
     print('PASS', browser.version, 'v99 to', version, 'recording, stored data and two offline reloads')

@@ -38,6 +38,7 @@ Approval of a screen does not approve a new scoring formula. Record choices in t
 ## Work order
 
 - **Local review** — WP01–13 have an integrated first pass. See [checks and remaining gaps](acceptance-tests.md). The register lists the implementation boundaries and actual integration paths.
+- **Journey discovery** — WP15–20 are integrated for local review under [P22](../decisions.md#p22). WP21–23 remain proposed.
 - **Release** — WP14 remains open. Keep longitudinal analysis, community uploads, public leaderboards and modification attribution outside v100.
 
 ## Delegation rules

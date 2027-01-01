@@ -139,3 +139,18 @@ Of five possible stop pairs, one had suspected vibration contamination and one d
 ### v100-dev25 motion replay
 
 **Verified offline on two local circuit exports.** The replay preparation path produced one continuous segment per recording (724.35 s and 529.8 s), finite six-channel arrays and an estimated forward axis in each. This checks data handling only. **Unconfirmed** physical orientation, seat response, suspension damping and passenger symptoms. Display gain and mixer settings do not change vehicle scores.
+
+
+## P16 journey discovery replay
+
+**Verified locally · v100-dev33 versus ed5082c.** Replayed 15 distinct PWA ZIP exports with metadata, deduplicated by accelerometer contents. Used the PWA ZIP parser, the recorded meter configuration over defaults, raw timeline reconstruction, handling and buzz detection, driver motion measures, native-rate fingerprint with local infrastructure data and both summary renderers. Motion focus on, Casual. No exported labels or raw traces are needed in this report. One test drive had a stale vehicle label. Its identity follows the previously identified Sealion 7 comparison, not a new metadata inference. This audit describes replayed readings, not the exact phone session, passenger reaction or a vehicle ranking.
+
+| Example | Before | After | Evidence and counterexample |
+|---|---|---|---|
+| M6 · 18m 49s | Mixed motion, 51% calm. Largest horizontal change at 11m 12s. | About 86 seconds continuously in Watch or Rough, starting near 35s. | 1,070 usable readings. An individual jerk maximum did not describe that sustained interval. |
+| M6 · 22m 17s | Motion-heavy, 22% calm. | About 180 seconds in Watch or Rough from 11m 24s. | 1,261 usable readings. The motion bands do not establish sway or driver intent. |
+| Sealion 7 · 12m 04s | Mostly calm, 56% calm and 6% Rough. | Nine runs reached Rough among 648 usable readings. Three highest start near 1m 50s, 3m 37s and 8m 26s. | Three of four shortlisted horizontal events overlapped handling flags. Gaps may split runs. These are not nine confirmed manoeuvres. The driver described acceleration tests, but no interval labels establish which peaks they were. |
+| M6 · 6m 28s | Mostly calm. | 74% calm among 384 usable readings. Opens the distribution. | No need to single out the largest jerk on a relatively quiet trip. |
+| M6 · 19m 38s | Motion-heavy, 7% calm in this reconstruction, prominent jerk near 4s. | Limited motion evidence. | 57 handling or buzz windows. Too little eligible coverage for a specific whole-trip judgement. Handling flags may also mask real motion. |
+
+Six sustained findings, two distributions, two Rough-run findings and five limited-evidence results (two loose mounts, three insufficient coverage). One of the Rough-run cases was a 31-second sample. Before and after use the same underlying score calculation. Differences from earlier screenshots may reflect replay configuration or processing. The thresholds are **working** presentation choices. The pilot, driver-context tests and longitudinal validation remain open. Synthetic comparisons cover temporal contrasts and timed passenger reports, which this corpus cannot validate.

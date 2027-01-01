@@ -254,3 +254,16 @@ Rate this ride opens comfort and optional symptom feedback, with an initial blin
 For eligible fixed-mount car trips with at least two urban windows, surface the existing 1–2 Hz to 2–4 Hz vertical RMS ratio as a ride-specific trait. At or above 1.15 use Soft body-float bias, at or below 0.98 use Firm primary ride. Suppress missing ratios. Label fallback windows tentative. These are exploratory descriptions of measured movement. They cannot establish suspension design or passenger symptoms. Keep text labels alongside decorative line icons on major headings.
 
 **Corner styling · v100-dev32 local trial.** Use native CSS squircles on rectangular surfaces and controls where supported. Preserve the existing border radii for fallback browsers and keep pills, circular indicators and plotted data unchanged.
+
+
+### P22
+
+**P16 discovery · Local trial v100-dev33.** WP15–20 are ready for review. The [offline audit](experiments/pwa-capture.md#p16-journey-discovery-replay) showed why an arbitrary jerk maximum often makes a weak lead. Use one supported pattern. Keep overall percentages and eligible highlight coverage distinct. Never equate Rough runs with separate manoeuvres, model buildup with measured sway, or high jerk with driver intent. Keep the existing score formulas.
+
+Working defaults for approximately 1 Hz data use finite readings outside handling, buzz and pause marks (half-second margin). A gap over 1.6 s breaks a run. Reject unstable or interrupted recordings. Require five usable samples and at least 80% of expected readings for a whole-ride finding. With a timed report use up to two minutes preceding its earliest bound, requiring at least ten seconds, 90% local coverage and no interruptions. Compare the last 30 seconds with earlier readings only when sufficient. Reported discomfort never proves a cause.
+
+Below 55% eligible calm share, prioritise a continuous Watch-or-higher stretch of 30 or more samples. Otherwise inspect Rough runs, rank within Q and offer the three highest in time order. For journeys of 90 s or longer, a 25-point difference in calm share between well-covered outer thirds can identify a change of pace. Fall back to a qualifying horizontal change or distribution. Highlight the interval on the shared timeline with three seconds of lead-in where possible. Keep share findings independent of passenger timing. Preserve exclusions in new archives and disclose missing handling history in older archives.
+
+### P23
+
+**Ride photo framing · Local trial v100-dev33.** Keep the full original photo as a local blob on the selected vehicle. Store focal point and zoom plus independent card and tile previews. Reopen by tapping the image. Cancel discards edits. Deleting a photo clears all four fields. Previously cropped images need their original reselected to recover missing edges. The original may contain metadata and consumes device storage. Keep all photo fields out of shared images and journey exports. Preserve the recording icon across first and subsequent journeys.
