@@ -252,3 +252,5 @@ Rate this ride opens comfort and optional symptom feedback, with an initial blin
 **Journey character and section icons · Local trial, v100-dev31.** Describe the balance of Calm, Watch and Rough readings. Show the peak model reference percentage only with motion focus and a peak at or above 100%. Buildup alone cannot identify sway. Use the same finding across experience levels, with numerical evidence in Advanced.
 
 For eligible fixed-mount car trips with at least two urban windows, surface the existing 1–2 Hz to 2–4 Hz vertical RMS ratio as a ride-specific trait. At or above 1.15 use Soft body-float bias, at or below 0.98 use Firm primary ride. Suppress missing ratios. Label fallback windows tentative. These are exploratory descriptions of measured movement. They cannot establish suspension design or passenger symptoms. Keep text labels alongside decorative line icons on major headings.
+
+**Corner styling · v100-dev32 local trial.** Use native CSS squircles on rectangular surfaces and controls where supported. Preserve the existing border radii for fallback browsers and keep pills, circular indicators and plotted data unchanged.

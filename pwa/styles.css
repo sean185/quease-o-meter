@@ -3613,3 +3613,34 @@ h2 {
 h1 .section-icon {width:21px;height:21px}
 #tripAnalysis .acc-summary {gap:8px}
 #tripAnalysis .acc-summary-right {flex-shrink:0}
+
+
+/* Keep the existing radii as the fallback. Pills, dials and data marks stay round. */
+@supports (corner-shape: squircle) {
+  .card, .acc-box, .stat-card, .beta-panel, .dialog-card, .choice-card,
+  #versionDialog, #carPicker, #vehiclePreview, .zip-options, .feedback-box,
+  .trip-banner, .trip-attr-card, .verdict-card, .verdict-factor, .kpi,
+  .audit-box, .callout, .placement-box, .toggle-row-boxed, .sensor-chip,
+  .sensor-item, .hud-chart-hero, .hud-mtile, .diag-details, .empty-state,
+  .joined-list, .saved-item, .swipe-row, .swipe-bg, .swipe-fg, .swipe-del-btn,
+  .epoch-item, .multi-bar, .stat-overall-box, .regime-cell, .readiness-cell,
+  .score-info-current, .score-band-row, .app-banner, .gap-banner, .err-banner,
+  .brand-icon, .stat-avatar, .nav-ico-tile, .ride-art, .ride-tile,
+  .ride-tile :is(svg,img), .icon-btn, .btn-primary, .btn-secondary, .btn-mini,
+  .btn-link, .btn-action, .mode-btn, .rate-btn, .feel-btn, .stat-bar-tap,
+  .nav-row-btn, .nav-btn, .rail-btn, .lab-nav-btn, .ev-item, #reviewModes,
+  #reviewModes button, #tripTimeline, .tl-viewport, .fs-viewport, .map-canvas,
+  .hud-map-canvas, .text-input, .field-select, .pb-select, .placement-select {
+    /* A superellipse fills more of each corner than a circular arc. */
+    --r-sm: 14px;
+    --r-md: 21px;
+    --r-lg: 28px;
+    corner-shape: squircle;
+  }
+}
+
+@supports (corner-shape: squircle) {
+  .brand-icon {border-radius:40%}
+  .nav-ico-tile, .stat-avatar, #garStatCard .stat-avatar, #firstSetup .ride-art {border-radius:38%}
+  .ride-tile, .beta-panel {border-radius:28px}
+}

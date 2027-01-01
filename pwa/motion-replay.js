@@ -30,7 +30,12 @@ canvas{display:block;width:100%}
 #axes b{font-variant-numeric:tabular-nums}
 #trace{border-radius:8px;background:#0c1929;touch-action:none;cursor:crosshair}
 #scrub{min-height:44px;width:100%;margin:0;accent-color:var(--accent)}
-#mixer{position:fixed;inset:auto;margin:0;background:#132235;color:white;border:1px solid #527084;border-radius:14px;width:min(340px,94vw);max-height:85dvh;padding:14px;overflow:auto}
+#mixer{position:fixed;#mixer{position:fixed;inset:auto;margin:0;background:#132235;color:white;border:1px solid #527084;border-radius:14px;width:min(340px,94vw);max-height:85dvh;padding:14px;overflow:auto}
+@supports (corner-shape: squircle){
+  button,select,.scene,#trace,#mixer{corner-shape:squircle}
+  button,select,#trace{border-radius:16px}
+  .scene,#mixer{border-radius:24px}
+}
 #mixer button{background:#192b40;border-color:#60788f}
 #mixer p{color:#c3d0dd}
 #mixer button[aria-pressed=true]{color:#56e4ca;border-color:#56e4ca}
