@@ -1986,16 +1986,21 @@ h2 {
 }
 
 .pb-strip {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px 10px;
-  font-size: 12px;
-  color: var(--muted);
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px 10px;
+  font-size:13px;
+  color:var(--muted);
+  padding-block:14px 4px;
+  border-top:1px solid var(--border-subtle);
 }
-
-.pb-strip strong { color: var(--fg); }
+.pb-strip span {display:grid; gap:4px; line-height:1.25}
+.pb-strip strong {color:var(--fg);font-size:17px}
+#tripTimeline > .card {container-type:inline-size}
+@container (min-width:540px) {
+  .pb-strip {grid-template-columns:repeat(6,minmax(0,1fr))}
+  .motion-off .pb-strip {grid-template-columns:repeat(5,minmax(0,1fr))}
+}
 
 .ev-list, .vib-list { display: flex; flex-direction: column; gap: 6px; }
 
@@ -2886,7 +2891,6 @@ h2 {
     gap: 12px;
   }
 
-  .pb-strip,
   .fs-strip {
     grid-template-columns: repeat(6, 1fr);
   }
@@ -3398,10 +3402,10 @@ h2 {
 .lab-heading label {margin:0}
 #labReview {background:none;color:var(--accent);border:0;font:inherit;font-size:14px;min-height:44px;cursor:pointer}
 #labJourneySel {width:100%;max-width:none;min-height:44px}
-#view-lab .acc-summary:not(:has(.acc-chevron))::after {
+:is(#view-lab,#view-review) details > .acc-summary:not(:has(.acc-chevron))::after {
   content:"";width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:5px
 }
-#view-lab details[open]>.acc-summary:not(:has(.acc-chevron))::after {transform:rotate(225deg)}
+:is(#view-lab,#view-review) details[open]>.acc-summary:not(:has(.acc-chevron))::after {transform:rotate(225deg)}
 #labVibList {display:grid;gap:14px;margin-top:12px}
 #labVibList .row-between {flex-wrap:wrap;gap:4px}
 #labSpectrum {margin-top:16px}

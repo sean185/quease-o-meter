@@ -242,3 +242,5 @@ Offer optional Brand and Model alongside a display name. Preserve legacy labels 
 **Journey Review hierarchy · Local trial, v100-dev28.** Supersedes P19’s placement of Analysis. Keep editable ride identity above a compact verdict. Event counts come from a capped shortlist and cannot establish cause or dominance. Keep counts in Timeline. A qualifying sharp-motion headline can seek to the highest recorded smoothed horizontal jerk sample. Keep measurement limits with the relevant charts and audit. Preserve warnings for suspected phone movement.
 
 Rate this ride opens comfort and optional symptom feedback, with an initial blind prompt after recording. Group Route and 3D replay with Timeline. Place whole-ride measurements below playback and link Calm to its distribution. The optional spectrum still follows playback. Fullscreen moves into Options. Scoring stays unchanged.
+
+**P20 display refinement · v100-dev29 local trial.** Keep event cards to two lines. Omit unmatched map labels and show nearby infrastructure inline with its distance when available. Stack live values beneath labels and use a rotating chevron on the vibration explorer.
