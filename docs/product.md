@@ -9,7 +9,7 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 | Decision | Current intent | Delivery |
 |---|---|---|
 | [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. Onboarding and optional presentation remain open. |
-| [P02](decisions.md#p02) · Vehicle selection | Make the Garage and its social card feel like choosing a car in a driving game. The distinctive attributes come from recorded journeys. | Accepted. The Garage stat card shipped in v65. A polished vehicle export is pending. |
+| [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. A polished vehicle export is pending. |
 | [P03](decisions.md#p03) · Consistent scores | Everyone gets the same standard vehicle scores. Experimental mode is reserved for Longitudinal Smoothness. | Standard scoring shipped in v98. The longitudinal pilot remains offline. |
 
 ### Who this serves
@@ -21,11 +21,15 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 
 Keep three questions distinct. **Journey** describes motion recorded on one trip. **Vehicle** pools eligible recordings. **Passenger** describes what someone reported. Never substitute a pooled vehicle score for missing trip evidence or infer symptoms from a score.
 
+## Foundation
+
+[P05](decisions.md#p05) keeps queasiness questions central to product decisions. Can someone see what motion the phone recorded around the time they felt unwell and how that differs from another ride? Offer a clear path to that evidence without requiring symptom disclosure. Preserve ride comfort as the entry point. Distinguish measured motion, reported experience and uncertainty. Never infer a cause or a passenger outcome from a vehicle score.
+
 ## Vehicle stat card
 
 **Design test for P02** — Put two cards side by side with the price and spec sheets hidden. Can someone point to the car that appeared more settled in bends, the one that transmitted less vibration, and which comparison needs more rides?
 
-The vehicle is the hero. Give the car image and name visual prominence, then make the measured trade-offs easy to scan on the same scale. Real-world measurements give people a reason to collect and compare these cards. Price, dimensions, power and equipment are readily available elsewhere. Keep relevant setup details secondary for interpreting a measurement.
+Lead with ride behaviour and the evidence behind it. Keep vehicle identity compact. Take only subtle cues from vehicle selection screens through aligned bars and consistent attribute order. Real-world measurements give people a reason to collect and compare these cards. Price, dimensions, power and equipment are readily available elsewhere. Keep relevant setup details secondary for interpreting a measurement.
 
 | Card element | What to preserve in a redesign |
 |---|---|
@@ -35,7 +39,7 @@ The vehicle is the hero. Give the car image and name visual prominence, then mak
 | Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Garage. Stationary measures stay separate. |
 | Sharing | A shared vehicle card should stand alone. Preview it at chat size. Omit routes, timestamps, identifiers and passenger details. Let the owner check the photo for faces or plates and omit it. |
 
-**Proposed polish** — Let someone switch between two cars while the attribute rows stay aligned. Highlight the largest supported trade-off with a short caption. For example, “More settled in bends, more vibration on rough roads.” Only compare like evidence. When confidence is low, explain what additional recording would help. No inferred winners, rarity tiers or points for driving harder.
+**Proposed comparison** — Let someone switch between two cars while the attribute rows stay aligned. Highlight the largest supported trade-off with a short caption. For example, “More settled in bends, more vibration on rough roads.” Only compare like evidence. When confidence is low, explain what additional recording would help. No inferred winners, rarity tiers or points for driving harder.
 
 **Where it lives today** — [Garage markup](../pwa/index.html) (`garStatCard`), [pooled scores](../pwa/analysis.js) (`computeVehicleStatCard`) and [rendering](../pwa/app.js) (`paintGarageStatCard`). The existing **Share Ride Card** action is for a journey. It does not export the pooled Garage card.
 
@@ -47,6 +51,7 @@ The vehicle is the hero. Give the car image and name visual prominence, then mak
 
 | Proposed | Question to resolve before implementation |
 |---|---|
+| Separate brand and model | Offer Brand and Model with optional variant or nickname. Preserve existing names as entered until confirmed. Use a stable local vehicle ID to avoid merging two cars with the same name. |
 | Casual and Advanced views, independently selected interests | Can casual users understand a first ride while retaining the same permitted measurements for later analysis? Keep display preferences separate from Experimental mode. |
 | Journey → vehicle navigation | Can testers get from a trip to the pooled card and explain the difference? Keep the existing navigation until a replacement is chosen. |
 | Configuration comparisons and community contributions | What evidence is comparable across phones, routes, mounts and setups? Decide consent and export contents separately from image sharing. No automatic contribution. |

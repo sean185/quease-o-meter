@@ -5,7 +5,7 @@ Orientation for AI agents working in `quease-o-meter` (`Quease-o-meter`, Python 
 ## Purpose
 
 Quease-o-meter is a local-first ride comfort and vehicle comparison app. The BYD M6 in Singapore is a reference vehicle. Motion sickness remains a dedicated research focus with optional passenger participation. Read the [product spec](docs/product.md) for the intended experience and what has actually shipped.
-- **Vehicle card:** Preserve the [driving-game selection concept](docs/product.md#vehicle-stat-card) and give measured ride attributes priority over catalogue specs.
+- **Vehicle card:** Prioritise [queasiness questions](docs/product.md#foundation) and interpretable motion evidence. Keep game cues subtle in the [vehicle card](docs/product.md#vehicle-stat-card) through aligned attributes.
 - **Standardization:** **OneMap** Strava-style road segments (using velocity-based polyline snapping) enriched with **LTA DataMall** context layers.
 
 ## Hard Rules

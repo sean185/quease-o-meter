@@ -13,7 +13,7 @@
 | A · Experience | Casual for a clean install. Preserve full detail and current sickness visibility on existing installs. Motion sickness is independently selectable, initially off for new users. Experimental mode remains independent. | 01, 02, 04, 05 |
 | B · Navigation | Record, Journeys, Garage, Lab, Settings. Move Segments into Lab with its old links working. Retain the Garage shortcut on Record. | 09 |
 | C · Feedback | Optional five-point comfort response, distinct from symptom recall. One reporter per journey for this release. | 06 |
-| D · Vehicle | Approve stat hierarchy, evidence treatment and safe sharing preview below. | 10, 11 |
+| D · Vehicle | Review a restrained revision of the initial game-inspired concept, evidence treatment and safe sharing preview below. | 10, 11 |
 | E · Journey | Approve the summary, missing evidence states and link to the pooled card below. | 07 |
 
 Approval of a screen does not approve a new scoring formula. Record choices in the [product spec](../product.md) and [decision register](../decisions.md) before closing gates. Keep v99 navigation rules in force until B is settled.
@@ -22,7 +22,7 @@ Approval of a screen does not approve a new scoring formula. Record choices in t
 
 ### Garage and vehicle card
 
-1. Switch vehicles by name. Update identity, illustration or local photo, eligible count, evidence label and scores together. Never show the previous vehicle while loading. Keep the layout stable across cars.
+1. Keep imagery secondary to the measurements. Switch vehicles by display name. Update identity, illustration or local photo, eligible count, evidence label and scores together. Never show the previous vehicle while loading. Keep the layout stable across cars.
 2. Show the pooled Overall score with qualification in the same view. Align three equal-length 0–100 tracks. Tap an attribute for what it feels like, how measured and sample coverage. Keep stationary measures in details. Suppress comparisons across incompatible evidence.
 3. Preview the same attributes as a chat-sized portrait. Use an illustration by default. Omit the active loadout when scores pool multiple configurations. The share preview needs a separate confirm action. No competitive ranking from preliminary evidence.
 
@@ -31,7 +31,7 @@ Approval of a screen does not approve a new scoring formula. Record choices in t
 ### Journey Review
 
 1. Offer blind comfort feedback and optional symptom recall before showing results. Allow skip. For an existing rated journey open the review directly.
-2. Lead with duration and a plain observation based on recorded events. Tap a timestamp to jump to the existing playback. Keep another passenger's symptoms and driver judgements out of generated copy.
+2. Lead with duration and a plain observation based on recorded events. When symptom timing is available, offer an immediate jump to the preceding stretch, mark approximate timing and disclose missing samples. Keep the general review useful when feedback is skipped. Tap a timestamp to jump to the existing playback. Keep another passenger's symptoms and driver judgements out of generated copy.
 3. Show the three attributes for this trip only. For each, disclose evidence or a reason data is absent. Advanced exposes physical units, processing and gaps. Keep the same underlying recording in both views.
 4. A separate action opens the correct car's pooled profile. Return to the same ride and playback position. Hide this action for public transport. A new overall trip score is out of scope.
 

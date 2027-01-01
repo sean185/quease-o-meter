@@ -116,7 +116,7 @@ Historical decisions and rationale. Start with the [current product spec](produc
 
 ### P02
 
-**Vehicle selection through measured attributes · Accepted, partly shipped.** The owner reaffirmed the original car-game design during the social card review. The v65 change (`63f9c08`) described a “Gran Turismo–style” card in the comment above [computeVehicleStatCard](../pwa/analysis.js). The earlier log recorded the photo and stats but omitted why they belong together.
+**Vehicle selection through measured attributes · Partly shipped.** [P05](#p05) supersedes the visual emphasis. The owner reaffirmed the original car-game design during the social card review. The v65 change (`63f9c08`) described a “Gran Turismo–style” card in the comment above [computeVehicleStatCard](../pwa/analysis.js). The earlier log recorded the photo and stats but omitted why they belong together.
 
 The card should make choosing between cars feel tangible. Price, dimensions and specifications are widely available. The distinctive information is how these vehicles behaved on recorded rides. Preserve aligned attributes, a strong vehicle identity and visible uncertainty through visual revisions. The reference describes the interaction and does not prescribe another game's artwork.
 
@@ -133,3 +133,9 @@ The card should make choosing between cars feel tangible. Price, dimensions and 
 **Staged family beta · Accepted for planning.** Following the owner's request for smaller delegable tasks, split v100 into bounded packages with a single integration owner. Review the vehicle selection and trip review experiences before implementing them. This protects live testers from partially integrated releases and keeps ambiguous measurement decisions with a reviewer.
 
 **Check** — Every [work package](implementation/work-packages.md) has dependencies, a scope boundary and acceptance cases. The [roadmap](implementation/roadmap.md) identifies pending product choices separately. No screen approval or release is implied by this planning decision.
+
+### P05
+
+**Queasiness questions first · Accepted.** Reviewing the v100 mockup, the owner clarified that helping people investigate queasiness is foundational. This narrows [P02](#p02) to subtle vehicle-selection cues. Keep the accessible comfort entry point in [P01](#p01). Passenger reporting remains optional. No changes to the score formula.
+
+**Check** — A tester can find motion before reported discomfort, recognise uncertainty and distinguish a journey from a pooled vehicle profile. An unrated ride remains useful. See the [product foundation](product.md#foundation). Separate brand and model inputs are under consideration.
