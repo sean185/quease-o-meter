@@ -1,5 +1,5 @@
 """Exercise stationary calibration without using physical sensors."""
-from browser_upgrade import Shell, ThreadingHTTPServer, Thread, partial, sync_playwright
+from browser_upgrade import current_version, Shell, ThreadingHTTPServer, Thread, partial, sync_playwright
 
 
 def check(page, url):
@@ -16,7 +16,7 @@ def check(page, url):
       Object.defineProperty(window,'GravitySensor',{value:class extends FakeSensor {x=0; z=9.81;}});
     """)
     page.goto(url)
-    page.wait_for_function("document.querySelector('#connPill').textContent.includes('v101')")
+    page.wait_for_function("v => document.querySelector('#connPill').textContent.includes(v)", arg=current_version)
     page.evaluate("""async () => {
       const db = await import('./storage.js');
       await db.saveGarageState({active_car_id:'one',cars:['one','two'].map(car_id =>

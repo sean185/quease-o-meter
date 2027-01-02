@@ -29,7 +29,7 @@ def check(browser, url):
     page.goto(url)
     click = page.click
     page.wait_for_selector('#firstSetup')
-    assert page.locator('[data-nav]').all_text_contents()[0].strip() == 'Rides'
+    assert page.locator('[data-nav]').all_text_contents()[0].strip() == 'Vehicles'
     click('#garageLearn summary')
     click('#garageLearn [data-guide]')
     assert page.is_visible('#guide-overall p')
@@ -307,6 +307,7 @@ def check(browser, url):
     page.wait_for_selector('#previewVehicle:enabled')
     assert page.inner_text('#garCardName') == 'Second CANARY'
     assert 'Provisional' in page.inner_text('#garCardClass')
+    assert page.locator('#garCardBars .metric-evidence:visible').count() == 3
     for width in [320,390,1280]:
         page.set_viewport_size({'width':width,'height':844})
         page.emulate_media(color_scheme='dark' if width == 390 else 'light')

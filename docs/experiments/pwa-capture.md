@@ -159,3 +159,11 @@ Six sustained findings, two distributions, two Rough-run findings and five limit
 **Verified locally.** Replaying the same 37 local archives with v100 and v101-dev1 defaults produced 38,037 timeline readings per version. The unweighted mean of recording-level mean Q fell from 31.98 to 27.33. All 37 recording means fell. Mean per-recording peak fast score fell from 93.45 to 85.98. All 37 generated v100 timelines passed the migration calculation with their original raw streams. This is a mixed local archive comparison, with no assumption of independent rides or known manoeuvres.
 
 **Working.** Synthetic 18 Hz chatter and timed motion tests check rejection and live/replay agreement. Isolated Chrome tests cover v100 migration, archived and incomplete records, and offline reload. **Unconfirmed.** How much of the reduction reflects chatter versus real manoeuvres requires labelled braking and acceleration intervals. Physical phone upgrades remain open.
+
+### Sealion 7 card replay · v101
+
+**Verified locally.** Replaying the 12m 04s comparison recording at 40 Hz with console placement and no mapped infrastructure gave 70 Body Composure, 76 Cornering from two candidate bends, 59 Ride Refinement and 69 overall. The earlier preview recorded the same components and 67 overall. **Unconfirmed.** One archived test drive with a previously documented stale label cannot establish the current phone’s pooled history or explain a later decline.
+
+### M6 cold tyre pressure change
+
+**Verified metadata.** The 13m 25s M6 export records 270 kPa, console placement and no rigid-mount confirmation. **Owner report.** This ride starts a 270 kPa cold baseline, previously 250 kPa. Keep these periods separate when comparing the M6. **Unconfirmed.** The pressure change alone cannot explain this journey’s motion. The export does not independently establish temperature or actual mounting.

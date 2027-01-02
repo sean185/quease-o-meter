@@ -2,7 +2,8 @@ import { createReplay } from './motion-replay.js';
 import { normalizeJourneyFeedback } from './storage.js';
 import { transitFields, transitLabel, transitMemory } from './transit.js';
 import { loadExperience, visibility, comfortFeedback } from './experience.js';
-import { matchLocalCar } from './vehicle-match.js';
+import { matchLocalCar, eligibleCarRide, pressureValues } from './vehicle-match.js';
+import { pressureGroup } from './analysis.js';
 import { qSegments } from './discovery.js';
 import { setupAvatar } from './avatar.js';
 import { renderJourneySummary, rideCardFinding } from './journey-summary.js';
@@ -198,7 +199,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v101', { type: 'module' });
+    appWorker = new Worker('./worker.js?v102', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -1937,6 +1938,12 @@ async function beginRecording({ simulator = false } = {}) {
   updateHomeCalibBadge();
   const recordingConfig = { ...meterConfig };
   if (!simulator && savedCalibration) recordingConfig.noise_deadband_ms2 = savedCalibration.suggested_deadband;
+  if (selectedMode === 'car' && !$('quickPressureRow').classList.contains('hidden') &&
+      (!$('quickPressure').reportValidity() || ($('quickPressure').value && Number($('quickPressure').value) <= 0))) {
+    $('setupWarning').textContent = 'Enter a positive tyre pressure or leave it blank.';
+    $('setupWarning').classList.remove('hidden');
+    return;
+  }
   showHudError('');
   wakeWanted = $('chkWake').checked;
   const sensorsEnabled = {
@@ -1975,7 +1982,9 @@ async function beginRecording({ simulator = false } = {}) {
     journeyId,
     mode: selectedMode,
     transit: selectedMode === 'car' ? null : readTransit(),
-    car: selectedMode === 'car' && !skipCar && garageState?.vehicle_name ? {...getActiveCar()} : null,
+    car: selectedMode === 'car' && !skipCar && garageState?.vehicle_name ? {
+      ...getActiveCar(), tyre_pressure_kpa: Number($('quickPressure').value) || null
+    } : null,
     mountConfirmed: selectedMode === 'car' && !$('chkMount').disabled && $('chkMount').checked,
     sensorsEnabled,
     startedAtIso: now.toISOString(),
@@ -3067,8 +3076,7 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   showPassengerReplay(journey, timeline);
 
   const st = journey.stream_stats || {};
-  $('revMountSource').textContent = journey.mount_confirmation_source === 'manual'
-    ? 'Manually selected' : 'May have been preselected';
+  showRideMount(journey);
   $('revImuStat').textContent = st.accel?.rows ? `${st.accel.hz} Hz · max gap ${st.accel.max_gap_s} s` : 'OFF';
   $('revGpsStat').textContent = journey.sensors_enabled?.gps ? `${st.loc?.rows || 0} pts · ${st.loc?.gaps_over_5s || 0} gaps >5 s` : 'OFF (not stored)';
   $('revMicStat').textContent = journey.sensors_enabled?.mic ? `${st.mic?.hz || 0} Hz · max gap ${st.mic?.max_gap_s || 0} s` : 'OFF (not stored)';
@@ -3337,6 +3345,8 @@ function updateGarageSummaries() {
   const kpa = garageState.tyre_pressure_kpa ? ` · ${garageState.tyre_pressure_kpa} kPa` : '';
   const summary = garageState.vehicle_name ? `${veh} · ${epLbl}${kpa}` : veh;
   const chosen = !skipCar && garageState.vehicle_name;
+  $('quickPressureRow').classList.toggle('hidden', !chosen || selectedMode !== 'car');
+  $('quickPressure').value = chosen ? (getActiveCar()?.tyre_pressure_kpa ?? '') : '';
   $('recordVehicleName').textContent = chosen ? carLabel(getActiveCar()) : 'Test Car';
   $('setupGarageLabel').textContent = chosen ? epLbl + kpa + ' · Change' : 'This ride only · Change';
   if ($('settingsGarageLabel')) $('settingsGarageLabel').textContent = selectedMode === 'car' ? summary : 'Car, bus and MRT';
@@ -4018,11 +4028,159 @@ async function renderPersonalComfortCurve(list) {
     <p class="sub">${recalled.length} recalled times or intervals · ${pre.length} with two minutes of prior motion${pre.length ? ' · Median ' + percentile(pre,50).toFixed(1) + ' Q' : ''}. Descriptive only. No personal threshold established.</p>`;
 }
 
+let pressureList = [];
+let pressureRequest = 0;
+
+function resetPressureResult() {
+  pressureRequest++;
+  $('pressureResults').replaceChildren();
+  const ready = $('pressureA').value && $('pressureB').value && $('pressureA').value !== $('pressureB').value;
+  $('runPressure').disabled = !ready;
+  $('pressureHint').textContent = ready ? 'Uses up to 20 recent confirmed journeys per pressure on this mount.'
+    : !$('pressureCar').value ? 'Add a car in Vehicles to compare its journeys.'
+    : 'Choose two different recorded pressures. Enter pressure in Record before each drive.';
+}
+
+function selectPressureCar() {
+  const carId = $('pressureCar').value;
+  const rides = pressureList.filter(j => matchLocalCar(j, garageState.cars)?.car_id === carId &&
+    !j.in_progress && !j.interrupted && j.source !== 'pwa_simulator');
+  const values = pressureValues(rides);
+  const mount = $('pressureMount');
+  mount.replaceChildren(new Option('Console', 'console_rigid'), new Option('Dash / vent', 'dash_vent'));
+  const counts = Array.from(mount.options, option => pressureValues(rides.filter(j =>
+    j.mount_confirmed && j.mount_placement === option.value)).length);
+  mount.selectedIndex = counts[1] > counts[0] ? 1 : 0;
+  for (const field of [$('pressureA'), $('pressureB')]) {
+    field.replaceChildren(...values.map(n => new Option(n + ' kPa', String(n))));
+    if (!values.length) field.add(new Option('No data',''));
+  }
+  if (values.length > 1) $('pressureB').selectedIndex = values.length - 1;
+  const pending = rides.filter(j => !j.mount_confirmed && Number.isFinite(j.tyre_pressure_kpa));
+  $('pressureExcluded').hidden = !pending.length;
+  $('pressureExcluded').open = false;
+  $('pressureExcluded').querySelector('div').replaceChildren(...pending.map(j => {
+    const button = recentRideButton(j);
+    button.prepend(j.tyre_pressure_kpa + ' kPa · ');
+    return button;
+  }));
+  resetPressureResult();
+}
+
+function initPressureComparison(list) {
+  pressureList = list;
+  const cars = garageState.cars.filter(car => car.vehicle_name);
+  $('pressureCar').replaceChildren(...cars.map(car => new Option(carLabel(car), car.car_id)));
+  if (cars.some(car => car.car_id === garageState.active_car_id)) $('pressureCar').value = garageState.active_car_id;
+  selectPressureCar();
+}
+
+function showPressureComparison(groups, values) {
+  const counts = groups.map(g => g.rides.length);
+  const [a, b] = groups.map(g => g.card);
+  const results = $('pressureResults');
+  const hint = $('pressureHint');
+  hint.textContent = values.map((v,i) => v + ' kPa · ' + counts[i] + (counts[i] === 1 ? ' journey' : ' journeys')).join('  /  ');
+  if (!a.available || !b.available) {
+    hint.textContent += '. No comparable pair. Check the mount, try another speed band or record more steady stretches.';
+  } else {
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', 'Scores by tyre pressure in kPa');
+    const header = table.createTHead().insertRow();
+    for (const value of ['Metric', ...values, 'Change']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = value;
+      header.append(th);
+    }
+    const body = table.createTBody();
+    function addMetric(label, left, right, samples) {
+      const row = body.insertRow();
+      const title = document.createElement('th');
+      title.scope = 'row';
+      title.textContent = label;
+      row.append(title);
+      [left, right].forEach((value,i) => {
+        const cell = row.insertCell();
+        cell.textContent = value ?? '—';
+        if (samples) {
+          const note = document.createElement('small');
+          note.textContent = samples[i] + (samples[i] === 1 ? ' ride' : ' rides');
+          cell.append(note);
+        }
+      });
+      const delta = right - left;
+      row.insertCell().textContent = left == null || right == null ? '—' : (delta > 0 ? '+' : '') + delta;
+    }
+    for (let i = 0; i < 3; i++) {
+      addMetric(a.stats[i].label, a.stats[i].score, b.stats[i].score,
+        [a.stats[i].evidence.count, b.stats[i].evidence.count]);
+    }
+    const full = [a,b].every(c => c.stats.slice(0,3).every(s => s.score != null));
+    addMetric('Overall', full ? a.overall : null, full ? b.overall : null);
+    results.append(table);
+    const note = document.createElement('p');
+    note.className = 'sub';
+    note.textContent = ([a,b].every(c => c.confidence.tier === 'pooled')
+      ? 'Repeated evidence. ' : 'Provisional. Aim for two qualifying rides per metric at each pressure. ') +
+      (full ? '' : 'Overall needs all three metrics on both sides. ') +
+      'Cornering uses bends across each journey. Routes, loads and tyres may differ. These changes cannot isolate the effect of pressure.';
+    results.append(note);
+  }
+  groups.forEach((group,i) => {
+    if (!group.rides.length) return;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.className = 'acc-summary';
+    summary.textContent = values[i] + ' kPa · Contributing journeys';
+    details.append(summary, ...group.rides.map(recentRideButton));
+    results.append(details);
+  });
+}
+
+$('pressureCar').onchange = selectPressureCar;
+for (const id of ['pressureMount','pressureBand','pressureA','pressureB']) $(id).onchange = resetPressureResult;
+$('compareFromCar').onclick = async () => {
+  showView('lab');
+  await renderLabView();
+  $('setupCompare').open = true;
+  $('setupCompare').scrollIntoView({ block: 'start' });
+};
+$('runPressure').onclick = async () => {
+  const request = ++pressureRequest;
+  const mount = $('pressureMount').value, band = $('pressureBand').value;
+  const values = [$('pressureA'), $('pressureB')].map(el => Number(el.value));
+  const eligible = pressureList.filter(j => eligibleCarRide(j, garageState.cars, $('pressureCar').value) &&
+    j.mount_placement === mount);
+  $('runPressure').disabled = true;
+  $('pressureResults').replaceChildren();
+  $('pressureHint').textContent = 'Checking saved journeys…';
+  try {
+    const infra = await loadSgInfra();
+    const groups = [];
+    for (const kpa of values) {
+      const entries = [];
+      for (const journey of eligible.filter(j => j.tyre_pressure_kpa === kpa).slice(0,20)) {
+        if (request !== pressureRequest || currentView !== 'lab') return;
+        const fp = await garageFingerprint(journey, infra);
+        entries.push({ journey, fp });
+      }
+      groups.push(pressureGroup(entries, mount, band));
+    }
+    if (request === pressureRequest) showPressureComparison(groups, values);
+  } catch {
+    if (request === pressureRequest) $('pressureHint').textContent = 'Could not read saved journeys. Please retry.';
+  } finally {
+    if (request === pressureRequest) $('runPressure').disabled = false;
+  }
+};
+
 async function renderLabView(returnJourneyId = null) {
   drawLabWfCurve();
   renderQScaleList($('labQScaleList'), null);
   $('labReturnToTrip')?.classList.toggle('hidden', !returnJourneyId);
   const list = await listJourneys();
+  initPressureComparison(list);
   const cmpBtn = $('labCompare');
   const cmpSub = $('labCompareSub');
   if (cmpBtn && cmpSub) {
@@ -4217,8 +4375,12 @@ function paintGarageStatCard(card) {
       ? `${card.n_excluded_loose} ride${card.n_excluded_loose === 1 ? '' : 's'} excluded (loose/handheld mount) — record on a rigid console to unlock.`
       : 'Scores need a confirmed rigid mount and enough moving data.');
 
-  if (experience.showTips && card.available && card.confidence.tier !== 'pooled') {
-    $('garCardClass').textContent += ' · Record more rides with the same mount, steady stretches and bends.';
+  if (card.available && card.confidence.tier !== 'pooled') {
+    const gaps = card.stats.filter(st => st.evidence && st.evidence.count < 2);
+    $('garCardClass').textContent += gaps.length
+      ? ' · Needs repeat evidence for ' + gaps.map(st => st.label).join(' and ')
+      : ' · Metrics cover different mounts or speed bands';
+    if (experience.showTips) $('garCardClass').textContent += ' · Use the same mount on comparable drives.';
   }
   if (card.legacyMount && card.available) $('garCardClass').textContent += ' · Some mount settings may have been preselected';
   if (card.legacyCount) $('garCardClass').textContent += ' · ' + card.legacyCount + ' incompatible archives excluded';
@@ -4245,6 +4407,7 @@ function paintGarageStatCard(card) {
             <span>${st.label} <span class="kpi-info-dot" aria-hidden="true">ⓘ</span></span>
             <span class="mono stat-bar-num text-${st.tone}">${st.score != null ? st.score : '--'}</span>
           </div>
+          <div class="sub metric-evidence">${st.evidence.label} · ${st.evidence.count} comparable ${st.evidence.count === 1 ? "ride" : "rides"}</div>
           <div class="stat-bar-track"><div class="stat-bar-fill stat-fill-${st.tone}" style="width:${w}%"></div></div>
           <div class="stat-bar-sub">${escapeHtml(st.detail.replace('1 rides','1 ride'))}</div>
         </button>`;
@@ -4337,8 +4500,19 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
     titleEl.textContent='Evidence coverage';
     curEl.textContent=card?.confidence.label||'No data';
     curEl.classList.remove('hidden');
-    sumEl.textContent='Counts describe coverage. Overlapping windows and repeated bends are not independent trials.';
+    sumEl.textContent='Each metric shows its largest comparable group. Pooled requires two rides per metric on one mount, with steady data in one speed band for Composure and Refinement. Scores still include all eligible measurements.';
     bandsEl.innerHTML=(r?.bands||[]).map(b=>`<div class="calib-row"><strong>${b.label}</strong><span>${b.actual} ${b.unit}</span></div>`).join('');
+    const impact = r?.newestRide;
+    if (impact) {
+      const intro = impact.sameMetrics
+        ? 'Comfort ' + impact.without + ' → ' + impact.withRide
+        : 'Available metrics changed, so the overall scores use different weights.';
+      const rows = impact.changes.map(row => row.label + ' ' + (row.without ?? 'missing') + ' → ' + (row.withRide ?? 'missing'));
+      const note = document.createElement('p');
+      note.textContent = 'Without → with newest eligible ride · ' + [intro, ...rows].join(' · ') +
+        '. This compares the current rides only.';
+      bandsEl.append(note);
+    }
     cavEl.textContent='Cornering · '+(r?.cornerRides||0)+' journeys with candidate bends. '+
       (r?.cornerRange?'Leaving one scored ride out gives '+r.cornerRange.join('–')+' points. ':'')+
       'Isolation sources · '+(r?.sources?.join(', ')||'none');
@@ -4389,6 +4563,18 @@ function openScoreExplainer(metricId, { score = null, unit = '', detail = '', ca
   modal.classList.remove('hidden');
 }
 
+async function garageFingerprint(j, infra) {
+  if (j.raw_imu_archived) {
+    const stored = j.archived_garage || j.archived_fingerprint;
+    return stored?.metric_version === 2 && stored.target_fs_hz === 40 &&
+      stored.mount_placement === j.mount_placement ? stored : null;
+  }
+  const [acc, grv, gyr, loc] = await Promise.all(['accel','gravity','gyro','loc'].map(
+    stream => getRawStreamRows(j.journey_id, stream)));
+  if (acc.length < 256) return null;
+  return computeCarFingerprint(acc, grv, gyr, loc, { targetFs: 40, mountPlacement: j.mount_placement, infra });
+}
+
 async function renderGarageStatCard(car, allJourneys = null) {
   if (!car) return;
   const reqId = ++garageCardReqId;
@@ -4410,10 +4596,8 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const list = allJourneys || await listJourneys();
   if (reqId !== garageCardReqId) return;
   const targetName = 'local:' + car.car_id;
-  const matching = list.filter(j => matchLocalCar(j, garageState.cars)?.car_id === car.car_id &&
-    !j.in_progress && !j.interrupted && j.source !== 'pwa_simulator' && j.mount_confirmed === true &&
-    ['console_rigid','dash_vent'].includes(j.mount_placement)).slice(0, 20);
-  const sig = `fixed-v5|${experimental}|` + matching.map(j => [j.journey_id,j.mount_placement,j.raw_imu_archived,j.summary?.timeline_metric_version].join(':')).join('|');
+  const matching = list.filter(j => eligibleCarRide(j, garageState.cars, car.car_id)).slice(0, 20);
+  const sig = `fixed-v7|${experimental}|` + matching.map(j => [j.journey_id,j.mount_placement,j.mount_confirmation_source,j.raw_imu_archived,j.summary?.timeline_metric_version].join(':')).join('|');
 
   if (!garageCardCacheMem) {
     garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
@@ -4437,25 +4621,14 @@ async function renderGarageStatCard(car, allJourneys = null) {
   let legacyCount=0;
   for (const j of matching) {
     if (reqId !== garageCardReqId) return;
-    if (j.raw_imu_archived) {
-      const stored = j.archived_garage || j.archived_fingerprint;
-      if (stored?.metric_version === 2 && stored.target_fs_hz === 40 && stored.mount_placement === j.mount_placement) fps.push(stored);
-      else legacyCount++;
-      continue;
-    }
-    const [acc, grv, gyr, loc] = await Promise.all([
-      getRawStreamRows(j.journey_id, 'accel'),
-      getRawStreamRows(j.journey_id, 'gravity'),
-      getRawStreamRows(j.journey_id, 'gyro'),
-      getRawStreamRows(j.journey_id, 'loc')
-    ]);
-    if (acc.length < 256) continue;
-    fps.push(computeCarFingerprint(acc, grv, gyr, loc, { targetFs: 40, mountPlacement: j.mount_placement || car.mount_placement || 'console_rigid', infra }));
+    const fp = await garageFingerprint(j, infra);
+    if (fp) fps.push(fp);
+    else if (j.raw_imu_archived) legacyCount++;
   }
   if (reqId !== garageCardReqId) return;
 
-  const card = computeVehicleStatCard(fps);
-  card.legacyMount = matching.some(j => j.mount_confirmation_source !== 'manual');
+  const card = computeVehicleStatCard(fps, { newestFirst: true });
+  card.legacyMount = matching.some(j => !['manual','post_trip'].includes(j.mount_confirmation_source));
   card.legacyCount=legacyCount;
   garageCardCacheMem[targetName] = { sig, card };
   savePref('garageStatCardCache_v10', garageCardCacheMem).catch(() => {});
@@ -4603,6 +4776,9 @@ function renderGarageHome(car, journeys) {
   $('garageRecord').querySelector('span').textContent = rides.length ? 'Record a journey' : 'Record your first journey';
   $('garageLearn').open = false;
   $('garStatCard').classList.toggle('hidden',empty);
+  $('compareFromCar').classList.toggle('hidden', empty);
+  const pressures = pressureValues(rides);
+  $('carPressures').textContent = pressures.length ? pressures.join(' · ') + ' kPa recorded' : 'Tyre pressure by journey';
   $('garageEdit').open = false;
   $('garageEdit').classList.toggle('hidden',empty && garageState.cars.length === 1);
   const recent = $('garageRecent');
@@ -5294,6 +5470,79 @@ document.querySelectorAll('.rate-btn').forEach(btn=>{
     }else $('recallBox').open=true;
     await storeFeedback(patch);
   };
+});
+
+function syncRideMountChoice() {
+  const rigid = ['console_rigid', 'dash_vent'].includes($('ridePlacement').value);
+  $('rideRigid').closest('label').hidden = !rigid;
+  $('rideRigid').disabled = !rigid;
+  if (!rigid) $('rideRigid').checked = false;
+  $('rideMountHint').textContent = ($('ridePlacement').disabled
+    ? 'Archived motion data fixes the original placement. '
+    : 'This changes only this ride. ') + (rigid
+      ? 'Leave unchecked if unsure. Only confirmed rigid mounts can contribute to vehicle scores.'
+      : 'This placement is excluded from vehicle scores.');
+}
+
+function showRideMount(journey) {
+  const panel = $('rideMount');
+  panel.open = false;
+  $('rideMountStatus').textContent = '';
+  const editable = journey.mode === 'car' && !journey.is_sample && !journey.in_progress &&
+    journey.source !== 'pwa_simulator';
+  panel.classList.toggle('hidden', !editable);
+  const status = !journey.mount_confirmed ? 'Unconfirmed'
+    : journey.mount_confirmation_source === 'post_trip' ? 'Confirmed after ride'
+    : journey.mount_confirmation_source === 'manual' ? 'Confirmed at recording' : 'May have been preselected';
+  $('revMountSource').textContent = status;
+  if (!editable) return;
+  const select = $('ridePlacement');
+  select.replaceChildren(new Option('Unknown', 'unknown'),
+    ...Array.from($('selPlacement').options, option => new Option(option.text, option.value)));
+  select.value = journey.mount_placement || 'unknown';
+  if (!select.value) select.value = 'unknown';
+  select.disabled = !!journey.raw_imu_archived;
+  $('rideRigid').checked = journey.mount_confirmed === true &&
+    ['manual', 'post_trip'].includes(journey.mount_confirmation_source);
+  const pressure = Number(journey.tyre_pressure_kpa);
+  $('rideMountSummary').textContent = 'Mount · ' + select.selectedOptions[0].text + ' · ' + status +
+    (Number.isFinite(pressure) && pressure > 0 ? ' · ' + pressure + ' kPa' : '');
+  syncRideMountChoice();
+}
+
+$('ridePlacement').addEventListener('change', () => {
+  $('rideRigid').checked = false;
+  syncRideMountChoice();
+});
+
+$('saveRideMount').addEventListener('click', async () => {
+  const id = activeReviewId;
+  if (!id || $('rideMount').classList.contains('hidden')) return;
+  const placement = $('ridePlacement').value;
+  const confirmed = ['console_rigid', 'dash_vent'].includes(placement) && $('rideRigid').checked;
+  const button = $('saveRideMount');
+  button.disabled = true;
+  try {
+    const { journey } = await getJourney(id);
+    if (!journey || journey.mode !== 'car' || journey.is_sample || journey.in_progress ||
+        journey.source === 'pwa_simulator' || (journey.raw_imu_archived && placement !== journey.mount_placement)) {
+      throw new Error('This recording cannot be updated.');
+    }
+    const saved = await updateJourneyFields(id, {
+      mount_placement: placement, mount_confirmed: confirmed, mount_confirmation_source: 'post_trip'
+    });
+    if (!saved) throw new Error('Ride no longer available.');
+    garageCardCacheMem = null;
+    await renderSavedList();
+    if (activeReviewId !== id || currentView !== 'review') return;
+    await openReview(id, { push: false });
+    if (activeReviewId === id) $('rideMountStatus').textContent = confirmed
+      ? 'Rigid mount confirmed for this ride only.' : 'Saved. This ride is excluded from vehicle scores.';
+  } catch (err) {
+    if (activeReviewId === id) $('rideMountStatus').textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $('revVehicleSel')?.addEventListener('change', async () => {
@@ -6364,6 +6613,8 @@ async function importSingleZip(file) {
     duration_s: durationS,
     timezone: meta.recordingTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     mount_confirmed: meta.mount_confirmed === true && !!meta.mount_placement,
+    mount_confirmation_source: ['manual','post_trip'].includes(meta.mount_confirmation_source)
+      ? meta.mount_confirmation_source : 'unknown',
     mount_placement: meta.mount_placement || 'console_rigid',
     powertrain: meta.powertrain || '',
     tyre_size: meta.tyre_size || '',

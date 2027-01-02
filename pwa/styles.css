@@ -3569,6 +3569,23 @@ h2 {
 #explainCalm {min-width:44px;min-height:44px}
 #view-review .ride-identity {grid-template-columns:repeat(2,minmax(0,1fr))}
 .ride-identity label {min-width:0}
+.ride-mount-check {display:flex;align-items:center;gap:12px;min-height:44px;margin-top:8px}
+.ride-mount-check[hidden],#rideMountStatus:empty {display:none}
+.quick-pressure {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.quick-pressure small,#compareFromCar small {display:block}
+.quick-pressure input {max-width:110px;text-align:right}
+#setupCompare .acc-body,.pair-fields,#pressureResults {display:grid;gap:12px;min-width:0}
+.pair-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#setupCompare :is(label,select,details) {min-width:0;max-width:100%}
+#setupCompare .cmp-lbl {display:grid;gap:5px}
+#setupCompare button {width:100%;white-space:normal;height:auto;min-height:44px}
+#pressureResults table {table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+#pressureResults :is(th,td) {padding:10px 2px;text-align:right;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#pressureResults th:first-child {width:38%;text-align:left}
+#pressureResults td small {display:block;color:var(--muted);font-size:12px}
+#pressureResults details button,#pressureExcluded button {margin-top:6px}
+#pressureResults p,#pressureHint {margin:0;line-height:1.5}
+#rideMountSummary {white-space:normal;overflow-wrap:anywhere}
 .ride-identity label[hidden]+label {grid-column:1/-1}
 #rideRating {background:var(--card)}
 #rideRating .row-between {flex-wrap:wrap}

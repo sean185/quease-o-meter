@@ -1680,7 +1680,23 @@ export const SCORE_EXPLAINERS = Object.freeze({
  * Pool rigid-mount Car Fingerprints for a vehicle into a Gran Turismo–style
  * Comfort & Chassis Stat Card (0–100 proxy scales; Cabin Quietness locked until calibrated).
  */
-export function computeVehicleStatCard(fingerprints) {
+// Only compare complete, steady readings in the selected band. Bends describe the whole journey.
+export function pressureGroup(entries, placement, band) {
+  const rides = [];
+  const fingerprints = [];
+  for (const { journey, fp } of entries) {
+    const sample = fp?.psd?.[band];
+    if (!fp?.available || fp.metric_version !== 2 || fp.target_fs_hz !== 40 ||
+        fp.mount_placement !== placement || fp.mount_stability?.likely_handheld ||
+        !sample?.steady_gated || ![sample.rms_wf, sample.rms_1_2, sample.rms_2_20].every(Number.isFinite)) continue;
+    rides.push(journey);
+    fingerprints.push({ ...fp, psd: { [band]: sample },
+      body_compliance: fp.body_compliance?.manoeuvres > 0 ? fp.body_compliance : null });
+  }
+  return { rides, card: computeVehicleStatCard(fingerprints) };
+}
+
+export function computeVehicleStatCard(fingerprints, { newestFirst = false } = {}) {
   const valid = [];
   let excludedLoose = 0;
   for (const fp of (fingerprints || [])) {
@@ -1818,9 +1834,26 @@ export function computeVehicleStatCard(fingerprints) {
     const iso = computeRideIsolation(fp);
     return iso.available ? iso.bucket + (iso.steady ? ' steady' : ' fallback') : 'incomplete';
   }));
-  const mounts = new Set(valid.map(fp => fp.mount_placement));
-  const limited = mounts.size > 1 || n < 2 || components < 3 || cornerRides < 2 || rollList.length < 2 || buckets.size > 1 ||
-    [...buckets].some(key => !key.endsWith(' steady'));
+  // Evidence counts describe repeatability. Keep the standard all-ride medians above.
+  const groups = new Map();
+  for (const fp of valid) {
+    const mount = fp.mount_placement;
+    if (!['console_rigid', 'dash_vent'].includes(mount)) continue;
+    if (!groups.has(mount)) groups.set(mount, {
+      corner: 0, urban: { composure: 0, isolation: 0 }, highway: { composure: 0, isolation: 0 }
+    });
+    const group = groups.get(mount);
+    const bends = fp.body_compliance;
+    if (bends?.manoeuvres > 0 && Number.isFinite(bends.corner_roll_dps_per_ms2)) group.corner++;
+    const band = fp.psd?.urban ? 'urban' : 'highway';
+    const primary = fp.psd?.[band];
+    if (!primary?.steady_gated) continue;
+    if (Number.isFinite(primary.rms_wf) && Number.isFinite(primary.rms_1_2)) group[band].composure++;
+    if (Number.isFinite(primary.rms_2_20)) group[band].isolation++;
+  }
+  const coverage = [...groups.values()].flatMap(g => [g.urban, g.highway].map(b => ({ ...b, corner: g.corner })));
+  const repeated = count => count >= 2;
+  const limited = components < 3 || !coverage.some(group => Object.values(group).every(repeated));
   if (limited) carClass = components < 3 ? 'Provisional' : 'Limited evidence';
   conf.tier = limited ? 'provisional' : 'pooled';
   conf.label = components + '/3 metrics · ' + n + (n === 1 ? ' ride' : ' rides');
@@ -1939,6 +1972,22 @@ export function computeVehicleStatCard(fingerprints) {
     { id: 'quietness', label: 'Cabin Quietness', score: null, locked: true, detail: 'Locked · uncalibrated dBFS ≠ dBA', tone: 'muted' }
   ];
 
+  for (const stat of stats.slice(0, 3)) {
+    const count = Math.max(0, ...coverage.map(group => group[stat.id]));
+    stat.evidence = { count, label: stat.score == null ? 'Missing' : repeated(count) ? 'Repeated' : 'Limited' };
+  }
+  // A sensitivity check on this pool only. Earlier saved cards may have used other rides.
+  if (newestFirst && n > 1 && overall != null) {
+    const rest = computeVehicleStatCard(valid.slice(1));
+    const changes = stats.slice(0, 3).map((st, i) => ({
+      label: st.label, without: rest.stats[i].score, withRide: st.score
+    }));
+    if (rest.available) readiness.newestRide = {
+      sameMetrics: changes.every(row => (row.without == null) === (row.withRide == null)),
+      without: rest.overall, withRide: overall,
+      changes: changes.filter(row => row.without !== row.withRide)
+    };
+  }
   return {
     available: overall != null,
     n_rigid: n,

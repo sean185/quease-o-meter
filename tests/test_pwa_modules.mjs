@@ -633,3 +633,32 @@ test('migration preserves calibration and timed observations and matches live ma
   assert.equal(calculateTimelineUpdate({ ...input, accel: accel.slice(0, 100) }), null);
   assert.equal(calculateTimelineUpdate({ ...input, gravity: [{ t: 0, x: NaN }] }), null);
 });
+test('Garage counts comparable journeys per metric without dropping other scores', () => {
+  const ride = (mount = 'console_rigid', band = 'urban', steady = true, roll = 1.5) => ({
+    available: true, metric_version: 2, mount_placement: mount,
+    psd: { [band]: { steady_gated: steady, windows: 9, rms_wf: .04, rms_1_2: .13, rms_2_20: .22 } },
+    body_compliance: { manoeuvres: 4, corner_roll_dps_per_ms2: roll }
+  });
+  const a = ride(), b = ride(), other = ride('dash_vent', 'highway', false, null);
+  other.psd.highway.rms_2_20 = .48;
+  const card = computeVehicleStatCard([a, b, other]);
+  assert.equal(card.confidence.tier, 'pooled');
+  assert.deepEqual(card.stats.slice(0, 3).map(st => st.evidence.count), [2, 2, 2]);
+  assert.equal(card.n_rigid, 3);
+  assert.equal(computeVehicleStatCard([a]).confidence.tier, 'provisional');
+  assert.equal(computeVehicleStatCard([a, ride('dash_vent')]).confidence.tier, 'provisional');
+  const mixed = computeVehicleStatCard([a, ride('console_rigid','highway')]);
+  assert.deepEqual(mixed.stats.slice(0, 3).map(st => st.evidence.count), [1, 2, 1]);
+  assert.equal(mixed.confidence.tier, 'provisional');
+  const fallback = computeVehicleStatCard([a, ride('console_rigid','urban',false)]);
+  assert.equal(fallback.confidence.tier, 'provisional');
+  const missing = computeVehicleStatCard([a, ride('console_rigid','urban',true,null)]);
+  assert.equal(missing.stats[1].evidence.count, 1);
+  assert.equal(missing.confidence.tier, 'provisional');
+  assert.ok(computeVehicleStatCard([a, other]).stats[2].score < card.stats[2].score);
+  const impact = computeVehicleStatCard([other, a], { newestFirst: true }).readiness.newestRide;
+  assert.equal(impact.without, computeVehicleStatCard([a]).overall);
+  assert.ok(impact.withRide < impact.without);
+  assert.deepEqual(impact.changes.map(row => row.label), ['Ride Refinement']);
+  assert.equal(computeVehicleStatCard([a, other], { newestFirst: true }).readiness.newestRide.sameMetrics, false);
+});

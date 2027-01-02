@@ -271,6 +271,7 @@ function buildSensorLoggerZipFiles(journey, streams, annotations = [], options =
     powertrain: journey.powertrain || '',
     mount_placement: journey.mount_placement || 'console_rigid',
     mount_confirmed: !!journey.mount_confirmed,
+    mount_confirmation_source: journey.mount_confirmation_source,
     tyre_size: journey.tyre_size || '',
     tyre_pressure_kpa: journey.tyre_pressure_kpa ?? null,
     sensors_enabled: journey.sensors_enabled,

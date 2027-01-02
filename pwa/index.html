@@ -52,7 +52,7 @@
       </div>
       <button type="button" class="rail-btn active" data-rail="garage">
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h8a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h8"/></svg>
-        <span>Rides</span>
+        <span>Vehicles</span>
       </button>
       <button type="button" class="rail-btn" data-rail="setup">
         <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
@@ -147,6 +147,10 @@
         <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
       </button>
 
+      <label id="quickPressureRow" class="quick-pressure hidden">
+        <span>Tyre pressure <small class="sub">This journey only · kPa</small></span>
+        <input type="number" inputmode="decimal" min="0" step="any" id="quickPressure" class="text-input" placeholder="Unknown">
+      </label>
       <div class="placement-box">
         <div class="placement-row">
           <label for="selPlacement" class="placement-lbl">Placement</label>
@@ -538,6 +542,21 @@
             <textarea rows="1" id="revNote" class="text-input" placeholder="e.g. 260 kPa, family" aria-label="Ride note"></textarea>
           </label>
         </div>
+        <details id="rideMount" class="acc-box hidden">
+          <summary class="acc-summary" id="rideMountSummary"></summary>
+          <div class="acc-body">
+            <label class="cmp-lbl">Phone placement during this ride
+              <select id="ridePlacement" class="text-input"></select>
+            </label>
+            <label class="ride-mount-check">
+              <input type="checkbox" id="rideRigid">
+              <span>I remember securing the phone on a rigid mount in this position.</span>
+            </label>
+            <p class="sub" id="rideMountHint"></p>
+            <button type="button" id="saveRideMount" class="btn-secondary">Save mount for this ride</button>
+          </div>
+        </details>
+        <small id="rideMountStatus" role="status"></small>
         <div id="revRecalcBanner" class="recalc-banner hidden" role="status"></div>
 
         <div class="trip-hero" id="tripSummary" aria-live="polite"></div>
@@ -857,6 +876,25 @@
           <span class="lab-nav-arrow" aria-hidden="true">→</span>
         </button>
       </div>
+      <details id="setupCompare" class="acc-box">
+        <summary class="acc-summary">Compare Setups</summary>
+        <div class="acc-body">
+          <p class="sub">Compare recorded tyre pressures on the same car. Only confirmed rigid mounts and steady stretches qualify.</p>
+          <label class="cmp-lbl">Vehicle<select id="pressureCar" class="text-input"></select></label>
+          <div class="pair-fields">
+            <label class="cmp-lbl">Mount<select id="pressureMount" class="text-input"></select></label>
+            <label class="cmp-lbl">Speed band<select id="pressureBand" class="text-input">
+              <option value="urban">Urban</option><option value="highway">Highway</option>
+            </select></label>
+            <label class="cmp-lbl">Baseline<select id="pressureA" class="text-input"></select></label>
+            <label class="cmp-lbl">Compare with<select id="pressureB" class="text-input"></select></label>
+          </div>
+          <button type="button" id="runPressure" class="btn-primary">Compare pressures</button>
+          <p id="pressureHint" role="status" class="sub"></p>
+          <div id="pressureResults"></div>
+          <details id="pressureExcluded" hidden><summary class="acc-summary">Check unconfirmed mounts</summary><div></div></details>
+        </div>
+      </details>
       <div class="audit-box motion-only" id="labCalibBox">
         <div class="chart-hdr">
           <div class="audit-title"><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-person"/></svg>Passenger history</div>
@@ -873,7 +911,7 @@
           <details id="guide-overall">
             <summary>Reading a comfort score</summary>
             <p>Higher scores suggest calmer motion. A score of 70 is neither a percentile nor a 70% chance of comfort.</p>
-            <p>Rides combines Body Composure (40%), Cornering (35%) and Ride Refinement (25%). If one is missing, the others share its weight proportionally. Check which scores are present before comparing cars.</p>
+            <p>The Vehicles tab combines Body Composure (40%), Cornering (35%) and Ride Refinement (25%). If one is missing, the others share its weight proportionally. Check which scores are present before comparing cars.</p>
             <p>These weights reflect a passenger comfort preference. They have not been validated against passenger symptoms.</p>
           </details>
           <details id="guide-composure">
@@ -889,11 +927,11 @@
           <details id="guide-isolation">
             <summary>Ride Refinement · road vibration</summary>
             <p>This describes quicker vertical vibrations such as a coarse road surface coming through the cabin. A car can score well here and still feel floaty.</p>
-            <p>Rides measures vibration from 2 to 19.2 Hz using a common 40 Hz analysis rate. It prefers steady urban stretches, then uses available moving evidence. Missing full-band data leaves a gap. Tyres, road surface and mounting location all affect this reading.</p>
+            <p>The Vehicles tab measures vibration from 2 to 19.2 Hz using a common 40 Hz analysis rate. It prefers steady urban stretches, then uses available moving evidence. Missing full-band data leaves a gap. Tyres, road surface and mounting location all affect this reading.</p>
           </details>
           <details id="guide-confidence">
             <summary>Evidence · comparing journeys fairly</summary>
-            <p>Journey Review uses a single recording. Rides pools up to 20 matched car journeys with confirmed rigid placement, using medians to reduce the influence of unusual readings. Test Car journeys need a saved car assignment first.</p>
+            <p>Journey Review uses a single recording. The Vehicles tab pools up to 20 matched car journeys with confirmed rigid placement, using medians to reduce the influence of unusual readings. Test Car journeys need a saved car assignment first.</p>
             <p>One ride remains provisional. Windows are overlapping stretches of data, so many windows from one trip still represent one trip. Repeat similar roads and speeds with the same device and mount. Check for GPS gaps, handling and different speed bands.</p>
             <p>Bus and MRT histories group journeys by the details you entered. A service or line can use several vehicle generations, so these histories carry no pooled car rating.</p>
           </details>
@@ -1017,7 +1055,7 @@
     <section id="view-garage" class="view hidden">
       <div class="row-between" style="flex-wrap:wrap; gap:8px;">
         <div>
-          <h1><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-route"/></svg>Rides</h1>
+          <h1><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-route"/></svg>Vehicles</h1>
           <p class="sub" id="collectionCount"></p>
         </div>
         <button type="button" id="btnAddCar" class="btn-mini">+ Add Car</button>
@@ -1077,6 +1115,10 @@
         <div id="garCardFooter" class="stat-card-footer">Quease-o-meter · Steady-cruise chassis proxy (phone IMU ≠ ISO 2631-1)</div>
       </div>
 
+      <button type="button" id="compareFromCar" class="lab-nav-btn hidden">
+        <span><strong>Compare Setups</strong><small class="sub" id="carPressures">Tyre pressure by journey</small></span>
+        <span class="lab-nav-arrow" aria-hidden="true">→</span>
+      </button>
       <button class="btn-secondary" id="garageRecord" disabled><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-record"/></svg><span>Record a journey</span></button>
       <div id="garageRecent" class="beta-panel hidden"></div>
       <details id="garageLearn" class="acc-box optional-tip">
@@ -1179,7 +1221,7 @@
         </label>
         <button class="btn-secondary" data-guide="overall">Explore ride measurements in Lab →</button>
         <label class="toggle-row">
-          <span>Reopen my last tab instead of Rides</span>
+          <span>Reopen my last tab instead of Vehicles</span>
           <span class="tile-switch" aria-hidden="true"></span>
           <input type="checkbox" id="rememberTab" />
         </label>
@@ -1396,7 +1438,7 @@
         </summary>
         <div class="acc-body">
           <button type="button" id="btnToggleDemo" class="btn-secondary">Enter Demo Mode (Sample Data)</button>
-          <p class="sub" style="margin:0;">Opens an isolated sample sandbox across Rides, Review, Lab, and Compare. Your real journeys stay untouched.</p>
+          <p class="sub" style="margin:0;">Opens an isolated sample sandbox across Vehicles, Review, Lab, and Compare. Your real journeys stay untouched.</p>
           <button type="button" id="btnPersist" class="btn-secondary">Persist Storage</button>
           <div class="danger-zone">
             <button type="button" id="btnClearAll" class="btn-secondary btn-danger">Clear All Data</button>
@@ -1410,7 +1452,7 @@
   <nav id="bottomNav" class="bottom-nav" aria-label="Main navigation">
     <button type="button" class="nav-btn active" data-nav="garage">
       <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M9 18h8a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h8"/></svg>
-      <span>Rides</span>
+      <span>Vehicles</span>
     </button>
     <button type="button" class="nav-btn" data-nav="setup">
       <svg class="nav-ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
@@ -1437,7 +1479,7 @@
     <canvas id="photoCard" width="1040" height="400" tabindex="0" aria-label="Ride card preview" aria-describedby="photoHelp"></canvas>
     <div class="row-between"><label for="photoZoom">Zoom</label><output id="photoScale" for="photoZoom"></output></div>
     <input type="range" id="photoZoom" min="1" max="4" step="0.05" value="1"/>
-    <div class="row-between"><span>Rides tile</span><canvas id="photoTile" width="300" height="135" aria-label="Tile preview"></canvas></div>
+    <div class="row-between"><span>Vehicles tile</span><canvas id="photoTile" width="300" height="135" aria-label="Tile preview"></canvas></div>
     <p id="photoStatus" class="sub" role="status"></p>
     <div class="row-2"><button id="replacePhoto" class="btn-secondary">Choose photo</button><button id="resetPhoto" class="btn-secondary">Reset frame</button></div>
     <button id="savePhoto" class="btn-primary">Save photo</button>

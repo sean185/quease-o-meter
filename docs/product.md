@@ -36,7 +36,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 | Identity | Recognisable vehicle name and an optional local image with a polished fallback. Keep the same visual structure across cars. |
 | Overall comfort | One prominent score with visible evidence status. A single test drive must look provisional even if all attributes have values. |
 | Attributes | Align Body Composure, Cornering and Ride Refinement in a consistent order. Pair each numeric value with a common 0–100 bar. Higher means more composed, steadier through bends or less vibration respectively. |
-| Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Rides. Stationary measures stay separate. |
+| Evidence | Keep the eligible ride count and limitations visible. Distinguish missing from zero. Offer drill-down in Vehicles. Stationary measures stay separate. |
 | Sharing | A shared vehicle card should stand alone. Preview it at chat size. Omit routes, timestamps, identifiers and passenger details. The local beta always omits photos and vehicle identity. |
 
 **Proposed comparison** — Let someone switch between two cars while the attribute rows stay aligned. Highlight the largest supported trade-off with a short caption. For example, “More settled in bends, more vibration on rough roads.” Only compare like evidence. When confidence is low, explain what additional recording would help. No inferred winners, rarity tiers or points for driving harder.
@@ -46,6 +46,8 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 <a id="local-family-beta"></a>
 
 ## Shipped in v100
+
+The historical tab name Rides became Vehicles in v102 under [P29](decisions.md#p29).
 
 [P24](decisions.md#p24) covers the official GitHub Pages release at `5535475`, based on dev33. The [delivery register](implementation/work-packages.md) records the earlier trial milestones. Future releases need separate approval.
 
@@ -78,7 +80,7 @@ Preserve the initial optional feedback prompt before showing the result. When re
 1. **How was the ride overall?** Give one plain-language judgement about recorded motion, with one supporting number. Use “of readings” unless valid elapsed time is actually measured. Reserve Calm, Watch and Rough bands for individual Q readings. Keep a passenger’s own rating visible as a separate report.
 2. **What made this trip distinctive?** Choose one supported contrast, exception or recurring pattern. Prefer moments someone can recognise. If the strongest two moments were brief, say so even on a mostly quiet journey. A quiet trip needs no manufactured drama.
 3. **Show me.** One tap seeks to just before the relevant moment, highlights the interval on the existing timeline and synchronises the route when available. For repeated events, allow stepping through them. Returning restores the same journey and position. If only aggregate evidence exists, open the relevant measurement instead.
-4. **What can I learn next?** Offer at most one relevant next step. For example, compare a repeated stretch in Lab, open eligible trips for this car in Rides or confirm the mount on the next trip. Omit a next step when none is useful.
+4. **What can I learn next?** Offer at most one relevant next step. For example, compare a repeated stretch in Lab, open eligible trips for this car in Vehicles or confirm the mount on the next trip. Omit a next step when none is useful.
 
 ### Example verdicts
 
@@ -100,7 +102,7 @@ Illustrative copy only. Time, count, rank and direction require matching evidenc
 - **Choose one lead.** With motion focus and a reported time, prioritise the preceding stretch if usable. Otherwise prefer a well-supported exception to the overall pattern, then a repeated pattern, then a simple description. Rank like events within their type. Never rank Q, jerk and acceleration by their raw numbers. Do not claim “most” across types without a validated basis.
 - **Strength and smoothness are different.** A strong acceleration may build and release progressively. Abruptness requires evidence about change over time. Require validated alignment for directional claims, appropriate speed evidence for speeding up or slowing down, and separate vertical and horizontal evidence for combined claims. Model buildup alone cannot establish sway, frequency, symptoms or cause.
 - **Intent belongs to the person.** After stopping, allow optional local context on a selected interval, such as “Testing acceleration”, “Normal driving”, “Avoiding an obstacle” or “Unsure”. Identify who supplied it. Never infer driver intent, fault, skill or pedal action. Keep driver context separate from passenger comfort. A deliberate manoeuvre still counts in the recorded ride. Editing or clearing context must leave scores and raw readings unchanged.
-- **Keep scope honest.** One journey describes one ride. Cross-trip conclusions require comparable evidence in Lab. Rides owns pooled vehicle characteristics. Keep standard scoring fixed. Longitudinal Smoothness remains experimental. No new annotations in shared cards or default exports.
+- **Keep scope honest.** One journey describes one ride. Cross-trip conclusions require comparable evidence in Lab. Vehicles owns pooled vehicle characteristics. Keep standard scoring fixed. Longitudinal Smoothness remains experimental. No new annotations in shared cards or default exports.
 - **One result for both audiences.** Casual and Advanced use the same finding. Advanced can show the calculations, competing explanations and coverage. Optional tips never hide uncertainty. Motion focus off keeps symptom prompts and interpretations out of the result.
 
 ### Delivery order
@@ -114,15 +116,37 @@ Illustrative copy only. Time, count, rank and direction require matching evidenc
 
 ## After v100
 
+### v102 · Vehicles and Compare Setups
+
+[P29](decisions.md#p29) names the five tabs **Vehicles, Record, Journeys, Lab and Settings**. Vehicles holds pooled profiles and transit histories. Journeys opens individual recordings. Existing routes, selected cars and local data stay intact.
+
+**Lab → Compare Setups** compares two recorded tyre pressures for one car. A shortcut sits below the vehicle card. Record allows a pressure override for one journey. A blank value means unknown. Never fill historical gaps from current vehicle settings.
+
+Choose a confirmed rigid placement and one steady speed band. For each pressure inspect up to 20 recent eligible journeys and list those with compatible 40 Hz fingerprints and complete band measurements. Show metric counts and differences from the selected baseline. Cornering uses qualifying bends across those journeys. Suppress the overall comparison unless both groups have all three metrics. Keep comparisons provisional until each metric has at least two contributing journeys on both sides. Different routes, loads and tyre conditions can affect the results.
+
+- **Correct a saved mount · v102.** [P28](decisions.md#p28) lets the recorder correct one car journey’s placement and explicitly confirm or withdraw rigid mounting. Show the saved tyre pressure alongside the placement. Keep the recording’s calibration, vehicle defaults and other journeys intact.
+
+- **Vehicle evidence · v102.** [P27](decisions.md#p27) shows the largest comparable group for each metric. Repeated evidence requires at least two journeys. The card can reach pooled status despite additional unmatched recordings. The local evidence panel also compares the current set with and without its newest eligible ride. Scores still use all eligible measurements.
+
 - **Verification still open.** Test on physical phones, including the update from an installed PWA, photo framing, playback and multiple ZIP downloads. Run the comprehension pilot above before drawing conclusions about whether the highlights help families. A successful pilot cannot validate symptom prediction.
 - **Automatic corrections · v101.** [P25](decisions.md#p25) applies the 3 Hz signed horizontal filter to eligible saved journeys on launch. Keep each recording’s sensitivity and calibration. Journeys reports successful updates. Review identifies retained earlier results. Archived or incomplete records keep their existing results. Experimental changes remain opt-in.
 - **Record → Calibrate phone · v101.** [P26](decisions.md#p26) saves a successful 15-second stationary check locally for the selected car and mount. Test Car uses it for the next ride only. Calibration affects future journey motion readings. Vehicle scoring remains standard. Validate against genuine manoeuvres on physical phones.
+
+## Next step after v102 · Compare the same road
+
+**Proposed for v103.** Can a driver tell whether a difference between pressure groups persists on comparable roads? Start with the M6 pressure groups only when both have eligible data. Keep the comparison offline and opt-in from Compare Setups.
+
+1. **Audit coverage.** Reuse Lab’s segment matching. Require the same vehicle, confirmed placement, travel direction and speed band. Exclude coarse GPS fixes and gaps. Show matched distance, speed overlap, distinct journeys per pressure and why excluded journeys did not qualify.
+2. **Show one measured difference.** Start with Ride Refinement on shared stretches. Show a paired result alongside the whole-journey comparison, with contributing journeys and a replay link. Keep the standard vehicle card unchanged. If evidence is sparse, explain what another drive could add.
+3. **Check reliability.** Replay same-pressure controls and deliberately mismatched routes. Reject reverse-direction matches, duplicate samples and incompatible mounts. Swap the groups and verify that the difference reverses sign. Leave one journey out to flag unstable results.
+
+**Exit criteria.** No paired result without usable common stretches. Require two distinct journeys per side for repeated evidence. Verify the flow on a physical phone offline. In a five-person comprehension check, aim for four people to identify the comparison and its main limitation without help. Do not recommend tyre pressures or attribute causality from these observations.
 
 ## Open product choices
 
 | Proposed | Question to resolve before implementation |
 |---|---|
-| Configuration comparisons and community contributions | What evidence is comparable across phones, routes, mounts and setups? Decide consent and export contents separately from image sharing. No automatic contribution. |
+| Additional setup types and community contributions | What evidence is comparable across phones, routes, mounts and setups? Decide consent and export contents separately from image sharing. No automatic contribution. |
 
 ## Release references
 

@@ -1,4 +1,15 @@
 // Only pass local journeys here. Imports must discard foreign car IDs.
+export function eligibleCarRide(journey, cars, carId) {
+  return !!carId && matchLocalCar(journey, cars)?.car_id === carId &&
+    !journey.in_progress && !journey.interrupted && journey.source !== 'pwa_simulator' &&
+    journey.mount_confirmed === true && ['console_rigid', 'dash_vent'].includes(journey.mount_placement);
+}
+
+export function pressureValues(journeys) {
+  return [...new Set(journeys.map(j => j.tyre_pressure_kpa)
+    .filter(kpa => Number.isFinite(kpa) && kpa > 0))].sort((a, b) => a - b);
+}
+
 export function matchLocalCar(journey, cars) {
   if (journey.mode !== 'car' || journey.is_sample || journey.is_test_car) return null;
   const key = name => typeof name === 'string' ? name.trim().toLowerCase() : '';

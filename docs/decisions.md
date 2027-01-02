@@ -279,3 +279,15 @@ Below 55% eligible calm share, prioritise a continuous Watch-or-higher stretch o
 ### P26
 
 **Setup calibration and v101 publication approved.** The owner authorised publishing v101 for test drives. Let users compensate for stationary phone and mount noise from Record. Apply the saved deadband to future recordings for that car and placement while keeping the filter and standard vehicle scoring consistent. Verify vehicle and placement changes, reload, and prior ride preservation. Physical testing remains open. See [After v100](product.md#after-v100).
+
+### P27
+
+**Comparable evidence per metric · accepted locally.** The owner asked for useful repeat evidence to survive additional unmatched rides. Keep scores and 40/35/25 weights unchanged. The local implementation uses two qualifying rides per metric on the same mount, with one common steady speed band for complete Body Composure and Ride Refinement readings. Cornering requires candidate bends and a finite estimate on each counted ride. Show individual counts, keep incomplete cards provisional and test mixed mounts, bands, fallback windows and missing measurements. The newest-ride comparison is a local diagnostic of the current pool. It cannot reconstruct a historical card. See [After v100](product.md#after-v100).
+
+### P28
+
+**Post-ride mount correction · accepted locally.** The owner requested a way to fix a missed mount setting after recording. Each placement change clears confirmation. Require explicit recollection of a secured rigid mount before pooling and keep all existing eligibility checks. Distinguish post-ride confirmation from confirmation at recording. Archived fingerprints retain their original placement. Test reload, withdrawal and isolation from Garage defaults and other rides. See [After v100](product.md#after-v100).
+
+### P29
+
+**Vehicles, Compare Setups and v102 publication approved.** The owner chose Vehicles to distinguish pooled profiles from Journeys and authorised v102 publication including [P27](#p27) and [P28](#p28). This supersedes the Rides tab name in P09 and P11. Keep routes and recording selection stable. Compare two recorded pressures locally from Lab or the selected car. Group by confirmed placement and steady speed band. Show uncertainty, changes and contributing journeys. A Record override applies once. Verify missing pressures, sparse groups, different vehicles, mount corrections, offline operation and the existing 40/35/25 weights. See [v102 scope and follow-up](product.md#after-v100).
