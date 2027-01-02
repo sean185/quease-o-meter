@@ -6,8 +6,10 @@
  * or ISO 2631-1 compliance metrics.
  */
 
+export const TIMELINE_METRIC_VERSION = 2;
+
 export const DEFAULT_METER_CONFIG = Object.freeze({
-  jerk_lpf_hz: 5.0,
+  jerk_lpf_hz: 3.0,
   sway_low_hz: 0.1,
   sway_high_hz: 0.5,
   fast_ema_s: 2.0,
@@ -121,7 +123,7 @@ export function percentile(arr, p) {
  * Gravity-aligned horizontal acceleration magnitude.
  * Falls back to total linear magnitude only if gravity vector is missing/zero.
  */
-export function horizontalAccelMag(ax, ay, az, gx, gy, gz) {
+export function horizontalAccelVec(ax, ay, az, gx, gy, gz) {
   if (gx !== null && gy !== null && gz !== null && gx !== undefined) {
     const gn = Math.sqrt(gx * gx + gy * gy + gz * gz);
     if (gn > 1e-6) {
@@ -129,20 +131,24 @@ export function horizontalAccelMag(ax, ay, az, gx, gy, gz) {
       const guy = gy / gn;
       const guz = gz / gn;
       const av = ax * gux + ay * guy + az * guz;
-      const hx = ax - av * gux;
-      const hy = ay - av * guy;
-      const hz = az - av * guz;
-      return Math.sqrt(hx * hx + hy * hy + hz * hz);
+      return [ax - av * gux, ay - av * guy, az - av * guz];
     }
   }
-  return Math.sqrt(ax * ax + ay * ay + az * az);
+  return [ax, ay, az];
+}
+
+export function horizontalAccelMag(ax, ay, az, gx, gy, gz) {
+  const [hx, hy, hz] = horizontalAccelVec(ax, ay, az, gx, gy, gz);
+  return Math.sqrt(hx * hx + hy * hy + hz * hz);
 }
 
 export class LiveMeter {
   constructor(cfg = DEFAULT_METER_CONFIG, fs = 60.0) {
     this.cfg = { ...DEFAULT_METER_CONFIG, ...cfg };
     this.fs = fs;
-    this.lpH = Biquad.lowpass(this.cfg.jerk_lpf_hz, fs);
+    this.lpHx = Biquad.lowpass(this.cfg.jerk_lpf_hz, fs);
+    this.lpHy = Biquad.lowpass(this.cfg.jerk_lpf_hz, fs);
+    this.lpHz = Biquad.lowpass(this.cfg.jerk_lpf_hz, fs);
     this.swayHp = Biquad.highpass(this.cfg.sway_low_hz, fs);
     this.swayLp = Biquad.lowpass(this.cfg.sway_high_hz, fs);
     this.prevT = null;
@@ -174,19 +180,28 @@ export class LiveMeter {
     }
     this.fs = newFs;
     // Update coefficients in-place to preserve Biquad delay lines (avoids artificial sway dips)
-    this.lpH.updateCoeffs(Biquad.lowpass(this.cfg.jerk_lpf_hz, newFs));
+    const lpf = Biquad.lowpass(this.cfg.jerk_lpf_hz, newFs);
+    this.lpHx.updateCoeffs(lpf);
+    this.lpHy.updateCoeffs(lpf);
+    this.lpHz.updateCoeffs(lpf);
     this.swayHp.updateCoeffs(Biquad.highpass(this.cfg.sway_low_hz, newFs));
     this.swayLp.updateCoeffs(Biquad.lowpass(this.cfg.sway_high_hz, newFs));
   }
 
   pushSample(tSec, ax, ay, az, gx = null, gy = null, gz = null) {
-    let ah = horizontalAccelMag(ax, ay, az, gx, gy, gz);
+    // Low-pass filter signed horizontal vector BEFORE taking magnitude so zero-mean
+    // 10-30 Hz console/road chatter (e.g. unquantized iOS DeviceMotion) cannot rectify
+    // into fake jerk or sway buildup.
+    const [hx, hy, hz] = horizontalAccelVec(ax, ay, az, gx, gy, gz);
+    const fx = this.lpHx.step(hx);
+    const fy = this.lpHy.step(hy);
+    const fz = this.lpHz.step(hz);
+    let hs = Math.sqrt(fx * fx + fy * fy + fz * fz);
     const db = this.cfg.noise_deadband_ms2 || 0;
     if (db > 0) {
-      ah = ah <= db ? 0 : (ah - db);
+      hs = hs <= db ? 0 : (hs - db);
     }
-    const hs = this.lpH.step(ah);
-    const sw = this.swayLp.step(this.swayHp.step(ah));
+    const sw = this.swayLp.step(this.swayHp.step(hs));
 
     if (this.prevT !== null) {
       const dt = tSec - this.prevT;
@@ -267,7 +282,42 @@ export function recomputeBuildup(timeline, cfg = DEFAULT_METER_CONFIG) {
  * Fast on-demand in-memory replay of raw accel + gravity chunks with any MeterConfig
  * (e.g. applying a newly calibrated noise_deadband_ms2 retrospectively without mutating stored data).
  */
-export function replayTimelineFromRaw(accelRows, gravityRows, origTimeline, cfg = DEFAULT_METER_CONFIG) {
+export function currentMeterConfig(saved) {
+  return { ...DEFAULT_METER_CONFIG, ...saved, jerk_lpf_hz: DEFAULT_METER_CONFIG.jerk_lpf_hz };
+}
+
+export function needsTimelineUpdate(journey) {
+  return !!journey && !journey.is_sample && !journey.in_progress &&
+    !journey.interrupted && !journey.raw_imu_archived &&
+    (journey.summary?.timeline_metric_version ?? 1) < TIMELINE_METRIC_VERSION;
+}
+
+export function calculateTimelineUpdate({ journey, timeline, accel, gravity }) {
+  if (!needsTimelineUpdate(journey)) return null;
+  for (const [name, rows] of [['accel', accel], ['gravity', gravity]]) {
+    const expected = journey.stream_stats?.[name]?.rows;
+    if (expected != null && expected !== rows.length) return null;
+    if (rows.some(({ t, x, y, z }, i) => ![t, x, y, z].every(Number.isFinite) ||
+        (i && t < rows[i - 1].t))) return null;
+  }
+  const cfg = currentMeterConfig(journey.meter_config);
+  const points = replayTimelineFromRaw(accel, gravity, timeline, cfg, true);
+  if (!points?.length || (timeline.length && points.length !== timeline.length)) return null;
+  const scores = points.map(p => p.nausea_proxy);
+  if (!scores.every(Number.isFinite) || !points.every(p => Number.isFinite(p.puke_load_pct))) return null;
+  const rounded = value => Number(value.toFixed(1));
+  return { points, cfg, summary: {
+    samples_emitted: points.length,
+    calm_pct: Math.round(100 * points.filter(p => p.band === 'calm').length / points.length),
+    p50_score: rounded(percentile(scores, 50)),
+    p95_score: rounded(percentile(scores, 95)),
+    max_score: rounded(scores.reduce((a, b) => Math.max(a, b))),
+    peak_buildup: Math.round(points.reduce((peak, p) => Math.max(peak, p.puke_load_pct), 0)),
+    timeline_metric_version: TIMELINE_METRIC_VERSION
+  } };
+}
+
+export function replayTimelineFromRaw(accelRows, gravityRows, origTimeline, cfg = DEFAULT_METER_CONFIG, preserveTimes = false) {
   if (!accelRows || accelRows.length < 10) return null;
   const n = accelRows.length;
   const span = Math.max(accelRows[n - 1].t - accelRows[0].t, 0.001);
@@ -288,6 +338,16 @@ export function replayTimelineFromRaw(accelRows, gravityRows, origTimeline, cfg 
       gx = gravityRows[gi].x;
       gy = gravityRows[gi].y;
       gz = gravityRows[gi].z;
+    }
+    // Replay saved ticks at their original times, including pauses and timer jitter.
+    if (preserveTimes && ot.length) {
+      meter.pushSample(a.t, a.x, a.y, a.z, gx, gy, gz);
+      if (oi < ot.length && (!accelRows[i + 1] || accelRows[i + 1].t > ot[oi].t)) {
+        const ref = ot[oi++];
+        if (!(ref.t >= a.t && ref.t - a.t <= 1)) return null;
+        out.push({ ...ref, ...meter.snapshot(ref.t, 1.0) });
+      }
+      continue;
     }
     meter.pushSample(a.t, a.x, a.y, a.z, gx, gy, gz);
     if (a.t >= nextEmit) {

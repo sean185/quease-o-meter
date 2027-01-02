@@ -37,7 +37,7 @@ import {
   filterAccurateGps,
   splitVertHoriz
 } from './analysis.js';
-import { DEFAULT_METER_CONFIG, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js';
+import { DEFAULT_METER_CONFIG, TIMELINE_METRIC_VERSION, currentMeterConfig, needsTimelineUpdate, LiveMeter, SENSITIVITY_PRESETS, formatMmss, horizontalAccelMag, percentile, recomputeBuildup, replayTimelineFromRaw } from './dsp.js';
 import {
   clearAllData,
   cleanupOrphanChunks,
@@ -51,6 +51,7 @@ import {
   getStorageEstimate,
   isDemoMode,
   listJourneys,
+  commitTimelineUpdate,
   requestPersistence,
   saveGarageState,
   saveJourney,
@@ -59,7 +60,7 @@ import {
   stripRawImuForJourney,
   updateJourneyFields
 } from './storage.js';
-import { buildPrivacySafeSummary, buildBulkJourneysZip, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
+import { buildPrivacySafeSummary, buildSensorLoggerZipAsync, parseJourneyZip, triggerDownload } from './zip-export.js';
 
 const CHUNK_INTERVAL_MS = 10000;
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -115,6 +116,30 @@ let selectedMode = 'car';
 let meterConfig = { ...DEFAULT_METER_CONFIG };
 let defaultMapProvider = 'onemap';
 let savedCalibration = null;
+let setupCalibrations = {};
+const temporaryCalibrations = {};
+function calibrationKey() {
+  if (selectedMode !== 'car') return null;
+  const id = !skipCar && garageState?.vehicle_name && getActiveCar()?.car_id;
+  return JSON.stringify([id || null, $('selPlacement').value]);
+}
+
+function calibrationStore(key) {
+  return key && JSON.parse(key)[0] ? setupCalibrations : temporaryCalibrations;
+}
+
+async function setSetupCalibration(key, result) {
+  const profiles = calibrationStore(key);
+  const next = { ...profiles };
+  if (result) next[key] = result;
+  else delete next[key];
+  if (profiles === setupCalibrations) {
+    await savePref('setupCalibrations', next);
+    setupCalibrations = next;
+  } else if (result) profiles[key] = result;
+  else delete profiles[key];
+  updateHomeCalibBadge();
+}
 let driverStyleEnabled = true;
 let garageState = null;
 let skipCar = false;
@@ -173,7 +198,7 @@ function getAppWorker() {
   if (workerDisabled || typeof Worker === 'undefined') return null;
   if (appWorker) return appWorker;
   try {
-    appWorker = new Worker('./worker.js?v100-dev33', { type: 'module' });
+    appWorker = new Worker('./worker.js?v101', { type: 'module' });
     appWorker.onmessage = (ev) => {
       const { id, ok, result, error } = ev.data || {};
       const entry = workerPending.get(id);
@@ -1904,6 +1929,14 @@ async function startMic(s) {
 }
 
 async function beginRecording({ simulator = false } = {}) {
+  if (calState.running) {
+    $('setupWarning').textContent = 'Wait for calibration to finish before recording.';
+    $('setupWarning').classList.remove('hidden');
+    return;
+  }
+  updateHomeCalibBadge();
+  const recordingConfig = { ...meterConfig };
+  if (!simulator && savedCalibration) recordingConfig.noise_deadband_ms2 = savedCalibration.suggested_deadband;
   showHudError('');
   wakeWanted = $('chkWake').checked;
   const sensorsEnabled = {
@@ -1948,7 +1981,8 @@ async function beginRecording({ simulator = false } = {}) {
     startedAtIso: now.toISOString(),
     t0EpochMs: now.getTime(),
     t0Perf: performance.now(),
-    meter: new LiveMeter(meterConfig, 60.0),
+    meter: new LiveMeter(recordingConfig, 60.0),
+    placement: $('selPlacement').value,
     paused: false,
     gaps: 0,
     marks: [],
@@ -1994,6 +2028,9 @@ async function beginRecording({ simulator = false } = {}) {
   };
   if (s.mode !== 'car') prepareTransit(s.mode);
   activeSession = s;
+  if (!simulator && selectedMode === 'car') {
+    for (const key of Object.keys(temporaryCalibrations)) delete temporaryCalibrations[key];
+  }
   skipCar = false;
   updateGarageSummaries();
   $('chkMount').checked = false;
@@ -2118,12 +2155,12 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     mount_confirmed: s.mountConfirmed,
     mount_confirmation_source: 'manual',
-    mount_placement: s.mode === 'car' ? $('selPlacement').value : 'unknown',
+    mount_placement: s.mode === 'car' ? s.placement : 'unknown',
     powertrain: s.car?.powertrain || '',
     tyre_size: s.car?.tyre_size || '',
     tyre_pressure_kpa: s.car?.tyre_pressure_kpa ?? null,
     sensors_enabled: s.sensorsEnabled,
-    meter_config: { ...meterConfig },
+    meter_config: { ...s.meter.cfg },
     loadout_epoch_id: s.car?.active_loadout_id || '',
     vehicle_name: s.car?.vehicle_name || (s.mode === 'car' ? 'Test Car' : ''),
     is_test_car: s.mode === 'car' && !s.car,
@@ -2142,7 +2179,8 @@ function buildJourneyRecord(s, { inProgress = false } = {}) {
       p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
       max_score: Number(maxOf(scores, 0).toFixed(1)),
       peak_buildup: Math.round(maxOf(s.timeline.map((p) => p.puke_load_pct || 0), 0)),
-      gaps_logged: s.gaps
+      gaps_logged: s.gaps,
+      timeline_metric_version: TIMELINE_METRIC_VERSION
     },
     annotations: s.marks,
     passenger_rating: null,
@@ -3018,6 +3056,11 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
   $('view-review').classList.toggle('public-transport',journey.mode !== 'car');
   $('revModePill').textContent = journey.mode === 'train' ? 'MRT' : journey.mode.toUpperCase();
   showTransitReview(journey);
+  const previous = !journey.is_sample && (journey.summary?.timeline_metric_version ?? 1) < TIMELINE_METRIC_VERSION;
+  $('revRecalcBanner').classList.toggle('hidden', !previous);
+  $('revRecalcBanner').textContent = previous
+    ? (journey.raw_imu_archived ? 'Earlier calculation retained. Motion data was archived.' : 'Showing results from an earlier calculation.')
+    : '';
   showReviewMode('tripRoute');
   drawReviewHistogram(timeline);
   drawReviewNoiseChart(timeline);
@@ -3139,23 +3182,8 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
       showTrimmed: pbState.showTrimmed
     });
   } catch {
-    const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
-    const curDb = meterConfig.noise_deadband_ms2 ?? 0;
-    let activeTimeline = timeline;
-    let timelineRecomputed = false;
-    let calmPct = null, p50 = null;
-    if (Math.abs(curDb - recDb) > 1e-4 && accel.length >= 10) {
-      const recomputed = replayTimelineFromRaw(accel, gravity, timeline, meterConfig);
-      if (recomputed && recomputed.length > 0) {
-        activeTimeline = recomputed;
-        timelineRecomputed = true;
-        const sc = activeTimeline.map((p) => p.nausea_proxy);
-        const calmN = activeTimeline.filter((p) => p.band === 'calm').length;
-        calmPct = Math.round((calmN / activeTimeline.length) * 100);
-        p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
-      }
-    }
-    const precomputed = accel.length >= 10
+    const activeTimeline = timeline;
+  const precomputed = accel.length >= 10
       ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
       : null;
     const pickupWindows = detectHandlingWindows(gravity, gyro).map((w) => ({ ...w, kind: 'handling' }));
@@ -3176,26 +3204,21 @@ async function openReview(journeyId, { push = true, feedbackFirst = false } = {}
     const rideIso = computeRideIsolation(fingerprint);
     const micShift = detectMicRouteShift(activeTimeline);
     analysisRes = {
-      activeTimeline, timelineRecomputed, calmPct, p50, handlingWindows, allEvents, events,
+      activeTimeline, handlingWindows, allEvents, events,
       vib, ds, buildup, fingerprint, verdict, rideIso, cleanLoc, coarseGpsCount, micShift
     };
   }
   if (reqId !== reviewReqId) return;
 
   const {
-    activeTimeline, timelineRecomputed, calmPct, p50, handlingWindows, allEvents, events,
+    activeTimeline, handlingWindows, allEvents, events,
     vib, ds, buildup, fingerprint, verdict, rideIso, micShift
   } = analysisRes;
 
   // Cache Ride Refinement score on journey.summary so Journeys list shows it without re-running FFTs
   if (journey.summary?.isolation_version !== 2 || journey.summary?.ride_iso_score !== rideIso?.score) {
     journey.summary = { ...(journey.summary || {}), isolation_version: 2, ride_iso_score: rideIso?.score ?? null };
-    updateJourneyFields(journey.journey_id, { summary: journey.summary }).catch(() => {});
-  }
-
-  if (timelineRecomputed) {
-    const curDb = meterConfig.noise_deadband_ms2 ?? 0;
-    $('revSub').textContent = `${formatDateTime(journey.started_at_iso)} · deadband ${curDb.toFixed(2)} m/s²`;
+    updateJourneyFields(journey.journey_id, { summary: { isolation_version: 2, ride_iso_score: rideIso?.score ?? null } }).catch(() => {});
   }
 
   const trimBtn = $('btnTrimToggle');
@@ -3293,16 +3316,12 @@ function renderReviewFingerprint(fp) {
 
 // Stationary Noise-Floor Calibration Panel
 function updateHomeCalibBadge() {
+  const key = calibrationKey();
+  savedCalibration = calibrationStore(key)[key] || null;
   const el = $('calBadgeHome');
   const setLbl = $('settingsCalibLabel');
-  let txt = 'Noise floor: uncalibrated';
-  let col = 'var(--muted)';
-  if (meterConfig.noise_deadband_ms2 > 0) {
-    txt = `Deadband: ${meterConfig.noise_deadband_ms2.toFixed(2)} m/s²`;
-    col = 'var(--calm)';
-  } else if (savedCalibration) {
-    txt = `Floor: ${savedCalibration.ah_p90} m/s² (off)`;
-  }
+  const txt = savedCalibration ? 'Calibrated · ' + savedCalibration.suggested_deadband.toFixed(2) + ' m/s²' : 'Calibrate phone';
+  const col = savedCalibration ? 'var(--calm)' : 'var(--muted)';
   if (el) { el.textContent = txt; el.style.color = col; }
   if (setLbl) { setLbl.textContent = txt; setLbl.style.color = col; }
   updatePreflight();
@@ -3310,6 +3329,7 @@ function updateHomeCalibBadge() {
 
 function updateGarageSummaries() {
   if (!garageState) return;
+  updateHomeCalibBadge();
   const veh = garageState.vehicle_name || 'Add a vehicle';
   applyExperience();
   const ep = (garageState.epochs || []).find((e) => e.epoch_id === garageState.active_epoch_id);
@@ -3333,7 +3353,6 @@ function renderCalibrationResult(res) {
     $('calMicFloor').textContent = '--';
     $('calGpsAcc').textContent = '--';
     $('calSuggestedDb').textContent = '--';
-    $('btnApplyCalib').disabled = true;
     return;
   }
   $('calGradePill').textContent = res.grade;
@@ -3349,7 +3368,6 @@ function renderCalibrationResult(res) {
   $('calMicFloor').textContent = res.mic_p50 !== null ? `${res.mic_p50} dBFS` : 'OFF / unavailable';
   $('calGpsAcc').textContent = res.gps_acc !== null ? `±${Math.round(res.gps_acc)} m` : 'No fix';
   $('calSuggestedDb').textContent = `${res.suggested_deadband.toFixed(2)} m/s²`;
-  $('btnApplyCalib').disabled = false;
 }
 
 async function renderDeviceSpecs() {
@@ -3407,6 +3425,13 @@ async function renderDeviceSpecs() {
 }
 
 function openCalibrateView(push = true) {
+  updateHomeCalibBadge();
+  const key = calibrationKey();
+  $('calSetup').textContent = !key ? 'Choose Car in Record to calibrate a mount.' :
+    (calibrationStore(key) === setupCalibrations ? carLabel(getActiveCar()) : 'Test Car · next ride only') +
+    ' · ' + $('selPlacement').selectedOptions[0].textContent;
+  $('btnRunCalibrate').disabled = !key || calState.running || !!activeSession;
+  $('btnClearCalib').disabled = !savedCalibration || calState.running;
   $('calProgressBar').style.width = '0%';
   $('calStatusMsg').classList.add('hidden');
   renderCalibrationResult(savedCalibration);
@@ -3425,7 +3450,9 @@ function calcMinStep(vals) {
 }
 
 async function runStationaryCalibration() {
-  if (calState.running) return;
+  const key = calibrationKey();
+  if (!key || calState.running || activeSession) return;
+  $('btnClearCalib').disabled = true;
   calState.running = true;
   const btn = $('btnRunCalibrate');
   btn.disabled = true;
@@ -3438,7 +3465,8 @@ async function runStationaryCalibration() {
     if (!perm.ok) {
       calState.running = false;
       btn.disabled = false;
-      btn.textContent = 'Run 8 s Stationary Calibration';
+      btn.textContent = 'Calibrate for 15 seconds';
+      $('btnClearCalib').disabled = !savedCalibration;
       $('calStatusMsg').textContent = perm.reason;
       $('calStatusMsg').classList.remove('hidden', 'text-calm');
       $('calStatusMsg').classList.add('text-rough');
@@ -3446,8 +3474,8 @@ async function runStationaryCalibration() {
     }
   }
 
-  const durationMs = 8000;
-  const t0 = performance.now();
+  const durationMs = 15000;
+  let t0 = performance.now();
 
   const accelAx = [];
   const accelTs = [];
@@ -3496,7 +3524,7 @@ async function runStationaryCalibration() {
   if ('DeviceMotionEvent' in window) window.addEventListener('devicemotion', dmHandler);
 
   let gpsWatch = null;
-  if ('geolocation' in navigator) {
+  if ($('chkGps').checked && 'geolocation' in navigator) {
     gpsWatch = navigator.geolocation.watchPosition(
       (p) => { gpsAcc = p.coords.accuracy; },
       () => {},
@@ -3505,7 +3533,7 @@ async function runStationaryCalibration() {
   }
 
   let micStream = null, audioCtx = null, micTimer = null;
-  if (navigator.mediaDevices?.getUserMedia) {
+  if ($('chkMic').checked && navigator.mediaDevices?.getUserMedia) {
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -3528,6 +3556,9 @@ async function runStationaryCalibration() {
     } catch { /* mic optional */ }
   }
 
+  // Start the full measurement window after any permission prompts.
+  t0 = performance.now();
+  for (const series of [accelAx, accelTs, ahSamples, gravZ, dmAx, micSamples]) series.length = 0;
   await new Promise((resolve) => {
     const iv = setInterval(() => {
       const pct = Math.min(100, ((performance.now() - t0) / durationMs) * 100);
@@ -3592,18 +3623,29 @@ async function runStationaryCalibration() {
     grade,
     suggested_deadband: suggested
   };
-  calState.result = result;
-  savedCalibration = result;
-  await savePref('calibration', result);
-  renderCalibrationResult(result);
-  updateHomeCalibBadge();
-
-  calState.running = false;
-  btn.disabled = false;
-  btn.textContent = 'Run 8 s Stationary Calibration';
   const msg = $('calStatusMsg');
-  msg.textContent = `Measured ${accelAx.length} IMU samples (${grade}). Tap "Apply Deadband" to subtract stationary noise.`;
-  msg.classList.remove('hidden');
+  let applied = false;
+  try {
+    if (key !== calibrationKey() || currentView !== 'calibrate') return;
+    renderCalibrationResult(result);
+    if (hz < 10 || maxGapMs == null || maxGapMs > 1000 || !Number.isFinite(ahP90) || ahP90 > 0.25) {
+      msg.textContent = 'Signal missing, interrupted or too noisy. Check the mount and retry while parked. No changes saved.';
+    } else {
+      await setSetupCalibration(key, result);
+      applied = true;
+      msg.textContent = 'Calibration applied · ' + suggested.toFixed(2) + ' m/s² for ' + $('calSetup').textContent;
+    }
+  } catch {
+    msg.textContent = 'Could not save calibration. Please retry.';
+  } finally {
+    calState.running = false;
+    btn.disabled = !calibrationKey();
+    btn.textContent = 'Calibrate for 15 seconds';
+    $('btnClearCalib').disabled = !savedCalibration;
+    msg.classList.toggle('text-calm', applied);
+    msg.classList.toggle('text-rough', !applied);
+    msg.classList.remove('hidden');
+  }
 }
 
 async function openCompareView() {
@@ -4371,7 +4413,7 @@ async function renderGarageStatCard(car, allJourneys = null) {
   const matching = list.filter(j => matchLocalCar(j, garageState.cars)?.car_id === car.car_id &&
     !j.in_progress && !j.interrupted && j.source !== 'pwa_simulator' && j.mount_confirmed === true &&
     ['console_rigid','dash_vent'].includes(j.mount_placement)).slice(0, 20);
-  const sig = 'fixed-v4|' + matching.map(j => [j.journey_id,j.mount_placement,j.raw_imu_archived].join(':')).join('|');
+  const sig = `fixed-v5|${experimental}|` + matching.map(j => [j.journey_id,j.mount_placement,j.raw_imu_archived,j.summary?.timeline_metric_version].join(':')).join('|');
 
   if (!garageCardCacheMem) {
     garageCardCacheMem = (await getPref('garageStatCardCache_v10', {})) || {};
@@ -4502,6 +4544,36 @@ function recentRideButton(ride) {
   button.onclick = () => openReview(ride.journey_id);
   return button;
 }
+
+// One ride per worker task. Failed or interrupted updates stay eligible on next launch.
+async function updateSavedTimelines() {
+  let changed = 0;
+  for (const item of (await listJourneys()).filter(needsTimelineUpdate)) {
+    if (activeSession) break;
+    const id = item.journey_id;
+    try {
+      const { journey, timeline } = await getJourney(id);
+      if (!needsTimelineUpdate(journey)) continue;
+      const [accel, gravity] = await Promise.all([
+        getRawStreamRows(id, 'accel'), getRawStreamRows(id, 'gravity')
+      ]);
+      if (activeSession) break;
+      const update = await runWorkerTask('updateTimeline', { journey, timeline, accel, gravity });
+      if (activeSession) break;
+      if (update && await commitTimelineUpdate(journey, update, () => !activeSession)) changed++;
+    } catch {
+      console.warn('Saved ride update deferred. Original results retained.');
+    }
+  }
+  if (changed && !activeSession) {
+    garageCardCacheMem = null;
+    await renderSavedList();
+    $('timelineUpdateNotice').textContent = changed === 1
+      ? 'Updated motion calculations for one saved journey.'
+      : `Updated motion calculations for ${changed} saved journeys.`;
+  }
+}
+
 
 function showTransitReview(journey) {
   const panel = $('transitReview');
@@ -5077,6 +5149,7 @@ $('selPlacement')?.addEventListener('change', async () => {
   const isRigid = pl === 'console_rigid' || pl === 'dash_vent';
   $('chkMount').checked = false;
   $('chkMount').disabled = !isRigid;
+  updateHomeCalibBadge();
   if (skipCar || selectedMode !== 'car') return;
   if (!garageState) garageState = await getGarageState();
   getActiveCar().mount_placement = pl;
@@ -5720,26 +5793,12 @@ $('btnSetOpenCalib').addEventListener('click', () => openCalibrateView(true));
 $('btnOpenCalibrate').addEventListener('click', () => openCalibrateView(true));
 $('btnRunCalibrate').addEventListener('click', runStationaryCalibration);
 
-$('btnApplyCalib').addEventListener('click', async () => {
-  if (!savedCalibration) return;
-  meterConfig = { ...meterConfig, noise_deadband_ms2: savedCalibration.suggested_deadband };
-  await savePref('meterConfig', meterConfig);
-  updateHomeCalibBadge();
-  const msg = $('calStatusMsg');
-  msg.textContent = `Applied ${savedCalibration.suggested_deadband.toFixed(2)} m/s² deadband to future recordings.`;
-  msg.classList.remove('hidden');
-});
-
 $('btnClearCalib').addEventListener('click', async () => {
-  savedCalibration = null;
-  meterConfig = { ...meterConfig, noise_deadband_ms2: 0 };
-  await savePref('calibration', null);
-  await savePref('meterConfig', meterConfig);
-  renderCalibrationResult(null);
-  updateHomeCalibBadge();
-  const msg = $('calStatusMsg');
-  msg.textContent = 'Calibration cleared (deadband reset to 0.00 m/s²).';
-  msg.classList.remove('hidden');
+  if (calState.running || !savedCalibration) return;
+  await setSetupCalibration(calibrationKey(), null);
+  openCalibrateView(false);
+  $('calStatusMsg').textContent = 'Calibration cleared for this setup.';
+  $('calStatusMsg').classList.remove('hidden');
 });
 
 $('btnSaveConfig').addEventListener('click', async () => {
@@ -5849,6 +5908,8 @@ $('btnPersist').addEventListener('click', async () => {
 $('btnClearAll').addEventListener('click', async () => {
   if (!window.confirm('Delete ALL saved journeys, ride profiles, and settings on this device?')) return;
   await clearAllData();
+  setupCalibrations = {};
+  for (const key of Object.keys(temporaryCalibrations)) delete temporaryCalibrations[key];
   experience = await loadExperience();
   $('newVehicle').reset();
   collectionMode = 'car';
@@ -6222,7 +6283,7 @@ async function importSingleZip(file) {
   } catch {
     const freshBuf = buf.byteLength ? buf : await file.arrayBuffer();
     const { meta, streams, annotations } = await parseJourneyZip(freshBuf, file.name);
-    const cfg = { ...DEFAULT_METER_CONFIG, ...(meta.meter_config || meterConfig) };
+    const cfg = currentMeterConfig(meta.meter_config || meterConfig);
     const timeline = replayTimelineFromRaw(streams.accel, streams.gravity, [], cfg) || [];
     const loc = streams.loc || [];
     const mic = streams.mic || [];
@@ -6260,7 +6321,8 @@ async function importSingleZip(file) {
         p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
         p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
         max_score: Number(maxOf(scores, 0).toFixed(1)),
-        gaps_logged: gapsLogged
+        gaps_logged: gapsLogged,
+        timeline_metric_version: TIMELINE_METRIC_VERSION
       }
     };
   }
@@ -6493,22 +6555,23 @@ $('btnConfirmBulkExp')?.addEventListener('click', async () => {
       entries.push({ filename: fname, journey, blob });
     }
     if (!entries.length) throw new Error('No journeys found to export.');
-    if (entries.length === 1) {
-      triggerDownload(entries[0].blob, entries[0].filename);
-      if (statusEl) {
-        statusEl.textContent = `Exported ${entries[0].filename} (${formatBytes(entries[0].blob.size)})`;
-        statusEl.classList.add('text-calm');
+    let totalBytes = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      totalBytes += entry.blob.size;
+      if (statusEl && entries.length > 1) {
+        statusEl.textContent = `Downloading ${i + 1} / ${entries.length}: ${entry.filename}…`;
       }
-    } else {
-      const bulkBlob = await buildBulkJourneysZip(entries, { gpsMode, includeAnnotations });
-      const stamp = localFilenameStamp(new Date().toISOString());
-      const suffix = gpsMode === 'none' ? '_no-gps' : (gpsMode === 'speed_only' ? '_speed-only' : '');
-      const bulkName = `queaseometer_bulk_${stamp}_${entries.length}j${suffix}.zip`;
-      triggerDownload(bulkBlob, bulkName);
-      if (statusEl) {
-        statusEl.textContent = `Exported ${entries.length} journeys → ${bulkName} (${formatBytes(bulkBlob.size)})`;
-        statusEl.classList.add('text-calm');
+      triggerDownload(entry.blob, entry.filename);
+      if (i + 1 < entries.length) {
+        await new Promise((r) => setTimeout(r, 250));
       }
+    }
+    if (statusEl) {
+      statusEl.textContent = entries.length === 1
+        ? `Exported ${entries[0].filename} (${formatBytes(totalBytes)})`
+        : `Exported ${entries.length} individual ZIPs (${formatBytes(totalBytes)} total)`;
+      statusEl.classList.add('text-calm');
     }
   } catch (err) {
     if (statusEl) {
@@ -6720,7 +6783,7 @@ async function seedIsolatedDemoData() {
           mount_confirmation_source: 'manual',
           mount_placement: 'console_rigid',
           sensors_enabled: { gps: true, mic: false },
-          summary: { calm_pct: 88, p50_score: 12.4, gaps_logged: 0 },
+          summary: { calm_pct: 88, p50_score: 12.4, gaps_logged: 0, timeline_metric_version: TIMELINE_METRIC_VERSION },
           archived_events: [],
           archived_fingerprint: calmFp,
           archived_garage: calmFp
@@ -6744,7 +6807,7 @@ async function seedIsolatedDemoData() {
           sensors_enabled: { gps: true, mic: false },
           passenger_rating: 'queasy',
           passenger_recall: { timing: 'around', from: 135, to: 135, reporter: 'passenger', seat: 'rear', activity: 'screen' },
-          summary: { calm_pct: 28, p50_score: 54.0, gaps_logged: 0 },
+          summary: { calm_pct: 28, p50_score: 54.0, gaps_logged: 0, timeline_metric_version: TIMELINE_METRIC_VERSION },
           archived_events: [
             { type: 'surge', label: 'Surge', t: 48, value: 2.1, unit: 'm/s²', mmss: '00:48' },
             { type: 'surge', label: 'Surge', t: 96, value: 2.4, unit: 'm/s²', mmss: '01:36' }
@@ -6769,7 +6832,7 @@ async function seedIsolatedDemoData() {
           mount_confirmation_source: 'manual',
           mount_placement: 'console_rigid',
           sensors_enabled: { gps: true, mic: false },
-          summary: { calm_pct: 44, p50_score: 36.2, gaps_logged: 0 },
+          summary: { calm_pct: 44, p50_score: 36.2, gaps_logged: 0, timeline_metric_version: TIMELINE_METRIC_VERSION },
           archived_events: [
             { type: 'bump', label: 'Vertical bump', t: 22, value: 3.1, unit: 'm/s²', mmss: '00:22' },
             { type: 'bump', label: 'Vertical bump', t: 49, value: 3.5, unit: 'm/s²', mmss: '00:49' },
@@ -6795,7 +6858,7 @@ async function seedIsolatedDemoData() {
           mount_confirmation_source: 'default',
           mount_placement: 'handheld',
           sensors_enabled: { gps: false, mic: false },
-          summary: { calm_pct: 49, p50_score: 31.5, gaps_logged: 0 },
+          summary: { calm_pct: 49, p50_score: 31.5, gaps_logged: 0, timeline_metric_version: TIMELINE_METRIC_VERSION },
           archived_events: [{ type: 'surge', label: 'Surge', t: 18, value: 2.3, unit: 'm/s²', mmss: '00:18' }],
           archived_fingerprint: {
             available: true, metric_version: 2, target_fs_hz: 60, mount_placement: 'handheld',
@@ -7038,10 +7101,17 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
     $('chkWake').checked = savedSensors.wake !== false;
   }
   const savedCfg = await getPref('meterConfig', null);
-  if (savedCfg) meterConfig = { ...DEFAULT_METER_CONFIG, ...savedCfg };
+  meterConfig = currentMeterConfig(savedCfg);
   const savedMp = await getPref('mapProvider', 'onemap');
   if (['offline', 'osm', 'onemap', 'carto'].includes(savedMp)) defaultMapProvider = savedMp;
-  savedCalibration = await getPref('calibration', null);
+  setupCalibrations = (await getPref('setupCalibrations', {})) || {};
+  const legacyCalibration = await getPref('calibration', null);
+  if (legacyCalibration && legacyCalibration.suggested_deadband === meterConfig.noise_deadband_ms2) {
+    // An old global calibration has no vehicle identity. Keep old rides intact.
+    meterConfig.noise_deadband_ms2 = 0;
+    await savePref('meterConfig', meterConfig);
+    await savePref('calibration', null);
+  }
   updateHomeCalibBadge();
   const savedDs = await getPref('driverStyleEnabled', true);
   driverStyleEnabled = savedDs !== false;
@@ -7076,6 +7146,7 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
   updateGarageSummaries();
   if ($('selPlacement') && garageState?.mount_placement) {
     $('selPlacement').value = garageState.mount_placement;
+    updateHomeCalibBadge();
     if (selectedMode === 'car' && PLACEMENT_HINTS[garageState.mount_placement]) {
       $('mountTip').innerHTML = PLACEMENT_HINTS[garageState.mount_placement];
     }
@@ -7134,4 +7205,5 @@ $('downloadVehicle').onclick = () => exportVehicle(true);
     history.replaceState({view:currentView,journeyId:activeReviewId},'');
     suppressHistory = false;
   }
+  updateSavedTimelines().catch(() => console.warn('Saved ride updates deferred.'));
 })();

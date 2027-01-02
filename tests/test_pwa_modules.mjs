@@ -572,3 +572,64 @@ test('Lab ignores missing Q readings and preserves motion band boundaries', asyn
   assert.equal(scores.length,6);
   assert.deepEqual(counts,[1,0,1,1,0,1,1,0,0,1]);
 });
+
+test('18 Hz unquantized horizontal console chatter does not rectify into fake aggressive jerk or QScore', async () => {
+  const { TIMELINE_METRIC_VERSION } = await import('../pwa/dsp.js');
+  assert.ok(TIMELINE_METRIC_VERSION >= 2);
+  const fs = 60;
+  const durS = 20;
+  const n = fs * durS;
+  const accel = [];
+  const gravity = [];
+  const meter = new LiveMeter(DEFAULT_METER_CONFIG, fs);
+  let lastSnap = null;
+  for (let i = 0; i < n; i++) {
+    const t = i / fs;
+    const chatter = 0.6 * Math.sin(2 * Math.PI * 18 * t);
+    accel.push({ t, x: chatter, y: 0.4 * Math.cos(2 * Math.PI * 18 * t), z: 0 });
+    gravity.push({ t, x: 0, y: 0, z: -9.81 });
+    meter.pushSample(t, accel[i].x, accel[i].y, 0, 0, 0, -9.81);
+    if (i > 0 && i % fs === 0) lastSnap = meter.snapshot(t, 1.0);
+  }
+  const ds = computeDriverStyle(accel, gravity);
+  assert.equal(ds.available, true);
+  assert.ok(ds.p50_jerk < 0.25, `Expected 18 Hz chatter p50_jerk < 0.25, got ${ds.p50_jerk}`);
+  assert.equal(ds.label, 'Gentle');
+  assert.ok(lastSnap.fast_score < 10, `Expected 18 Hz chatter fast_score < 10, got ${lastSnap.fast_score}`);
+  assert.ok(lastSnap.nausea_proxy < 10, `Expected 18 Hz chatter QScore < 10, got ${lastSnap.nausea_proxy}`);
+});
+import { calculateTimelineUpdate, currentMeterConfig, needsTimelineUpdate } from '../pwa/dsp.js';
+
+test('migration preserves calibration and timed observations and matches live manoeuvres', () => {
+  const journey = { meter_config: { jerk_lpf_hz: 5, noise_deadband_ms2: 0.04 } };
+  const cfg = currentMeterConfig(journey.meter_config);
+  assert.equal(cfg.jerk_lpf_hz, 3);
+  assert.equal(cfg.noise_deadband_ms2, 0.04);
+  const meter = new LiveMeter(cfg, 60);
+  const accel = [], gravity = [], timeline = [], live = [];
+  for (let i = 0; i <= 60 * 16; i++) {
+    const t = i / 60;
+    const pulse = (t >= 3 && t < 5) || (t >= 9 && t < 11)
+      ? 3 * Math.sin(Math.PI * (t - (t < 6 ? 3 : 9)) / 2) * (t < 6 ? 1 : -1) : 0;
+    const x = pulse + 0.3 * Math.sin(36 * Math.PI * t);
+    accel.push({ t, x, y: 0, z: 0 });
+    gravity.push({ t, x: 0, y: 0, z: -9.81 });
+    meter.pushSample(t, x, 0, 0, 0, 0, -9.81);
+    if (i && i % 60 === 0) {
+      live.push(meter.snapshot(t, 1));
+      timeline.push({ t, speed_kmh: t, dbfs: -42, nausea_proxy: 99 });
+    }
+  }
+  const input = { journey, timeline, accel, gravity };
+  const result = calculateTimelineUpdate(input);
+  assert.deepEqual(result.points, live.map(p => ({ ...p, speed_kmh: p.t, dbfs: -42 })));
+  assert.ok(live[4].fast_score > live[1].fast_score + 10);
+  assert.ok(live[10].fast_score > live[7].fast_score + 10);
+  assert.equal(timeline[0].nausea_proxy, 99);
+  assert.equal(needsTimelineUpdate({ summary: result.summary }), false);
+  for (const key of ['raw_imu_archived', 'in_progress', 'interrupted', 'is_sample']) {
+    assert.equal(needsTimelineUpdate({ [key]: true }), false);
+  }
+  assert.equal(calculateTimelineUpdate({ ...input, accel: accel.slice(0, 100) }), null);
+  assert.equal(calculateTimelineUpdate({ ...input, gravity: [{ t: 0, x: NaN }] }), null);
+});

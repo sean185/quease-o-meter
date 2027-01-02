@@ -8,8 +8,8 @@ Start here for what we want and why. [Decision history](decisions.md) records ch
 
 | Decision | Current intent | Delivery |
 |---|---|---|
-| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v99 still prominently features the live meter. The local v100 trial offers optional motion focus under P07. |
-| [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. The anonymous vehicle export is in local review. |
+| [P01](decisions.md#p01) · Comfort first | Help people understand how a journey felt and compare how cars ride. Make motion sickness an optional deeper investigation. | Accepted. v100 offers optional motion focus under P07. |
+| [P02](decisions.md#p02) · Vehicle selection | Keep aligned measured attributes as a subtle vehicle-selection cue. [P05](decisions.md#p05) supersedes the earlier game-led treatment. | Accepted. The Garage stat card shipped in v65. Anonymous vehicle PNG sharing shipped in v100. |
 | [P03](decisions.md#p03) · Consistent scores | Everyone gets the same standard vehicle scores. Experimental mode is reserved for Longitudinal Smoothness. | Standard scoring shipped in v98. The longitudinal pilot remains offline. |
 
 ### Who this serves
@@ -43,18 +43,22 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 
 **Where it lives today** — [Garage markup](../pwa/index.html) (`garStatCard`), [pooled scores](../pwa/analysis.js) (`computeVehicleStatCard`) and [rendering](../pwa/app.js) (`paintGarageStatCard`). The existing **Share Ride Card** action is for a journey. It does not export the pooled Garage card.
 
-## Local family beta
+<a id="local-family-beta"></a>
 
-[P07](decisions.md#p07) approves [A–E](implementation/roadmap.md) for local review. [P06](decisions.md#p06) requires separate approval to publish. See the [delivery register](implementation/work-packages.md).
+## Shipped in v100
+
+[P24](decisions.md#p24) covers the official GitHub Pages release at `5535475`, based on dev33. The [delivery register](implementation/work-packages.md) records the earlier trial milestones. Future releases need separate approval.
+
+- Bulk export downloads one ZIP per selected journey. Browsers may ask to allow multiple downloads. Recording exports can contain sensitive data. Keep them separate from anonymous vehicle cards.
 
 - Clean installs start in Casual with motion focus off. Returning installs start in Advanced with motion focus on. Both can change these choices in Settings independently of Experimental.
 - Use Rides, Record, Journeys, Lab and Settings per [P09](decisions.md#p09). Start in Rides unless an explicit route or the optional last-tab setting applies. Segments is in Lab. The recording car remains unchanged when opening a read-only pooled card from a journey.
 - [P11](decisions.md#p11) makes Rides a collection of illustrated vehicle profiles and expandable transit histories. Record owns setup and sensor choices. Generic artwork is illustrative. Local photos stay off the anonymous export.
-- [P13](decisions.md#p13), [P14](decisions.md#p14), and [P15](decisions.md#p15) are in local trial (`v100-dev23`). Journey Review answers what happened on one trip, including a motion headline and verdict, 3-tile KPI strip, aligned trip attribute bars, and single-journey measurements. Rides summarizes a vehicle across trips. Lab opens directly to cross-journey tools (`Compare two journeys`, `Compare road segments`, `Passenger history`) and methodology with a contextual return to the originating journey. Settings → On-Device Storage offers an isolated Demo Mode (`queaseometer_demo_db`) with a persistent exit banner so sample exploration never touches real recordings. All binary options in Settings use the same pill-switch toggle UI as the Record tab.
-- [P22](decisions.md#p22) brings the P16 highlights, replay intervals and optional passenger comparison into local v100-dev33. [P23](decisions.md#p23) adds local full-photo framing with two previews. Driver context, expanded vehicle research and the comprehension pilot remain open.
-- [P21](decisions.md#p21) adds motion distribution context and eligible ride traits to the local v100-dev31 highlight. Major headings pair line icons with visible labels. P22 refines the lead and playback behaviour.
-- [P20](decisions.md#p20) separates the ride summary, linked playback and whole-ride analysis in local v100-dev28. Vehicle and note are editable above the verdict. Rate this ride opens optional feedback. Calm jumps to its distribution. Route and 3D replay share the timeline, with [P19](decisions.md#p19) event links and header actions retained. Fullscreen is available in Options or by rotating a phone with the chart in view.
-- [P17](decisions.md#p17) adds optional 3D motion replay to Journey Review in local v100-dev25. Open it to explore a recorded moment, orbit the wireframe and inspect the simulated passenger trail. Keep feedback blind until the user saves or skips. The marker defaults behind the driver with right-hand drive. Seat, camera, visual gain and frequency mix are display choices only.
+- [P13](decisions.md#p13), [P14](decisions.md#p14), and [P15](decisions.md#p15) shipped in v100. Journey Review answers what happened on one trip, including a motion headline and verdict, 3-tile KPI strip, aligned trip attribute bars, and single-journey measurements. Rides summarizes a vehicle across trips. Lab opens directly to cross-journey tools (`Compare two journeys`, `Compare road segments`, `Passenger history`) and methodology with a contextual return to the originating journey. Settings → On-Device Storage offers an isolated Demo Mode (`queaseometer_demo_db`) with a persistent exit banner so sample exploration never touches real recordings. All binary options in Settings use the same pill-switch toggle UI as the Record tab.
+- [P22](decisions.md#p22) brings the P16 highlights, replay intervals and optional passenger comparison to Journey Review. [P23](decisions.md#p23) adds local full-photo framing with two previews. Driver context, expanded vehicle research and the comprehension pilot remain open.
+- [P21](decisions.md#p21) adds motion distribution context and eligible ride traits to the journey highlight. Major headings pair line icons with visible labels. P22 refines the lead and playback behaviour.
+- [P20](decisions.md#p20) separates the ride summary, linked playback and whole-ride analysis. Vehicle and note are editable above the verdict. Rate this ride opens optional feedback. Calm jumps to its distribution. Route and 3D replay share the timeline, with [P19](decisions.md#p19) event links and header actions retained. Fullscreen is available in Options or by rotating a phone with the chart in view.
+- [P17](decisions.md#p17) adds optional 3D motion replay to Journey Review. Open it to explore a recorded moment, orbit the wireframe and inspect the simulated passenger trail. Keep feedback blind until the user saves or skips. The marker defaults behind the driver with right-hand drive. Seat, camera, visual gain and frequency mix are display choices only.
 - Show tips and explanations starts on and is independent of Casual, Advanced and motion focus. Optional hints can be hidden. The Lab methodology guide and score links stay available. Label genuine passenger feedback as reported. A Watch motion band never counts as feedback.
 - Rides offers Car, Bus and MRT. Bus service is separate from brand, model, generation and optional fleet number. MRT line is separate from model and generation. Transit details are optional, editable per journey and local only. Review individual journeys without pooled car ratings.
 - [P10](decisions.md#p10) prefills Bus and MRT independently from the latest completed local ride. Select an earlier entry or start blank. Check the suggested vehicle each time. Fleet numbers never carry forward.
@@ -65,7 +69,7 @@ Lead with ride behaviour and the evidence behind it. Keep vehicle identity compa
 
 ## Next iteration — What stood out on this ride?
 
-**Direction accepted under [P16](decisions.md#p16). Steps 1–2 are in local review under P22. Steps 3–4 remain proposed.** The first screen should give a passenger something specific to tell the driver. A driver should be able to recognise the moment, judge its effect on the ride and explain what they were trying to do. A family shopping for a car should know which question a second drive could answer.
+**Direction accepted under [P16](decisions.md#p16). The core highlights and linked replay from steps 1–2 shipped under [P22](decisions.md#p22). Steps 3–4 remain proposed.** The first screen should give a passenger something specific to tell the driver. A driver should be able to recognise the moment, judge its effect on the ride and explain what they were trying to do. A family shopping for a car should know which question a second drive could answer.
 
 ### The first ten seconds
 
@@ -107,6 +111,12 @@ Illustrative copy only. Time, count, rank and direction require matching evidenc
 | 2 · First screen | Implement the supported headline, takeaway and replay action. Compact saved feedback. Keep deeper analysis available below. | Pass the [verdict cases](implementation/acceptance-tests.md#journey-discovery) on mobile and offline. |
 | 3 · Driver context | Trial optional post-trip interval labels and compare interpretation with and without the label. Defer strength versus smoothness copy until the underlying measurements pass replay checks. | The same physical motion has the same score in both cases. Users can tell observation from explanation. |
 | 4 · Learning test | Ask five unfamiliar testers to read one result for ten seconds, describe what stood out, then locate the evidence without help. Include a calm ride and one with an exception. | Proposed usability target of four out of five finding the correct evidence. Revise any wording that leads users to infer blame, nausea prediction or a vehicle defect. Keep only voluntary notes locally. This checks comprehension, not scientific validity. |
+
+## After v100
+
+- **Verification still open.** Test on physical phones, including the update from an installed PWA, photo framing, playback and multiple ZIP downloads. Run the comprehension pilot above before drawing conclusions about whether the highlights help families. A successful pilot cannot validate symptom prediction.
+- **Automatic corrections · v101.** [P25](decisions.md#p25) applies the 3 Hz signed horizontal filter to eligible saved journeys on launch. Keep each recording’s sensitivity and calibration. Journeys reports successful updates. Review identifies retained earlier results. Archived or incomplete records keep their existing results. Experimental changes remain opt-in.
+- **Record → Calibrate phone · v101.** [P26](decisions.md#p26) saves a successful 15-second stationary check locally for the selected car and mount. Test Car uses it for the next ride only. Calibration affects future journey motion readings. Vehicle scoring remains standard. Validate against genuine manoeuvres on physical phones.
 
 ## Open product choices
 

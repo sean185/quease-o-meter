@@ -1,3 +1,5 @@
+import { needsTimelineUpdate } from './dsp.js';
+
 /**
  * Local-first IndexedDB storage adapter for Quease-o-meter PWA.
  * Database: queaseometer_db (v1)
@@ -225,6 +227,28 @@ export async function saveJourney(journey, timelinePoints = []) {
   await txDone(tx);
 }
 
+// Re-read inside the write transaction so edits survive and deleted rides stay deleted.
+export async function commitTimelineUpdate(original, update, canWrite) {
+  const db = await openDb();
+  const tx = db.transaction(['journeys', 'timeline_1hz'], 'readwrite');
+  const store = tx.objectStore('journeys');
+  const request = store.get(original.journey_id);
+  let changed = false;
+  request.onsuccess = () => {
+    const current = request.result;
+    if (!canWrite() || !needsTimelineUpdate(current) ||
+        current.started_at_iso !== original.started_at_iso ||
+        JSON.stringify(current.meter_config) !== JSON.stringify(original.meter_config)) return;
+    current.summary = { ...current.summary, ...update.summary };
+    current.meter_config = update.cfg;
+    store.put(current);
+    tx.objectStore('timeline_1hz').put({ journey_id: current.journey_id, points: update.points });
+    changed = true;
+  };
+  await txDone(tx);
+  return changed;
+}
+
 export async function updateJourneyFields(journeyId, patch) {
   const db = await openDb();
   const tx = db.transaction('journeys', 'readwrite');
@@ -241,6 +265,7 @@ export async function updateJourneyFields(journeyId, patch) {
       const existing = getReq.result;
       if (existing) {
         updated = { ...existing, ...patch };
+        if (patch.summary) updated.summary = { ...existing.summary, ...patch.summary };
         store.put(updated);
       }
     };

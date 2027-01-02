@@ -267,3 +267,15 @@ Below 55% eligible calm share, prioritise a continuous Watch-or-higher stretch o
 ### P23
 
 **Ride photo framing · Local trial v100-dev33.** Keep the full original photo as a local blob on the selected vehicle. Store focal point and zoom plus independent card and tile previews. Reopen by tapping the image. Cancel discards edits. Deleting a photo clears all four fields. Previously cropped images need their original reselected to recover missing edges. The original may contain metadata and consumes device storage. Keep all photo fields out of shared images and journey exports. Preserve the recording icon across first and subsequent journeys.
+
+### P24
+
+**Official v100 publication approved.** The owner explicitly authorised promotion of the committed dev33 build to main for GitHub Pages, superseding the P06 local-only hold for this release. The owner also approved separate ZIP downloads per selected journey. Browsers may require multiple-download permission. Physical phone verification, the comprehension pilot and validation of symptom relationships remain open. Future releases require their own approval.
+
+### P25
+
+**Automatic calculation corrections · accepted locally.** The owner approved automatic delivery of calculation fixes so people need no per-journey repair action. Keep experimental changes opt-in. Apply each correction once per eligible journey outside recording. Preserve calibration, sensitivity, raw data, annotations and feedback. Replace derived results atomically, keep earlier results when raw data is archived or incomplete, and retry failures on a later launch. Verify an upgrade and offline reload with eligible and archived rides. See [After v100](product.md#after-v100).
+
+### P26
+
+**Setup calibration and v101 publication approved.** The owner authorised publishing v101 for test drives. Let users compensate for stationary phone and mount noise from Record. Apply the saved deadband to future recordings for that car and placement while keeping the filter and standard vehicle scoring consistent. Verify vehicle and placement changes, reload, and prior ride preservation. Physical testing remains open. See [After v100](product.md#after-v100).

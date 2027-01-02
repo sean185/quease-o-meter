@@ -22,7 +22,9 @@ import {
   splitVertHoriz
 } from './analysis.js';
 import {
-  DEFAULT_METER_CONFIG,
+  currentMeterConfig,
+  calculateTimelineUpdate,
+  TIMELINE_METRIC_VERSION,
   percentile,
   recomputeBuildup,
   replayTimelineFromRaw
@@ -64,25 +66,7 @@ function computeStreamStatsFromRows(rows) {
 
 function handleAnalyzeReview(p) {
   const { journey, timeline, accel, gravity, gyro, loc, infra, meterConfig, driverStyleEnabled, showTrimmed } = p;
-  const recDb = journey.meter_config?.noise_deadband_ms2 ?? 0;
-  const curDb = meterConfig.noise_deadband_ms2 ?? 0;
-  let activeTimeline = timeline;
-  let timelineRecomputed = false;
-  let calmPct = null;
-  let p50 = null;
-
-  if (Math.abs(curDb - recDb) > 1e-4 && accel.length >= 10) {
-    const recomputed = replayTimelineFromRaw(accel, gravity, timeline, meterConfig);
-    if (recomputed && recomputed.length > 0) {
-      activeTimeline = recomputed;
-      timelineRecomputed = true;
-      const sc = activeTimeline.map((pt) => pt.nausea_proxy);
-      const calmN = activeTimeline.filter((pt) => pt.band === 'calm').length;
-      calmPct = Math.round((calmN / activeTimeline.length) * 100);
-      p50 = Number((percentile(sc, 50) ?? 0).toFixed(1));
-    }
-  }
-
+  const activeTimeline = timeline;
   const precomputed = accel.length >= 10
     ? { ...splitVertHoriz(accel, gravity), sampling: auditSampling(accel) }
     : null;
@@ -108,9 +92,6 @@ function handleAnalyzeReview(p) {
 
   return {
     activeTimeline,
-    timelineRecomputed,
-    calmPct,
-    p50,
     handlingWindows,
     allEvents,
     events,
@@ -146,7 +127,7 @@ async function handleExportZip(p) {
 async function handleImportZip(p) {
   const { arrayBuffer, filename, meterConfig } = p;
   const { meta, streams, annotations } = await parseJourneyZip(arrayBuffer, filename);
-  const cfg = { ...DEFAULT_METER_CONFIG, ...(meta.meter_config || meterConfig) };
+  const cfg = currentMeterConfig(meta.meter_config || meterConfig);
   const timeline = replayTimelineFromRaw(streams.accel, streams.gravity, [], cfg) || [];
 
   const loc = streams.loc || [];
@@ -196,6 +177,7 @@ async function handleImportZip(p) {
     calm_pct: calmPct,
     p50_score: Number((percentile(scores, 50) ?? 0).toFixed(1)),
     p95_score: Number((percentile(scores, 95) ?? 0).toFixed(1)),
+    timeline_metric_version: TIMELINE_METRIC_VERSION,
     max_score: Number(maxOf(scores, 0).toFixed(1)),
     gaps_logged: gapsLogged
   };
@@ -207,7 +189,8 @@ self.onmessage = async (ev) => {
   const { id, type, payload } = ev.data || {};
   try {
     let result;
-    if (type === 'motionReplay') result = await loadReplay(payload);
+    if (type === 'updateTimeline') result = calculateTimelineUpdate(payload);
+    else if (type === 'motionReplay') result = await loadReplay(payload);
     else if (type === 'spectra') result = await analyzeSpectra(payload);
     else if (type === 'analyzeReview') result = handleAnalyzeReview(payload);
     else if (type === 'analyzeCompare') result = handleAnalyzeCompare(payload);

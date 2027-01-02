@@ -99,10 +99,10 @@ def install_case(browser, url, case):
         page.wait_for_selector('#btnVersion.update-ready', state='attached')
         page.click('#btnVersion')
         page.click('#btnCheckUpdate')
-        page.wait_for_function("document.querySelector('#connPill').textContent.includes('v100')")
+        page.wait_for_function("v => document.querySelector('#connPill').textContent.includes(v)", arg=current_version)
     for _ in range(2):
         page.reload()
-        page.wait_for_function("document.querySelector('#connPill').textContent.includes('v100')")
+        page.wait_for_function("v => document.querySelector('#connPill').textContent.includes(v)", arg=current_version)
         prefs = page.evaluate("async () => (await import('./storage.js')).getPref('experience')")
         assert prefs['detail'] == ('casual' if case == 'clean' else 'advanced')
         assert prefs['motionFocus'] == (case != 'clean')
@@ -174,6 +174,8 @@ def check(browser, url):
     print('PASS v99 rollback with fresh cache')
     page.context.close()
 
+
+current_version = re.search(r"APP_VERSION = '([^']+)'", Path('pwa/sw.js').read_text()).group(1)
 
 if __name__ == '__main__':
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(Shell, directory='pwa')) as server:

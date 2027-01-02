@@ -6,7 +6,7 @@
  * (NOT true ISO 2631-1 seat/floor compliance).
  */
 
-import { Biquad, formatMmss } from './dsp.js';
+import { Biquad, formatMmss, horizontalAccelVec } from './dsp.js';
 
 function mag3(x, y, z) {
   return Math.sqrt(x * x + y * y + z * z);
@@ -891,13 +891,35 @@ export function computeDriverStyle(accelRows, gravityRows, opts = {}) {
   if (!accelRows || accelRows.length < 30) {
     return { available: false, label: 'Insufficient data', p50_jerk: 0, p95_jerk: 0 };
   }
-  const horiz = opts.precomputed?.horiz || splitVertHoriz(accelRows, gravityRows).horiz;
+  const span = accelRows[accelRows.length - 1].t - accelRows[0].t;
+  const fs = span > 0 ? Math.max(10, Math.min(200, (accelRows.length - 1) / span)) : 60;
+  const lpx = Biquad.lowpass(3.0, fs);
+  const lpy = Biquad.lowpass(3.0, fs);
+  const lpz = Biquad.lowpass(3.0, fs);
+  const hasG = Array.isArray(gravityRows) && gravityRows.length > 0;
+  let gi = 0;
+  const hs = new Float32Array(accelRows.length);
+  for (let i = 0; i < accelRows.length; i++) {
+    const a = accelRows[i];
+    let gx = null, gy = null, gz = null;
+    if (hasG) {
+      while (gi + 1 < gravityRows.length && Math.abs(gravityRows[gi + 1].t - a.t) <= Math.abs(gravityRows[gi].t - a.t)) gi++;
+      gx = gravityRows[gi].x;
+      gy = gravityRows[gi].y;
+      gz = gravityRows[gi].z;
+    }
+    const [hx, hy, hz] = horizontalAccelVec(a.x, a.y, a.z, gx, gy, gz);
+    const fx = lpx.step(hx);
+    const fy = lpy.step(hy);
+    const fz = lpz.step(hz);
+    hs[i] = Math.sqrt(fx * fx + fy * fy + fz * fz);
+  }
   const jerksBuf = new Float32Array(accelRows.length - 1);
   let m = 0;
   for (let i = 1; i < accelRows.length; i++) {
     const dt = accelRows[i].t - accelRows[i - 1].t;
     if (dt < 0.004 || dt > 0.25) continue;
-    jerksBuf[m++] = Math.abs((horiz[i] - horiz[i - 1]) / dt);
+    jerksBuf[m++] = Math.abs((hs[i] - hs[i - 1]) / dt);
   }
   if (m < 10) {
     return { available: false, label: 'Insufficient data', p50_jerk: 0, p95_jerk: 0 };

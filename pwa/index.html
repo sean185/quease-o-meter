@@ -215,7 +215,7 @@
       <div class="setup-footer">
         <button type="button" id="btnStartSim" class="btn-link">Desk simulator</button>
         <button type="button" id="btnOpenCalibrate" class="btn-link muted" style="color:var(--muted);">
-          <span id="calBadgeHome">Noise floor: uncalibrated</span>
+          <span id="calBadgeHome">Calibrate phone</span>
           <svg class="nav-ico nav-ico-sm" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
         </button>
       </div>
@@ -260,17 +260,17 @@
         <div class="row-between">
           <div>
             <h2><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-check"/></svg>Stationary Calibration</h2>
-            <p class="sub">Keep phone completely still on its mount for 8 seconds</p>
+            <p class="sub"><span id="calSetup"></span></p>
           </div>
           <span id="calGradePill" class="pill pill-muted">Not run</span>
         </div>
 
         <div class="callout">
-          <p>Measures your device &amp; browser's stationary noise floor, IMU quantization step (e.g. Chrome's <span class="mono">0.1 m/s²</span> rounding vs native <span class="mono">0.0001 m/s²</span>), idle mic dBFS, and GPS lock — so traffic-light stops stay accurate.</p>
+          <p>Park first. Secure the phone as you’ll use it, start the vehicle and leave the phone still for 15 seconds. A successful check applies automatically to future recordings with this setup. Vehicle scores stay unchanged.</p>
         </div>
 
         <div class="bar-track" style="height:8px;"><div id="calProgressBar" class="bar-fill" style="width:0%"></div></div>
-        <button type="button" id="btnRunCalibrate" class="btn-primary">Run 8 s Stationary Calibration</button>
+        <button type="button" id="btnRunCalibrate" class="btn-primary">Calibrate for 15 seconds</button>
 
         <div class="audit-box">
           <div class="audit-title"><svg class="nav-ico section-icon" aria-hidden="true"><use href="#ico-chart"/></svg>Measured Device Capability</div>
@@ -284,10 +284,9 @@
         </div>
 
         <div class="row-2">
-          <button type="button" id="btnApplyCalib" class="btn-primary" disabled>Apply Deadband</button>
           <button type="button" id="btnClearCalib" class="btn-secondary">Clear</button>
         </div>
-        <p id="calStatusMsg" class="sub text-calm hidden"></p>
+        <p role="status" id="calStatusMsg" class="sub text-calm hidden"></p>
       </div>
     </section>
 
@@ -329,6 +328,7 @@
         </div>
       </div>
       <div id="journeysFilterBar" class="filter-chips hidden" role="group" aria-label="Filter journeys"></div>
+      <div id="timelineUpdateNotice" class="sub" role="status"></div>
       <div id="savedList" class="saved-list joined-list">
         <p class="sub">No journeys saved on this device yet.</p>
       </div>
@@ -538,6 +538,8 @@
             <textarea rows="1" id="revNote" class="text-input" placeholder="e.g. 260 kPa, family" aria-label="Ride note"></textarea>
           </label>
         </div>
+        <div id="revRecalcBanner" class="recalc-banner hidden" role="status"></div>
+
         <div class="trip-hero" id="tripSummary" aria-live="polite"></div>
 
         <p id="shareCardMsg" class="sub text-calm hidden" style="margin:0;"></p>
@@ -1212,7 +1214,7 @@
             </span>
             <span class="nav-row-text">
               <span class="nav-row-title">Device &amp; Calibration</span>
-              <span id="settingsCalibLabel" class="nav-row-sub">Noise floor: uncalibrated</span>
+              <span id="settingsCalibLabel" class="nav-row-sub">Calibrate phone</span>
             </span>
           </span>
           <svg class="nav-ico nav-ico-sm muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
@@ -1370,7 +1372,7 @@
                 <span class="field-hint">Sway RMS mapped to QScore 100 (default 0.30).</span>
               </label>
             </div>
-            <label class="cmp-lbl">Noise-Floor Deadband (m/s²)
+            <label class="cmp-lbl">Default deadband without calibration (m/s²)
               <input id="setDeadband" type="number" step="0.01" min="0" max="0.30" class="text-input" />
               <span class="field-hint">Subtracts measured stationary sensor floor (0.00 = off; ~0.10 for quantized Chrome sensors).</span>
             </label>
@@ -1503,7 +1505,7 @@
           <input type="radio" name="bulkExpFmt" value="zip" checked />
           <div>
             <div class="sensor-title">Raw Sensor ZIPs (.zip)</div>
-            <div class="sensor-sub">Full replayable Sensor Logger archive per journey</div>
+            <div class="sensor-sub">One ZIP per journey. Allow multiple downloads if your browser asks.</div>
           </div>
         </label>
         <label class="choice-card">

@@ -3309,6 +3309,7 @@ h2 {
 #revVibBox #reviewSpectrum {margin-top:10px}
 .demo-banner {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;background:var(--watch-soft);border-bottom:1px solid var(--watch-border);color:var(--fg);font-size:13px;line-height:1.35}
 .demo-banner button {flex-shrink:0;min-height:36px;padding:6px 12px}
+.recalc-banner {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;padding:10px 12px;border-radius:var(--r-md);background:var(--watch-soft);border:1px solid var(--watch-border);color:var(--fg);font-size:13px;line-height:1.4}
 #vehiclePreview {width:min(94vw,440px);max-height:94dvh;padding:0;border:0;border-radius:18px;background:var(--surface)}
 #vehiclePreview::backdrop {background:#0009}
 #vehicleCanvas {width:100%;max-height:50dvh;object-fit:contain;border-radius:12px}
@@ -3316,7 +3317,6 @@ h2 {
 #garCardLoadout,.feedback-first #tripSummary,.loading-trip :is(.review-2col,#journeyMore),
 #view-garage:not(.linked-car) #returnToTrip,
 #view-garage.linked-car > :not(#returnToTrip,#garStatCard),
-.casual #btnOpenCalibrate,
 .motion-off :is(.motion-only,#ratingGroup,#recallBox,#hudFeelRow,.hud-mtile:has(#valBuild),#labCalibBox,details:has(#labQScaleList),.card:has(#setSensitivity),span:has(> #pbLoad),span:has(> #fsLoad),.tl-legend span:nth-child(2)),
 .placement-check[hidden],#sendVehicle[hidden] {display:none!important}
 .motion-off .hud-metric-tiles {grid-template-columns:1fr 1fr}
